@@ -1,0 +1,19 @@
+activity_id,activity,needed_on_site,float_days,critical
+ACT-010,Install switchgear,2027-05-20,5,Y
+ACT-020,Set chillers,2027-07-09,7,Y
+ACT-030,Set generators,2027-08-28,10,Y
+ACT-040,Install UPS,2027-06-04,7,Y
+ACT-050,Install CRAH units,2027-04-30,14,N
+ACT-060,Install fire pump,2027-03-11,20,N
+ACT-070,Install busway,2027-03-01,5,Y
+ACT-080,Install BMS controllers,2027-06-19,15,N
+ACT-015,Set transformers,2027-07-19,5,Y
+ACT-045,Install PDUs,2027-05-10,10,N
+ACT-011,Install cable tray,2027-02-19,10,N
+ACT-012,Install valves,2027-03-01,12,N
+ACT-013,Install lighting,2027-03-31,15,N
+ACT-061,Install fire alarm,2027-04-10,10,N
+ACT-014,Grounding grid,2027-01-30,10,N
+ACT-021,Insulate pipes,2027-04-20,12,N
+ACT-025,Set cooling tower,2027-04-30,10,Y
+ACT-051,Install louvers,2027-03-31,10,N

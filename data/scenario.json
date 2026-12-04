@@ -1,0 +1,44 @@
+{
+ "events": [
+  {
+   "day": 1,
+   "type": "email",
+   "submittal_id": "SUB-004",
+   "subject": "RE: Overdue submittal SUB-004",
+   "body": "Package is in final QA. We will submit by 2026-12-09."
+  },
+  {
+   "day": 2,
+   "type": "email",
+   "submittal_id": "SUB-003",
+   "subject": "RE: Overdue submittal SUB-003",
+   "body": "Engineering revised the drawings. New submission date is 2026-12-20."
+  },
+  {
+   "day": 3,
+   "type": "schedule_change",
+   "activity_id": "ACT-040",
+   "shift_days": -21
+  },
+  {
+   "day": 4,
+   "type": "email",
+   "submittal_id": "SUB-008",
+   "subject": "RE: Overdue submittal SUB-008",
+   "body": "We are checking with the factory and will update you soon."
+  },
+  {
+   "day": 5,
+   "type": "email",
+   "submittal_id": "SUB-001",
+   "subject": "RE: Overdue submittal SUB-001",
+   "body": "Sorry for the delay. Submission will follow on 2026-12-12."
+  },
+  {
+   "day": 5,
+   "type": "fail_tool",
+   "tool": "send_email",
+   "count": 2
+  }
+ ]
+}

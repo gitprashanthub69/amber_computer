@@ -1,0 +1,216 @@
+{
+ "job_id": 1,
+ "goal": "Chase every submittal more than a week late, update the log as vendors reply, and tell me which ones put the schedule at risk",
+ "as_of_day": 5,
+ "as_of_date": "2026-12-06",
+ "planner": "offline-playbooks",
+ "summary": "10 submittals >7 days late; 6 chased; 3 vendor dates logged; 5 threaten the schedule.",
+ "confidence": 0.65,
+ "sources": [
+  "submittals.csv:row 5",
+  "schedule.csv:row 5",
+  "submittals.csv:row 3",
+  "schedule.csv:row 3",
+  "submittals.csv:row 18",
+  "schedule.csv:row 18",
+  "submittals.csv:row 2",
+  "schedule.csv:row 2",
+  "submittals.csv:row 4",
+  "schedule.csv:row 4",
+  "submittals.csv:row 6",
+  "submittals.csv:row 7",
+  "submittals.csv:row 8",
+  "submittals.csv:row 9",
+  "schedule.csv:row 6",
+  "schedule.csv:row 7",
+  "schedule.csv:row 8",
+  "schedule.csv:row 9",
+  "inbox.jsonl:EM-1-0",
+  "inbox.jsonl:EM-2-0",
+  "inbox.jsonl:EM-4-0",
+  "inbox.jsonl:EM-5-0",
+  "submittals.csv:row 10",
+  "schedule.csv:row 10"
+ ],
+ "plan": [
+  {
+   "step_key": "read_replies",
+   "title": "Check vendor inbox & log replies",
+   "status": "done",
+   "notes": "3 ETA(s) logged",
+   "updated_day": 5
+  },
+  {
+   "step_key": "chase_late",
+   "title": "Find & chase overdue submittals",
+   "status": "done",
+   "notes": "round 2: 0 pending approval",
+   "updated_day": 5
+  },
+  {
+   "step_key": "risk_check",
+   "title": "Assess schedule float & escalate uncertainties",
+   "status": "done",
+   "notes": "5 risks identified",
+   "updated_day": 5
+  }
+ ],
+ "findings": [],
+ "schedule_risks": [
+  {
+   "submittal_id": "SUB-004",
+   "package": "UPS Modules",
+   "activity": "Install UPS",
+   "critical_path": true,
+   "level": "delays_activity",
+   "slack_days": -18,
+   "float_days": 7,
+   "assumed_return_date": null,
+   "confidence": 0.9,
+   "needs_human": false,
+   "sources": [
+    "submittals.csv:row 5",
+    "schedule.csv:row 5"
+   ],
+   "why": "submittal back 2026-12-09 (+14d review, +160d lead) arrives 2027-06-01 vs needed 2027-05-14"
+  },
+  {
+   "submittal_id": "SUB-002",
+   "package": "Chiller",
+   "activity": "Set chillers",
+   "critical_path": true,
+   "level": "delays_activity",
+   "slack_days": -16,
+   "float_days": 7,
+   "assumed_return_date": "2026-12-13",
+   "confidence": 0.65,
+   "needs_human": true,
+   "sources": [
+    "submittals.csv:row 3",
+    "schedule.csv:row 3"
+   ],
+   "why": "submittal back 2026-12-13 (+14d review, +210d lead) arrives 2027-07-25 vs needed 2027-07-09; no vendor ETA, assumed 7 days"
+  },
+  {
+   "submittal_id": "SUB-017",
+   "package": "Cooling Tower",
+   "activity": "Set cooling tower",
+   "critical_path": true,
+   "level": "delays_activity",
+   "slack_days": -16,
+   "float_days": 10,
+   "assumed_return_date": "2026-12-13",
+   "confidence": 0.65,
+   "needs_human": true,
+   "sources": [
+    "submittals.csv:row 18",
+    "schedule.csv:row 18"
+   ],
+   "why": "submittal back 2026-12-13 (+14d review, +140d lead) arrives 2027-05-16 vs needed 2027-04-30; no vendor ETA, assumed 7 days"
+  },
+  {
+   "submittal_id": "SUB-001",
+   "package": "Switchgear 480V",
+   "activity": "Install switchgear",
+   "critical_path": true,
+   "level": "consumes_float",
+   "slack_days": -5,
+   "float_days": 5,
+   "assumed_return_date": null,
+   "confidence": 0.9,
+   "needs_human": false,
+   "sources": [
+    "submittals.csv:row 2",
+    "schedule.csv:row 2"
+   ],
+   "why": "submittal back 2026-12-12 (+14d review, +150d lead) arrives 2027-05-25 vs needed 2027-05-20"
+  },
+  {
+   "submittal_id": "SUB-003",
+   "package": "Standby Generator",
+   "activity": "Set generators",
+   "critical_path": true,
+   "level": "consumes_float",
+   "slack_days": -3,
+   "float_days": 10,
+   "assumed_return_date": null,
+   "confidence": 0.9,
+   "needs_human": false,
+   "sources": [
+    "submittals.csv:row 4",
+    "schedule.csv:row 4"
+   ],
+   "why": "submittal back 2026-12-20 (+14d review, +240d lead) arrives 2027-08-31 vs needed 2027-08-28"
+  }
+ ],
+ "shortages": [],
+ "conflicts": [],
+ "late_submittals": 10,
+ "replies_logged": [
+  {
+   "email_id": "EM-1-0",
+   "submittal_id": "SUB-004",
+   "eta": "2026-12-09"
+  },
+  {
+   "email_id": "EM-2-0",
+   "submittal_id": "SUB-003",
+   "eta": "2026-12-20"
+  },
+  {
+   "email_id": "EM-5-0",
+   "submittal_id": "SUB-001",
+   "eta": "2026-12-12"
+  }
+ ],
+ "chased": [
+  {
+   "submittal_id": "SUB-002",
+   "vendor": "Northwind Cooling",
+   "round": 2,
+   "email_status": "done"
+  },
+  {
+   "submittal_id": "SUB-005",
+   "vendor": "Calder Airflow",
+   "round": 2,
+   "email_status": "done"
+  },
+  {
+   "submittal_id": "SUB-006",
+   "vendor": "Brightline Fire Systems",
+   "round": 2,
+   "email_status": "rejected"
+  },
+  {
+   "submittal_id": "SUB-007",
+   "vendor": "Meridian Busway",
+   "round": 2,
+   "email_status": "done"
+  },
+  {
+   "submittal_id": "SUB-009",
+   "vendor": "Voltera Switchgear Co.",
+   "round": 2,
+   "email_status": "done"
+  },
+  {
+   "submittal_id": "SUB-017",
+   "vendor": "Calder Airflow",
+   "round": 2,
+   "email_status": "done"
+  }
+ ],
+ "awaiting_approval": [],
+ "needs_human": [
+  "SUB-006: chase email rejected by approver, handle manually",
+  "SUB-008: vendor replied without a date (EM-4-0); confirm by phone",
+  "No vendor date yet for SUB-002, SUB-005, SUB-006, SUB-007, SUB-009, SUB-017: risk figures assume a 7-day return (confidence 0.65), confirm before acting",
+  "SUB-008: lead time or schedule activity missing; not estimating (confidence 0.4); not estimated"
+ ],
+ "pending_approvals": [],
+ "action_counts": {
+  "done": 89,
+  "rejected": 2
+ }
+}

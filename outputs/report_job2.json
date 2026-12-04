@@ -1,0 +1,85 @@
+{
+ "job_id": 2,
+ "goal": "Check Project Alpha deliveries against the purchase orders and tell the vendors about any shortages",
+ "as_of_day": 5,
+ "as_of_date": "2026-12-06",
+ "planner": "offline-playbooks",
+ "summary": "2 short PO lines across 2 vendors; 1 unmatched delivery.",
+ "confidence": 0.95,
+ "sources": [
+  "purchase_orders.csv:row 3",
+  "deliveries.csv:row 3",
+  "purchase_orders.csv:row 7",
+  "deliveries.csv:row 7"
+ ],
+ "plan": [
+  {
+   "step_key": "reconcile_pos",
+   "title": "Reconcile deliveries against purchase orders",
+   "status": "done",
+   "notes": "2 shortages, 1 unmatched",
+   "updated_day": 5
+  },
+  {
+   "step_key": "notify_vendors",
+   "title": "Notify vendors of short shipments",
+   "status": "done",
+   "notes": "",
+   "updated_day": 5
+  }
+ ],
+ "findings": [],
+ "schedule_risks": [],
+ "shortages": [
+  {
+   "po_id": "PO-1001",
+   "line": "2",
+   "item": "Metering CT 800:5",
+   "vendor": "Voltera Switchgear Co.",
+   "ordered": 12,
+   "received": 10,
+   "short_by": 2,
+   "needed_on_site": "2026-11-26",
+   "confidence": 0.95,
+   "needs_human": false,
+   "sources": [
+    "purchase_orders.csv:row 3",
+    "deliveries.csv:row 3"
+   ]
+  },
+  {
+   "po_id": "PO-1004",
+   "line": "2",
+   "item": "Fire pump controller",
+   "vendor": "Brightline Fire Systems",
+   "ordered": 1,
+   "received": 0,
+   "short_by": 1,
+   "needed_on_site": "2026-11-30",
+   "confidence": 0.95,
+   "needs_human": false,
+   "sources": [
+    "purchase_orders.csv:row 7"
+   ]
+  }
+ ],
+ "conflicts": [],
+ "emails": [
+  {
+   "vendor": "Voltera Switchgear Co.",
+   "status": "done"
+  },
+  {
+   "vendor": "Brightline Fire Systems",
+   "status": "rejected"
+  }
+ ],
+ "needs_human": [
+  "delivery D-06: delivery references a PO line that does not exist; not matched, not guessing"
+ ],
+ "pending_approvals": [],
+ "action_counts": {
+  "done": 13,
+  "rejected": 1
+ }
+}

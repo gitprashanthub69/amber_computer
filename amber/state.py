@@ -1,0 +1,157 @@
+"""SQLite state: jobs, persistent multi-day plan steps, append-only action log, and simulated clock.
+Everything the agent needs to resume after a restart lives here."""
+import sqlite3, json, hashlib, os, uuid, datetime as dt
+from . import config
+
+PLAN_STATUSES = ("pending", "in_progress", "done", "waiting_approval", "blocked")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, goal TEXT, status TEXT,
+  report TEXT, planner TEXT, created_day INT);
+CREATE TABLE IF NOT EXISTS actions(id INTEGER PRIMARY KEY AUTOINCREMENT, job_id INT, tool TEXT,
+  args TEXT, idem TEXT, status TEXT, result TEXT, reason TEXT, sources TEXT,
+  approved INT DEFAULT 0, approved_by TEXT, comment TEXT, notes TEXT DEFAULT '', sim_day INT, ts TEXT,
+  UNIQUE(job_id, idem));
+CREATE TABLE IF NOT EXISTS plan_steps(id INTEGER PRIMARY KEY AUTOINCREMENT, job_id INT, step_key TEXT,
+  title TEXT, status TEXT, notes TEXT DEFAULT '', updated_day INT,
+  UNIQUE(job_id, step_key));
+"""
+
+
+def conn():
+    os.makedirs(config.work(), exist_ok=True)
+    c = sqlite3.connect(config.db_path())
+    c.row_factory = sqlite3.Row
+    return c
+
+
+def init():
+    with conn() as c:
+        c.executescript(SCHEMA)
+        c.execute("INSERT OR IGNORE INTO meta VALUES('day','0')")
+
+
+def get_meta(k, default=None):
+    with conn() as c:
+        r = c.execute("SELECT v FROM meta WHERE k=?", (k,)).fetchone()
+    return r["v"] if r else default
+
+
+def set_meta(k, v):
+    with conn() as c:
+        c.execute("INSERT OR REPLACE INTO meta VALUES(?,?)", (k, str(v)))
+
+
+def day() -> int:
+    return int(get_meta("day", "0"))
+
+
+def set_day(d: int):
+    set_meta("day", d)
+
+
+def _dec(r):
+    if r is None:
+        return None
+    d = dict(r)
+    for k in ("args", "result", "sources", "report"):
+        if k in d and d[k]:
+            d[k] = json.loads(d[k])
+    return d
+
+
+def create_job(goal, planner) -> int:
+    with conn() as c:
+        cur = c.execute("INSERT INTO jobs(goal,status,planner,created_day) VALUES(?,?,?,?)",
+                        (goal, "created", planner, day()))
+        return cur.lastrowid
+
+
+def get_job(job_id):
+    with conn() as c:
+        return _dec(c.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone())
+
+
+def list_jobs():
+    with conn() as c:
+        return [_dec(r) for r in c.execute("SELECT * FROM jobs ORDER BY id")]
+
+
+def update_job(job_id, **kw):
+    if "report" in kw:
+        kw["report"] = json.dumps(kw["report"])
+    sets = ",".join(f"{k}=?" for k in kw)
+    with conn() as c:
+        c.execute(f"UPDATE jobs SET {sets} WHERE id=?", (*kw.values(), job_id))
+
+
+def upsert_plan_step(job_id, step_key, title, status, notes=""):
+    if status not in PLAN_STATUSES:
+        raise ValueError(f"invalid plan status {status!r}; expected one of {PLAN_STATUSES}")
+    with conn() as c:
+        c.execute(
+            """INSERT INTO plan_steps(job_id,step_key,title,status,notes,updated_day)
+               VALUES(?,?,?,?,?,?)
+               ON CONFLICT(job_id,step_key) DO UPDATE SET
+                 title=excluded.title, status=excluded.status,
+                 notes=excluded.notes, updated_day=excluded.updated_day""",
+            (job_id, step_key, title, status, notes, day()),
+        )
+        r = c.execute("SELECT * FROM plan_steps WHERE job_id=? AND step_key=?", (job_id, step_key)).fetchone()
+        return dict(r)
+
+
+def get_plan(job_id):
+    with conn() as c:
+        return [dict(r) for r in c.execute("SELECT step_key,title,status,notes,updated_day FROM plan_steps WHERE job_id=? ORDER BY id", (job_id,))]
+
+
+def idem_key(tool, args, nonce=""):
+    return hashlib.sha1((tool + json.dumps(args, sort_keys=True) + nonce).encode()).hexdigest()[:16]
+
+
+def new_action(job_id, tool, args, reason, key_args=None):
+    """Returns (action, existed). Side-effecting tools pass key_args (their stable identity) and are de-duplicated on it;
+    read-only tools pass None and every call is logged."""
+    idem = idem_key(tool, key_args) if key_args is not None else idem_key(tool, args, uuid.uuid4().hex)
+    with conn() as c:
+        r = c.execute("SELECT * FROM actions WHERE job_id=? AND idem=?", (job_id, idem)).fetchone()
+        if r:
+            return _dec(r), True
+        cur = c.execute("INSERT INTO actions(job_id,tool,args,idem,status,reason,sim_day,ts) VALUES(?,?,?,?,?,?,?,?)",
+                        (job_id, tool, json.dumps(args), idem, "planned", reason, day(),
+                         dt.datetime.now().isoformat(timespec="seconds")))
+        return _dec(c.execute("SELECT * FROM actions WHERE id=?", (cur.lastrowid,)).fetchone()), False
+
+
+def get_action(aid):
+    with conn() as c:
+        return _dec(c.execute("SELECT * FROM actions WHERE id=?", (aid,)).fetchone())
+
+
+def update_action(aid, **kw):
+    for k in ("result", "sources"):
+        if k in kw:
+            kw[k] = json.dumps(kw[k])
+    sets = ",".join(f"{k}=?" for k in kw)
+    with conn() as c:
+        c.execute(f"UPDATE actions SET {sets} WHERE id=?", (*kw.values(), aid))
+
+
+def list_actions(job_id):
+    with conn() as c:
+        return [_dec(r) for r in c.execute("SELECT * FROM actions WHERE job_id=? ORDER BY id", (job_id,))]
+
+
+def pending(job_id=None):
+    q, a = "SELECT * FROM actions WHERE status='pending_approval'", ()
+    if job_id is not None:
+        q, a = q + " AND job_id=?", (job_id,)
+    with conn() as c:
+        return [_dec(r) for r in c.execute(q + " ORDER BY id", a)]
+
+
+def add_note(aid, text):
+    with conn() as c:
+        c.execute("UPDATE actions SET notes = notes || ? WHERE id=?", (text + "; ", aid))

@@ -1,0 +1,230 @@
+"""Agent loop: plan -> execute (guarded) -> observe -> repeat. State lives in SQLite, so any run can resume."""
+import json, os
+from . import config, state
+from .tools import TOOLS, TransientToolError
+from .planner import LLMPlanner, OfflinePlanner
+
+
+class SimulatedCrash(Exception):
+    pass
+
+
+def make_planner(kind="auto"):
+    if kind == "auto":
+        prov = config.resolve_provider()
+        return LLMPlanner(provider=prov) if prov else OfflinePlanner()
+    if kind == "llm":
+        return LLMPlanner(provider=config.resolve_provider() or "anthropic")
+    return OfflinePlanner()
+
+
+class Agent:
+    def __init__(self, planner_factory=make_planner, crash_after=None, max_steps=30):
+        self.factory, self.crash_after, self.max_steps = planner_factory, crash_after, max_steps
+        self.planner = None
+
+    # ---- jobs
+    def start_job(self, goal):
+        state.init()
+        p = self.factory()
+        return state.create_job(goal, p.name)
+
+    def digest(self, job_id):
+        """Build a lossless, structured resume summary from SQLite state (plan, actions, comments, prior report)."""
+        parts = []
+        plan = state.get_plan(job_id)
+        if plan:
+            parts.append("Saved plan steps:")
+            for s in plan:
+                note = f" ({s['notes']})" if s["notes"] else ""
+                parts.append(f"  - {s['step_key']} [{s['status']}]: {s['title']}{note}")
+        rows = state.list_actions(job_id)
+        if rows:
+            kept = [a for a in rows if a["tool"] not in ("read_inbox", "read_table", "search_records")]
+            tail_reads = [a for a in rows[-8:] if a["tool"] in ("read_inbox", "read_table", "search_records")]
+            shown = sorted({a["id"]: a for a in (kept[-30:] + tail_reads)}.values(), key=lambda x: x["id"])
+            parts.append(f"Saved actions ({len(rows)} total; showing {len(shown)} key/recent):")
+            for a in shown:
+                line = f"  #{a['id']} day{a['sim_day']} {a['tool']} {json.dumps(a['args'])[:140]} -> {a['status']}"
+                if a["approved_by"] or a["comment"]:
+                    line += f" [decision by {a['approved_by']}: {a['comment']}]"
+                if a["notes"]:
+                    line += f" [notes: {a['notes'].strip()}]"
+                parts.append(line)
+        job = state.get_job(job_id)
+        if job and job.get("report"):
+            rep = job["report"]
+            parts.append(f"Prior report (day {rep.get('as_of_day')}): {rep.get('summary', '')}")
+            if rep.get("needs_human"):
+                parts.append("Prior needs_human: " + "; ".join(str(x) for x in rep["needs_human"][:6]))
+        return "\n".join(parts)
+
+    def _retry_failed_actions(self, job_id):
+        """Automatically recover previously approved or non-irreversible actions that failed transiently."""
+        for a in state.list_actions(job_id):
+            if a["status"] != "failed":
+                continue
+            spec = TOOLS.get(a["tool"])
+            if spec and (not spec.irreversible or a["approved"]):
+                state.add_note(a["id"], f"auto-retried on day {state.day()} resume")
+                self._run(a, spec)
+
+    def run(self, job_id):
+        state.update_job(job_id, status="running")
+        self._retry_failed_actions(job_id)
+        job = state.get_job(job_id)
+        self.planner = self.factory()
+        self.planner.start(job["goal"], self.digest(job_id), state.day())
+        report, executed = None, 0
+        for _ in range(self.max_steps):
+            kind, payload = self.planner.next()
+            if kind == "finish":
+                report = payload
+                break
+            results = []
+            for c in payload:
+                r = self.execute(job_id, c)
+                results.append(r)
+                if not r.get("duplicate"):
+                    executed += 1
+                    if self.crash_after and executed >= self.crash_after:
+                        raise SimulatedCrash(f"simulated crash after {executed} actions")
+            self.planner.observe(results)
+        report = report or {"summary": "step limit reached", "needs_human": ["job did not finish"]}
+        final = self._build_final_report(job_id, job, report)
+        pend = final["pending_approvals"]
+        state.update_job(job_id, status="waiting_approval" if pend else "done", report=final)
+        return final
+
+    def _build_final_report(self, job_id, job, report):
+        actions = state.list_actions(job_id)
+        pend = state.pending(job_id)
+        counts = {}
+        for a in actions:
+            counts[a["status"]] = counts.get(a["status"], 0) + 1
+
+        # Collect and deduplicate sources across report items + executed actions.
+        sources = list(report.get("sources") or [])
+        for key in ("findings", "schedule_risks", "shortages", "conflicts"):
+            for item in report.get(key) or []:
+                if isinstance(item, dict):
+                    sources.extend(item.get("sources") or [])
+        for a in actions:
+            sources.extend(a.get("sources") or [])
+        unique_sources = list(dict.fromkeys(sources))
+
+        # Deduplicate needs_human while preserving order.
+        raw_human = report.get("needs_human") or []
+        if isinstance(raw_human, str):
+            raw_human = [raw_human]
+        needs_human = list(dict.fromkeys(str(x) for x in raw_human if x))
+
+        # Compute conservative confidence if not explicitly provided.
+        confs = []
+        for key in ("findings", "schedule_risks", "shortages", "conflicts"):
+            for item in report.get(key) or []:
+                if isinstance(item, dict) and isinstance(item.get("confidence"), (int, float)):
+                    confs.append(float(item["confidence"]))
+        conf = report.get("confidence")
+        if not isinstance(conf, (int, float)):
+            conf = round(min(confs), 2) if confs else (0.65 if needs_human else 0.9)
+
+        final = {
+            "job_id": job_id,
+            "goal": job["goal"],
+            "as_of_day": state.day(),
+            "as_of_date": config.date_of(state.day()).isoformat(),
+            "planner": self.planner.name,
+            "summary": report.get("summary", ""),
+            "confidence": conf,
+            "sources": unique_sources,
+            "plan": state.get_plan(job_id),
+            "findings": report.get("findings") or [],
+            "schedule_risks": report.get("schedule_risks") or [],
+            "shortages": report.get("shortages") or [],
+            "conflicts": report.get("conflicts") or [],
+            **{k: v for k, v in report.items()
+               if k not in ("summary", "confidence", "sources", "findings", "schedule_risks",
+                            "shortages", "conflicts", "needs_human")},
+            "needs_human": needs_human,
+            "pending_approvals": [{"action_id": a["id"], "tool": a["tool"], "args": a["args"], "reason": a["reason"]}
+                                  for a in pend],
+            "action_counts": counts,
+        }
+        usage = getattr(self.planner, "usage", None)
+        if isinstance(usage, dict) and usage.get("calls", 0) > 0:
+            final["llm_usage"] = dict(usage)
+        return final
+
+    # ---- guarded execution
+    def execute(self, job_id, c):
+        name, args, reason = c["name"], c.get("args", {}), c.get("reason", "")
+        spec = TOOLS.get(name)
+        if not spec:
+            return {"name": name, "status": "error", "error": f"unknown tool {name}"}
+        try:
+            act, existed = state.new_action(job_id, name, args, reason, spec.identity(args) if spec.side_effects else None)
+        except TypeError as e:
+            return {"name": name, "status": "error", "error": str(e)}
+        if existed and act["status"] in ("done", "pending_approval", "rejected"):
+            return self._pack(act, duplicate=True)
+        if spec.irreversible and not act["approved"]:
+            state.update_action(act["id"], status="pending_approval")
+            return self._pack(state.get_action(act["id"]))
+        return self._run(act, spec)
+
+    def _run(self, act, spec):
+        err = None
+        for attempt in (1, 2):  # one automatic retry on transient failures
+            if err:
+                state.add_note(act["id"], f"attempt {attempt-1} failed: {err}")
+            try:
+                if act["tool"] == "update_plan":
+                    out = {"data": state.upsert_plan_step(act["job_id"], **act["args"]), "sources": []}
+                else:
+                    out = spec.fn(**act["args"])
+                state.update_action(act["id"], status="done", result=out["data"], sources=out["sources"])
+                return self._pack(state.get_action(act["id"]))
+            except TransientToolError as e:
+                err = str(e)
+            except Exception as e:
+                err = f"{type(e).__name__}: {e}"
+                break
+        state.add_note(act["id"], f"final failure: {err}; will retry on next run")
+        state.update_action(act["id"], status="failed", result={"error": err})
+        return self._pack(state.get_action(act["id"]))
+
+    @staticmethod
+    def _pack(a, duplicate=False):
+        return {"name": a["tool"], "action_id": a["id"], "status": a["status"], "result": a["result"],
+                "sources": a["sources"], "duplicate": duplicate}
+
+    # ---- human decisions
+    def decide(self, action_id, approve, who="human", comment=""):
+        a = state.get_action(action_id)
+        if not a or a["status"] != "pending_approval":
+            return {"error": "action is not pending approval"}
+        if not approve:
+            state.update_action(action_id, status="rejected", approved_by=who, comment=comment)
+            return self._pack(state.get_action(action_id))
+        state.update_action(action_id, status="approved", approved=1, approved_by=who, comment=comment)
+        return self._run(state.get_action(action_id), TOOLS[a["tool"]])
+
+    def run_until_settled(self, job_id, approver=None, rounds=4):
+        """run -> ask human about pending approvals -> run again (resumes; nothing repeats)."""
+        rep = self.run(job_id)
+        for _ in range(rounds):
+            if not rep["pending_approvals"] or not approver:
+                break
+            for p in rep["pending_approvals"]:
+                ok, comment = approver(p)
+                self.decide(p["action_id"], ok, who="demo-human", comment=comment)
+            rep = self.run(job_id)
+        return rep
+
+
+def export_log(job_id):
+    return [{"id": a["id"], "day": a["sim_day"], "tool": a["tool"], "args": a["args"], "status": a["status"],
+             "reason": a["reason"], "approved_by": a["approved_by"], "comment": a["comment"], "notes": a["notes"],
+             "sources": a["sources"]}
+            for a in state.list_actions(job_id)]

@@ -1,0 +1,474 @@
+"""Planners decide the next tool calls. Interface: start(goal, digest, day) / next() / observe(results).
+- LLMPlanner: general path across Claude, Gemini, OpenAI, or local Ollama using tool descriptions only.
+- OfflinePlanner: deterministic playbooks for 3 demo/test job types (no-API-key fallback)."""
+import json, os, re, time, types
+from . import config
+from .tools import TOOLS
+
+ETA_RE = re.compile(r"(\d{4}-\d{2}-\d{2})")
+
+
+def call(name, args, reason):
+    return {"name": name, "args": args, "reason": reason}
+
+
+# ---------------------------------------------------------------- LLM planner
+SYSTEM = """You are Amber Computer, a general construction-procurement agent for Project Alpha.
+You take any plain-English job and finish it using the provided tools. Rules:
+- Maintain a clear multi-step plan via update_plan (pending -> in_progress -> done / waiting_approval / blocked).
+- Plan your steps from the tool descriptions. Read before you act. Make independent read/specialist calls in parallel.
+- send_email is irreversible: calling it queues it for human approval. Never claim an email was sent unless status == "done".
+- If an email/action was previously rejected by a human (check the digest), DO NOT re-send it; put it in needs_human instead.
+- Side-effecting calls are de-duplicated by the system, so reuse exact identifiers rather than repeating work.
+- Use ONLY data returned by tools. Never invent vendors, dates, quantities, model numbers, or sources. Cite file:row sources.
+- When multiple specialists inspect the same package/item, cross-check their results for disagreements (e.g. lowest bid vs spec non-compliance, or conflicting lead times). Never pass contradictions through silently: record them in conflicts, lower confidence, and flag needs_human.
+- Give a confidence (0-1) on every finding and overall. When unsure or data is missing (< 0.7), add to needs_human instead of guessing.
+- When done, call finish_job once, alone, with summary, confidence, sources, findings, schedule_risks/shortages/conflicts as relevant, and needs_human."""
+
+FINISH = {
+    "name": "finish_job",
+    "description": "Finish the job with a structured report. Call alone after observing all tool results.",
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "summary": {"type": "string"},
+            "confidence": {"type": "number"},
+            "sources": {"type": "array", "items": {"type": "string"}},
+            "findings": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "item": {"type": "string"},
+                        "detail": {"type": "string"},
+                        "status": {"type": "string"},
+                        "confidence": {"type": "number"},
+                        "sources": {"type": "array", "items": {"type": "string"}},
+                    },
+                },
+            },
+            "schedule_risks": {"type": "array", "items": {"type": "object"}},
+            "shortages": {"type": "array", "items": {"type": "object"}},
+            "conflicts": {"type": "array", "items": {"type": "object"}},
+            "needs_human": {"type": "array", "items": {"type": "string"}},
+        },
+        "required": ["summary"],
+    },
+}
+
+
+def _compact_result(r):
+    """Compact tool output safely without slicing JSON mid-syntax."""
+    s = json.dumps(r, default=str)
+    if len(s) <= 8000:
+        return s
+    trimmed = dict(r)
+    res = trimmed.get("result")
+    if isinstance(res, dict) and isinstance(res.get("rows"), list) and len(res["rows"]) > 15:
+        trimmed["result"] = {**res, "rows": res["rows"][:15], "truncated_rows": len(res["rows"]) - 15}
+    return json.dumps(trimmed, default=str)[:8000]
+
+
+class LLMPlanner:
+    name = "llm"
+
+    def __init__(self, client=None, model=None, provider=None):
+        self.provider = provider or ("anthropic" if client is not None else (config.resolve_provider() or "anthropic"))
+        self.model = model or config.model_for(self.provider)
+        self.tools = [{"name": t.name, "description": t.description, "input_schema": t.schema}
+                      for t in TOOLS.values()] + [FINISH]
+        self.usage = {
+            "provider": self.provider,
+            "model": self.model,
+            "calls": 0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "estimated_cost_usd": 0.0,
+            "wall_seconds": 0.0,
+        }
+        self._client = client
+        self.messages = []
+        self._extra = {}
+        self._ids = []
+        self._call_meta = []
+
+    def _get_client(self):
+        if self._client is not None:
+            return self._client
+        if self.provider == "anthropic":
+            import anthropic
+            self._client = anthropic.Anthropic()
+        elif self.provider == "gemini":
+            from google import genai
+            key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+            self._client = genai.Client(api_key=key) if key else genai.Client()
+        elif self.provider in ("openai", "ollama"):
+            import openai
+            if self.provider == "ollama":
+                self._client = openai.OpenAI(base_url=config.OLLAMA_BASE_URL, api_key="ollama")
+            else:
+                self._client = openai.OpenAI()
+        else:
+            raise ValueError(f"unsupported LLM provider {self.provider!r}")
+        return self._client
+
+    def start(self, goal, digest, day):
+        prompt = (f"Today is simulated day {day} ({config.date_of(day)}).\nJOB: {goal}\n\n"
+                  f"Progress saved from earlier sessions:\n{digest or '(none, fresh job)'}")
+        self._extra = {}
+        self._ids = []
+        self._call_meta = []
+        if self.provider in ("anthropic", "openai", "ollama"):
+            if self.provider == "anthropic":
+                self.messages = [{"role": "user", "content": prompt}]
+            else:
+                self.messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]
+        elif self.provider == "gemini":
+            from google.genai import types as gtypes
+            self.messages = [gtypes.Content(role="user", parts=[gtypes.Part.from_text(text=prompt)])]
+
+    def _record_usage(self, in_tok, out_tok, dt_s):
+        self.usage["calls"] += 1
+        self.usage["input_tokens"] += int(in_tok or 0)
+        self.usage["output_tokens"] += int(out_tok or 0)
+        self.usage["wall_seconds"] = round(self.usage["wall_seconds"] + dt_s, 3)
+        self.usage["estimated_cost_usd"] = config.estimate_cost(
+            self.provider, self.model, self.usage["input_tokens"], self.usage["output_tokens"]
+        )
+
+    def _dispatch_uses(self, uses, text_fallback=""):
+        if not uses:
+            return "finish", {"summary": text_fallback, "needs_human": ["model stopped without calling finish_job"]}
+        work = [u for u in uses if u.name != "finish_job"]
+        fin = [u for u in uses if u.name == "finish_job"]
+        if fin and not work:
+            return "finish", dict(fin[0].input)
+        self._extra = {u.id: "finish_job must be called alone, after you have seen all results" for u in fin}
+        self._ids = [u.id for u in work]
+        self._call_meta = [(u.id, u.name) for u in work]
+        calls = []
+        for u in work:
+            args = dict(u.input)
+            calls.append(call(u.name, {k: v for k, v in args.items() if k != "reason"}, args.get("reason", "")))
+        return "calls", calls
+
+    def next(self):
+        t0 = time.time()
+        client = self._get_client()
+        if self.provider == "anthropic":
+            resp = client.messages.create(model=self.model, max_tokens=4096, system=SYSTEM,
+                                          tools=self.tools, messages=self.messages)
+            self._record_usage(resp.usage.input_tokens, resp.usage.output_tokens, time.time() - t0)
+            self.messages.append({"role": "assistant", "content": resp.content})
+            uses = [b for b in resp.content if b.type == "tool_use"]
+            text = " ".join(b.text for b in resp.content if b.type == "text")
+            return self._dispatch_uses(uses, text)
+
+        if self.provider == "gemini":
+            from google.genai import types as gtypes
+            decls = [gtypes.FunctionDeclaration(name=t["name"], description=t["description"],
+                                                parameters_json_schema=t["input_schema"]) for t in self.tools]
+            cfg = gtypes.GenerateContentConfig(system_instruction=SYSTEM,
+                                                tools=[gtypes.Tool(function_declarations=decls)],
+                                                max_output_tokens=4096)
+            resp = client.models.generate_content(model=self.model, contents=self.messages, config=cfg)
+            um = getattr(resp, "usage_metadata", None)
+            self._record_usage(getattr(um, "prompt_token_count", 0),
+                               getattr(um, "candidates_token_count", 0), time.time() - t0)
+            cand_content = resp.candidates[0].content
+            self.messages.append(cand_content)
+            uses = []
+            texts = []
+            for idx, part in enumerate(cand_content.parts or []):
+                if getattr(part, "function_call", None):
+                    fc = part.function_call
+                    uses.append(types.SimpleNamespace(id=f"gem-{self.usage['calls']}-{idx}",
+                                                      name=fc.name, input=dict(fc.args or {})))
+                elif getattr(part, "text", None):
+                    texts.append(part.text)
+            return self._dispatch_uses(uses, " ".join(texts))
+
+        # OpenAI / Ollama
+        oai_tools = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
+                                                        "parameters": t["input_schema"]}} for t in self.tools]
+        resp = client.chat.completions.create(model=self.model, messages=self.messages,
+                                              tools=oai_tools, max_tokens=4096)
+        u = getattr(resp, "usage", None)
+        self._record_usage(getattr(u, "prompt_tokens", 0), getattr(u, "completion_tokens", 0), time.time() - t0)
+        msg = resp.choices[0].message
+        self.messages.append(msg)
+        uses = []
+        for tc in (msg.tool_calls or []):
+            try:
+                parsed = json.loads(tc.function.arguments or "{}")
+            except json.JSONDecodeError:
+                parsed = {}
+            uses.append(types.SimpleNamespace(id=tc.id, name=tc.function.name, input=parsed))
+        return self._dispatch_uses(uses, msg.content or "")
+
+    def observe(self, results):
+        if self.provider == "anthropic":
+            blocks = [{"type": "tool_result", "tool_use_id": i, "content": _compact_result(r),
+                       "is_error": r.get("status") in ("error", "failed")} for i, r in zip(self._ids, results)]
+            blocks += [{"type": "tool_result", "tool_use_id": i, "content": m, "is_error": True}
+                       for i, m in self._extra.items()]
+            self.messages.append({"role": "user", "content": blocks})
+        elif self.provider == "gemini":
+            from google.genai import types as gtypes
+            parts = [gtypes.Part.from_function_response(name=name, response={"result": json.loads(_compact_result(r))})
+                     for (_, name), r in zip(self._call_meta, results)]
+            for _, m in self._extra.items():
+                parts.append(gtypes.Part.from_function_response(name="finish_job", response={"error": m}))
+            self.messages.append(gtypes.Content(role="user", parts=parts))
+        else:
+            for i, r in zip(self._ids, results):
+                self.messages.append({"role": "tool", "tool_call_id": i, "content": _compact_result(r)})
+            for i, m in self._extra.items():
+                self.messages.append({"role": "tool", "tool_call_id": i, "content": json.dumps({"error": m})})
+
+
+# ---------------------------------------------------------------- offline playbooks
+def chase_submittals(day):
+    yield [
+        call("update_plan", {"step_key": "read_replies", "title": "Check vendor inbox & log replies", "status": "in_progress"},
+             "initialize submittal chase workflow"),
+        call("update_plan", {"step_key": "chase_late", "title": "Find & chase overdue submittals", "status": "pending"},
+             "record step in plan"),
+        call("update_plan", {"step_key": "risk_check", "title": "Assess schedule float & escalate uncertainties", "status": "pending"},
+             "record step in plan"),
+    ]
+    r = yield [call("read_inbox", {}, "check vendor replies before chasing anyone")]
+    upd, ambiguous, replies = [], {}, []
+    for e in r[0]["result"]["emails"]:
+        m = ETA_RE.search(e["body"])
+        if m:
+            replies.append({"email_id": e["id"], "submittal_id": e["submittal_id"], "eta": m.group(1)})
+            upd.append(call("update_submittal_log", {"submittal_id": e["submittal_id"], "status": "ETA Confirmed",
+                            "eta": m.group(1), "note": f"vendor reply {e['id']}"}, f"{e['id']} gave a firm date"))
+        else:
+            ambiguous[e["submittal_id"]] = e["id"]
+    if upd:
+        yield upd
+    yield [
+        call("update_plan", {"step_key": "read_replies", "title": "Check vendor inbox & log replies", "status": "done",
+                             "notes": f"{len(replies)} ETA(s) logged"}, "inbox processed"),
+        call("update_plan", {"step_key": "chase_late", "title": "Find & chase overdue submittals", "status": "in_progress"},
+             "starting overdue scan"),
+    ]
+    r = yield [call("list_late_submittals", {"min_days_late": 7}, "find submittals more than a week late")]
+    late = r[0]["result"]["items"]
+    rnd = 1 + day // 5
+    todo = [s for s in late if not s["eta"] and s["submittal_id"] not in ambiguous]
+    sends = [call("send_email", {
+        "to": s["vendor_email"], "submittal_id": s["submittal_id"], "round": rnd,
+        "subject": f"{'Follow-up: ' if rnd > 1 else ''}Overdue submittal {s['submittal_id']} ({s['package']})",
+        "body": f"Hi {s['vendor']} team,\n\nSubmittal {s['submittal_id']} ({s['package']}, spec {s['spec_section']}) was due "
+                f"{s['due_date']} and is {s['days_late']} days late. Please reply with a firm submission date.\n\nThanks,\nAmber (for the project team)"},
+        f"{s['submittal_id']} is {s['days_late']}d late with no vendor date") for s in todo]
+    sent = (yield sends) if sends else []
+    chased, needs, marks, pending = [], [], [], []
+    for s, res in zip(todo, sent):
+        chased.append({"submittal_id": s["submittal_id"], "vendor": s["vendor"], "round": rnd, "email_status": res["status"]})
+        if res["status"] == "done":
+            marks.append(call("update_submittal_log", {"submittal_id": s["submittal_id"], "status": "Chased",
+                              "note": f"chase round {rnd} sent"}, "record the chase in the log"))
+        elif res["status"] == "rejected":
+            needs.append(f"{s['submittal_id']}: chase email rejected by approver, handle manually")
+        elif res["status"] == "failed":
+            needs.append(f"{s['submittal_id']}: email failed ({res['result'].get('error')}), will retry on next run")
+        else:
+            pending.append(s["submittal_id"])
+    for sid, eid in ambiguous.items():
+        needs.append(f"{sid}: vendor replied without a date ({eid}); confirm by phone")
+    if marks:
+        yield marks
+    chase_status = "waiting_approval" if pending else "done"
+    yield [
+        call("update_plan", {"step_key": "chase_late", "title": "Find & chase overdue submittals", "status": chase_status,
+                             "notes": f"round {rnd}: {len(pending)} pending approval"}, "updated chase status"),
+        call("update_plan", {"step_key": "risk_check", "title": "Assess schedule float & escalate uncertainties", "status": "in_progress"},
+             "calling schedule_risk specialist"),
+    ]
+    r = yield [call("call_specialist", {"name": "schedule_risk", "input": {"submittal_ids": [s["submittal_id"] for s in late]}},
+                    "rank which late submittals threaten the schedule")]
+    items = r[0]["result"]["items"]
+    risks = sorted([i for i in items if i["level"] in ("consumes_float", "delays_activity")], key=lambda i: i["slack_days"])
+    noeta = [i["submittal_id"] for i in items if i["needs_human"] and i["confidence"] >= 0.5]
+    if noeta:
+        needs.append(f"No vendor date yet for {', '.join(noeta)}: risk figures assume a 7-day return (confidence 0.65), confirm before acting")
+    needs += [f"{i['submittal_id']}: {i['why']} (confidence {i['confidence']}); not estimated" for i in items if i["confidence"] < 0.5]
+    yield [call("update_plan", {"step_key": "risk_check", "title": "Assess schedule float & escalate uncertainties", "status": "done",
+                                "notes": f"{len(risks)} risks identified"}, "finished risk assessment")]
+    return {"summary": f"{len(late)} submittals >7 days late; {len(chased)} chased; {len(replies)} vendor dates logged; "
+                       f"{len(risks)} threaten the schedule.",
+            "late_submittals": len(late), "replies_logged": replies, "chased": chased, "awaiting_approval": pending,
+            "schedule_risks": risks, "needs_human": needs}
+
+
+def delivery_check(day):
+    yield [
+        call("update_plan", {"step_key": "reconcile_pos", "title": "Reconcile deliveries against purchase orders", "status": "in_progress"},
+             "initialize delivery reconciliation"),
+        call("update_plan", {"step_key": "notify_vendors", "title": "Notify vendors of short shipments", "status": "pending"},
+             "record step in plan"),
+    ]
+    r = yield [call("call_specialist", {"name": "delivery_shortfall", "input": {}}, "reconcile deliveries against POs")]
+    out = r[0]["result"]
+    by_vendor = {}
+    for it in out["items"]:
+        by_vendor.setdefault(it["vendor"], []).append(it)
+    yield [
+        call("update_plan", {"step_key": "reconcile_pos", "title": "Reconcile deliveries against purchase orders", "status": "done",
+                             "notes": f"{len(out['items'])} shortages, {len(out['unmatched_deliveries'])} unmatched"}, "reconciled"),
+        call("update_plan", {"step_key": "notify_vendors", "title": "Notify vendors of short shipments", "status": "in_progress"},
+             "queue shortage notifications"),
+    ]
+    sends = [call("send_email", {"to": f"orders@{''.join(c for c in v.lower() if c.isalpha())[:12]}.example",
+                                 "subject": "Short delivery against PO", "round": 1,
+                                 "body": "Our receiving records show shortages:\n" + "\n".join(
+                                     f"- {i['po_id']} line {i['line']} {i['item']}: ordered {i['ordered']}, received {i['received']} (short {i['short_by']})"
+                                     for i in its) + "\nPlease confirm replacement shipment dates."},
+                   f"{len(its)} short line(s) from {v}") for v, its in by_vendor.items()]
+    sent = (yield sends) if sends else []
+    pending = [s["action_id"] for s in sent if s["status"] == "pending_approval"]
+    yield [call("update_plan", {"step_key": "notify_vendors", "title": "Notify vendors of short shipments",
+                                "status": "waiting_approval" if pending else "done"}, "updated notification status")]
+    needs = [f"delivery {o['delivery_id']}: {o['why']}" for o in out["unmatched_deliveries"]]
+    return {"summary": f"{len(out['items'])} short PO lines across {len(by_vendor)} vendors; "
+                       f"{len(out['unmatched_deliveries'])} unmatched delivery.",
+            "shortages": out["items"], "emails": [{"vendor": v, "status": s["status"]} for v, s in zip(by_vendor, sent)],
+            "needs_human": needs}
+
+
+def switchgear_conductor(day):
+    """Track 1.2 Conductor: orchestrates commercial, spec compliance, and schedule specialists and catches disagreements."""
+    yield [
+        call("update_plan", {"step_key": "bid_eval", "title": "Rank commercial quotes & lead times", "status": "in_progress"}, "start package eval"),
+        call("update_plan", {"step_key": "spec_check", "title": "Verify quote compliance vs spec 26 13 00", "status": "pending"}, "plan step"),
+        call("update_plan", {"step_key": "sched_check", "title": "Check switchgear impact on schedule float", "status": "pending"}, "plan step"),
+        call("update_plan", {"step_key": "reconcile", "title": "Catch specialist disagreements & request sign-off", "status": "pending"}, "plan step"),
+    ]
+    res = yield [
+        call("call_specialist", {"name": "bid_and_lead_time", "input": {"package_id": "PKG-SG480", "budget_usd": 500000}},
+             "evaluate commercial quotes and lead-time ranges"),
+        call("call_specialist", {"name": "spec_compliance", "input": {"package_id": "PKG-SG480"}},
+             "check technical compliance against specs.csv"),
+        call("call_specialist", {"name": "schedule_risk", "input": {"submittal_ids": ["SUB-001"]}},
+             "check schedule float for SUB-001 / ACT-010"),
+    ]
+    bids = {b["quote_id"]: b for b in res[0]["result"]["items"]}
+    specs = {s["quote_id"]: s for s in res[1]["result"]["items"]}
+    sched = res[2]["result"]["items"][0]
+
+    conflicts, needs, findings = [], [], []
+    low_bid = min(bids.values(), key=lambda x: x["price_usd"])
+    low_spec = specs[low_bid["quote_id"]]
+    if low_spec["overall_status"] != "compliant":
+        conflicts.append({
+            "type": "commercial_vs_spec_disagreement",
+            "quote_id": low_bid["quote_id"],
+            "vendor": low_bid["vendor"],
+            "detail": f"Commercial specialist ranked {low_bid['vendor']} #1 (${low_bid['price_usd']:,}), but Spec Compliance flagged {low_spec['overall_status']}: {'; '.join(low_spec['deviations'])}",
+            "confidence": 0.92,
+            "sources": sorted(set(low_bid["sources"] + low_spec["sources"])),
+        })
+        needs.append(f"{low_bid['quote_id']} ({low_bid['vendor']}): lowest bid (${low_bid['price_usd']:,}) fails mandatory specs ({'; '.join(low_spec['deviations'])}); reject or issue spec waiver")
+
+    for qid, b in bids.items():
+        sc = specs[qid]
+        if b["lead_time_conflict"]:
+            conflicts.append({
+                "type": "lead_time_discrepancy",
+                "quote_id": qid,
+                "vendor": b["vendor"],
+                "detail": b["why"],
+                "confidence": 0.55,
+                "sources": b["sources"],
+            })
+            needs.append(f"{qid} ({b['vendor']}): {b['why']}; verify factory slot before award")
+        if sc["overall_status"] == "incomplete":
+            needs.append(f"{qid} ({b['vendor']}): incomplete technical submittal (missing {', '.join(sc['missing'])}); confidence {sc['confidence']}")
+        findings.append({
+            "item": f"{qid} {b['vendor']}",
+            "status": sc["overall_status"],
+            "detail": f"${b['price_usd']:,} | lead range {b['lead_time_range_days']}d | spec={sc['overall_status']} | sched={sched['level']} ({sched['slack_days']}d slack)",
+            "confidence": min(b["confidence"], sc["confidence"]),
+            "sources": sorted(set(b["sources"] + sc["sources"] + sched["sources"])),
+        })
+
+    compliant = [bids[qid] for qid, sc in specs.items() if sc["overall_status"] == "compliant"]
+    rec_vendor = compliant[0]["vendor"] if compliant else "none (escalate)"
+    rec_qid = compliant[0]["quote_id"] if compliant else "none"
+    if compliant:
+        c0 = compliant[0]
+        needs.append(f"Award decision for PKG-SG480: {rec_qid} ({rec_vendor}) is the only compliant quote (${c0['price_usd']:,}, +${c0['price_usd']-low_bid['price_usd']:,} vs non-compliant low bid); PM sign-off required")
+    else:
+        needs.append("Award decision for PKG-SG480: no compliant quote found; escalate to PM")
+
+    yield [
+        call("update_plan", {"step_key": "bid_eval", "title": "Rank commercial quotes & lead times", "status": "done"}, "bid ranking complete"),
+        call("update_plan", {"step_key": "spec_check", "title": "Verify quote compliance vs spec 26 13 00", "status": "done"}, "spec audit complete"),
+        call("update_plan", {"step_key": "sched_check", "title": "Check switchgear impact on schedule float", "status": "done"}, "schedule checked"),
+        call("update_plan", {"step_key": "reconcile", "title": "Catch specialist disagreements & request sign-off", "status": "in_progress"}, "sending vendor clarifications"),
+    ]
+    clarifications = [
+        call("send_email", {
+            "to": low_bid["vendor_email"],
+            "subject": "PKG-SG480 Quote Q-01 Spec Deviations & Lead Time Clarification",
+            "body": f"Hi {low_bid['vendor']} team,\n\nYour quote Q-01 (${low_bid['price_usd']:,}) deviates from Spec 26 13 00 ({'; '.join(low_spec['deviations'])}) and states 90d vs our 150d baseline. Please confirm compliant 65kAIC / NEMA 3R pricing and true factory lead time.",
+            "round": 1,
+        }, f"clarify spec deviations and lead time gap on {low_bid['quote_id']}"),
+        call("send_email", {
+            "to": bids["Q-03"]["vendor_email"],
+            "subject": "PKG-SG480 Quote Q-03 Missing Technical Submittals",
+            "body": "Hi Meridian Busway team,\n\nPlease submit the missing breaker trip unit specs (LSI + Arc Flash Maintenance Mode) and factory witness test curves for Q-03.",
+            "round": 1,
+        }, "request missing technical documents for Q-03"),
+    ]
+    sent = yield clarifications
+    pending = [s["action_id"] for s in sent if s["status"] == "pending_approval"]
+    yield [call("update_plan", {"step_key": "reconcile", "title": "Catch specialist disagreements & request sign-off",
+                                "status": "waiting_approval" if pending else "done",
+                                "notes": f"{len(conflicts)} specialist conflict(s) caught"}, "reconciliation finished")]
+    return {
+        "summary": f"Evaluated {len(bids)} switchgear quotes: caught {len(conflicts)} specialist disagreement(s); "
+                   f"rejected lowest bid Q-01 on spec non-compliance; conditional compliant pick {rec_qid} ({rec_vendor}).",
+        "recommended_award": {"quote_id": rec_qid, "vendor": rec_vendor, "requires_human_signoff": True},
+        "findings": findings,
+        "conflicts": conflicts,
+        "schedule_risks": [sched],
+        "clarification_emails": [{"to": c["args"]["to"], "status": s["status"]} for c, s in zip(clarifications, sent)],
+        "needs_human": needs,
+    }
+
+
+def unsupported(goal):
+    yield []
+    return {"summary": "Offline planner has no playbook for this job; configure an API key or Ollama for general LLM jobs.",
+            "needs_human": [f"unsupported job in offline mode: {goal}"]}
+
+
+class OfflinePlanner:
+    name = "offline-playbooks"
+
+    def start(self, goal, digest, day):
+        g = goal.lower()
+        self.gen = (
+            switchgear_conductor(day) if any(k in g for k in ("quote", "bid", "award", "spec")) else
+            chase_submittals(day) if "submittal" in g else
+            delivery_check(day) if any(k in g for k in ("deliver", "short", "receiv")) else
+            switchgear_conductor(day) if "switchgear" in g else
+            unsupported(goal)
+        )
+        self._first, self._res = True, None
+
+    def next(self):
+        try:
+            out = next(self.gen) if self._first else self.gen.send(self._res)
+            self._first = False
+            return "calls", out
+        except StopIteration as e:
+            return "finish", e.value
+
+    def observe(self, results):
+        self._res = results

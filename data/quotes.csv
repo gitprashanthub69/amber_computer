@@ -1,0 +1,4 @@
+quote_id,package_id,submittal_id,vendor,vendor_email,price_usd,quoted_lead_days,short_circuit_kaic,enclosure,main_bus,trip_unit,witness_test_docs,exclusions
+Q-01,PKG-SG480,SUB-001,Voltera Switchgear Co.,quotes@volteraswitc.example,410000,90,42 kAIC,NEMA 1 indoor,4000 A copper,LSI + Arc Flash Maintenance Mode,Included,Excluded NEMA 3R weatherproof enclosure; quoted 42 kAIC instead of 65 kAIC
+Q-02,PKG-SG480,SUB-001,Ironpeak Power,quotes@ironpeakpowe.example,465000,150,65 kAIC,NEMA 3R outdoor,4000 A copper,LSI + Arc Flash Maintenance Mode,Included,None
+Q-03,PKG-SG480,SUB-001,Meridian Busway,quotes@meridianbusw.example,490000,135,65 kAIC,NEMA 3R outdoor,4000 A copper,,Missing,Trip unit details and witness test curves omitted

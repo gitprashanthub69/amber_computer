@@ -1,0 +1,225 @@
+import asyncio, json, os, sys, types
+import pytest
+from amber import dataset, state, events
+from amber.agent import Agent, SimulatedCrash
+from amber.planner import OfflinePlanner, LLMPlanner
+from amber.tools import TOOLS
+
+GOAL = "Chase every submittal more than a week late and tell me which put the schedule at risk"
+
+
+@pytest.fixture(autouse=True)
+def ws(tmp_path, monkeypatch):
+    monkeypatch.setenv("AMBER_WORK", str(tmp_path))
+    dataset.reset_workspace(); state.init()
+    return tmp_path
+
+
+def sent(ws):
+    p = ws / "sent.jsonl"
+    return [json.loads(l) for l in open(p)] if p.exists() else []
+
+
+def test_nothing_sent_before_approval(ws):
+    ag = Agent(OfflinePlanner); rep = ag.run(ag.start_job(GOAL))
+    assert sent(ws) == [] and len(rep["pending_approvals"]) == 9
+
+
+def test_crash_restart_no_duplicates(ws):
+    ag = Agent(OfflinePlanner, crash_after=5); job = ag.start_job(GOAL)
+    with pytest.raises(SimulatedCrash):
+        ag.run(job)
+    ag2 = Agent(OfflinePlanner)
+    rep = ag2.run_until_settled(job, lambda p: (True, "ok"))
+    rep = ag2.run_until_settled(job, lambda p: (True, "ok"))
+    emails = sent(ws)
+    assert len(emails) == 9 and len({e["submittal_id"] for e in emails}) == 9
+
+
+def test_repeat_run_same_day_sends_nothing_new(ws):
+    ag = Agent(OfflinePlanner); job = ag.start_job(GOAL)
+    ag.run_until_settled(job, lambda p: (True, "ok")); n = len(sent(ws))
+    ag.run_until_settled(job, lambda p: (True, "ok"))
+    assert len(sent(ws)) == n
+
+
+def test_replies_logged_and_outage_recovered(ws):
+    ag = Agent(OfflinePlanner); job = ag.start_job(GOAL)
+    ag.run_until_settled(job, lambda p: (True, "ok"))
+    events.advance(5)
+    rep = ag.run_until_settled(job, lambda p: (True, "ok"))
+    rows = {r["submittal_id"]: r for r in dataset.read_table("submittals")}
+    assert rows["SUB-004"]["eta"] == "2026-12-09" and rows["SUB-001"]["eta"] == "2026-12-12"
+    assert not any(a["status"] == "failed" for a in state.list_actions(job))
+    assert any("attempt 1 failed" in (a["notes"] or "") for a in state.list_actions(job))
+    assert any(r["submittal_id"] == "SUB-004" and r["level"] == "delays_activity" for r in rep["schedule_risks"])
+
+
+def test_unknown_lead_time_is_not_guessed(ws):
+    ag = Agent(OfflinePlanner); rep = ag.run_until_settled(ag.start_job(GOAL), lambda p: (True, "ok"))
+    assert all(r["submittal_id"] != "SUB-008" for r in rep["schedule_risks"])
+    assert any("SUB-008" in n for n in rep["needs_human"])
+
+
+def test_second_job_flags_orphan_delivery(ws):
+    ag = Agent(OfflinePlanner)
+    rep = ag.run_until_settled(ag.start_job("Check deliveries against purchase orders and tell vendors about shortages"),
+                               lambda p: (True, "ok"))
+    assert len(rep["shortages"]) == 2 and any("D-06" in n for n in rep["needs_human"])
+
+
+def test_persisted_plan_sources_and_confidence(ws):
+    ag = Agent(OfflinePlanner); job = ag.start_job(GOAL)
+    rep = ag.run_until_settled(job, lambda p: (True, "ok"))
+    plan = state.get_plan(job)
+    assert len(plan) == 3 and all(s["status"] == "done" for s in plan)
+    assert rep["plan"] == plan
+    assert 0.0 < rep["confidence"] <= 0.65
+    assert any(s.startswith("submittals.csv:row ") for s in rep["sources"])
+
+
+def test_conductor_catches_specialist_disagreement(ws):
+    ag = Agent(OfflinePlanner)
+    goal_c = "Evaluate 480V switchgear vendor quotes against project specs and schedule and catch conflicts"
+    job = ag.start_job(goal_c)
+    rep = ag.run(job)
+    assert sent(ws) == [] and len(rep["pending_approvals"]) == 2
+    rep = ag.run_until_settled(job, lambda p: (True, "ok"))
+    types_seen = {c["type"] for c in rep["conflicts"]}
+    assert "commercial_vs_spec_disagreement" in types_seen
+    assert "lead_time_discrepancy" in types_seen
+    assert rep["recommended_award"]["quote_id"] == "Q-02"
+    assert any("Q-03" in n for n in rep["needs_human"])
+    assert any("specs.csv:row " in s for s in rep["sources"])
+    assert any("quotes.csv:row " in s for s in rep["sources"])
+
+
+def test_search_records_and_digest_preserves_rejection(ws):
+    hit = TOOLS["search_records"].fn(query="NEMA 3R")
+    assert hit["data"]["count"] >= 3
+    assert any(s.startswith("specs.csv:row ") for s in hit["sources"])
+
+    ag = Agent(OfflinePlanner); job = ag.start_job(GOAL)
+    rep = ag.run(job)
+    first_pending = rep["pending_approvals"][0]
+    ag.decide(first_pending["action_id"], False, who="pm", comment="PM calling vendor directly")
+    d = ag.digest(job)
+    assert "rejected" in d and "PM calling vendor directly" in d
+
+
+def test_auto_retry_approved_failed_action_on_resume(ws):
+    state.set_meta("fail:send_email", "2")
+    ag = Agent(OfflinePlanner); job = ag.start_job(GOAL)
+    act, _ = state.new_action(job, "send_email",
+                              {"to": "a@b.example", "subject": "hi", "body": "x", "submittal_id": "SUB-001", "round": 1},
+                              "test", {"to": "a@b.example", "submittal_id": "SUB-001", "round": 1})
+    state.update_action(act["id"], status="pending_approval")
+    res = ag.decide(act["id"], True, who="pm")
+    assert res["status"] == "failed"
+    Agent(OfflinePlanner)._retry_failed_actions(job)
+    assert state.get_action(act["id"])["status"] == "done"
+    assert len(sent(ws)) == 1
+
+
+class FakeClient:
+    """Scripted stand-in for the Anthropic client to exercise the LLM tool loop without a key."""
+    def __init__(self):
+        T = types.SimpleNamespace
+        use = lambda i, n, a: T(type="tool_use", id=i, name=n, input=a)
+        self.script = [
+            [use("t1", "list_late_submittals", {"min_days_late": 7, "reason": "find late"})],
+            [use("t2", "send_email", {"to": "submittals@voltera.example", "subject": "x", "body": "y",
+                                      "submittal_id": "SUB-001", "reason": "chase"}),
+             use("t3", "finish_job", {"summary": "early"})],
+            [use("t4", "finish_job", {"summary": "done", "needs_human": ["approve email"]})]]
+        self.usage = T(input_tokens=10, output_tokens=5)
+        self.messages = T(create=self._create)
+
+    def _create(self, **kw):
+        T = types.SimpleNamespace
+        blocks = self.script.pop(0)
+        self.seen = kw["messages"]
+        return T(content=blocks, usage=self.usage)
+
+
+def test_llm_loop_with_fake_client(ws):
+    fake = FakeClient()
+    ag = Agent(lambda: LLMPlanner(client=fake)); rep = ag.run(ag.start_job(GOAL))
+    assert rep["summary"] == "done" and rep["planner"] == "llm"
+    assert len(rep["pending_approvals"]) == 1 and sent(ws) == []
+    msgs = ag.planner.messages  # every tool_use (even the premature finish_job) must get a tool_result
+    for i, m in enumerate(msgs):
+        if m["role"] == "assistant" and i + 1 < len(msgs):
+            ids = {b.id for b in m["content"] if b.type == "tool_use"}
+            answered = {b["tool_use_id"] for b in msgs[i + 1]["content"]}
+            assert ids == answered
+    assert ag.planner.usage["calls"] == 3
+
+
+def test_gemini_and_openai_tool_loops(ws):
+    T = types.SimpleNamespace
+
+    class FakeGemini:
+        def __init__(self):
+            self.turns = [
+                [T(function_call=T(name="list_late_submittals", args={"min_days_late": 7, "reason": "scan"}), text=None)],
+                [T(function_call=T(name="finish_job", args={"summary": "gemini ok", "confidence": 0.85, "needs_human": []}), text=None)],
+            ]
+            self.models = T(generate_content=self._gen)
+
+        def _gen(self, **kw):
+            parts = self.turns.pop(0)
+            return T(candidates=[T(content=T(parts=parts))],
+                     usage_metadata=T(prompt_token_count=20, candidates_token_count=10))
+
+    p_gem = LLMPlanner(provider="gemini", client=FakeGemini())
+    rep_g = Agent(lambda: p_gem).run(Agent(lambda: p_gem).start_job(GOAL))
+    assert rep_g["summary"] == "gemini ok" and rep_g["llm_usage"]["provider"] == "gemini"
+
+    class FakeOpenAI:
+        def __init__(self):
+            self.turns = [
+                T(content=None, tool_calls=[T(id="c1", function=T(name="read_table", arguments='{"table":"specs","reason":"check"}'))]),
+                T(content=None, tool_calls=[T(id="c2", function=T(name="finish_job", arguments='{"summary":"openai ok","confidence":0.9}'))]),
+            ]
+            self.chat = T(completions=T(create=self._create))
+
+        def _create(self, **kw):
+            msg = self.turns.pop(0)
+            return T(choices=[T(message=msg)], usage=T(prompt_tokens=15, completion_tokens=8))
+
+    p_oai = LLMPlanner(provider="openai", client=FakeOpenAI())
+    rep_o = Agent(lambda: p_oai).run(Agent(lambda: p_oai).start_job("Inspect specs"))
+    assert rep_o["summary"] == "openai ok" and rep_o["llm_usage"]["provider"] == "openai"
+
+
+def test_mcp_server_stdio_end_to_end(ws):
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = {**os.environ, "AMBER_WORK": str(ws)}
+
+    async def run_mcp():
+        params = StdioServerParameters(command=sys.executable, args=[os.path.join(root, "mcp_server.py")], env=env)
+        async with stdio_client(params) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                tools = await session.list_tools()
+                names = {t.name for t in tools.tools}
+                assert {"run_job", "list_jobs", "job_plan", "pending_approvals",
+                        "approve_action", "job_status", "action_log", "advance_simulated_days"} <= names
+                res = await session.call_tool("run_job", {"goal": GOAL, "planner": "offline"})
+                payload = json.loads(res.content[0].text)
+                assert payload["job_id"] >= 1 and len(payload["pending_approvals"]) == 9
+                aid = payload["pending_approvals"][0]["action_id"]
+                pend = json.loads((await session.call_tool("pending_approvals", {"job_id": payload["job_id"]})).content[0].text)
+                assert pend["count"] == 9
+                dec = json.loads((await session.call_tool("approve_action", {"action_id": aid, "approve": True, "comment": "ok"})).content[0].text)
+                assert dec["status"] == "done"
+                plan = json.loads((await session.call_tool("job_plan", {"job_id": payload["job_id"]})).content[0].text)
+                assert len(plan["steps"]) == 3
+                log = json.loads((await session.call_tool("action_log", {"job_id": payload["job_id"]})).content[0].text)
+                assert log["count"] >= 10
+
+    asyncio.run(run_mcp())
