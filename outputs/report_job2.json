@@ -3,83 +3,121 @@
  "goal": "Check Project Alpha deliveries against the purchase orders and tell the vendors about any shortages",
  "as_of_day": 5,
  "as_of_date": "2026-12-06",
- "planner": "offline-playbooks",
- "summary": "2 short PO lines across 2 vendors; 1 unmatched delivery.",
- "confidence": 0.95,
+ "planner": "llm",
+ "summary": "Checked Project Alpha deliveries against purchase orders. Identified two delivery shortages (Voltera Switchgear Co. short 2 Metering CTs on PO-1001; Brightline Fire Systems short 1 Fire pump controller on PO-1004). Drafted notification emails to both vendors. Also flagged one unmatched delivery (D-06) referencing non-existent PO-9999 for human review.",
+ "confidence": 0.5,
  "sources": [
+  "purchase_orders.csv:row 2",
   "purchase_orders.csv:row 3",
-  "deliveries.csv:row 3",
+  "purchase_orders.csv:row 4",
+  "purchase_orders.csv:row 5",
+  "purchase_orders.csv:row 6",
   "purchase_orders.csv:row 7",
-  "deliveries.csv:row 7"
+  "deliveries.csv:row 2",
+  "deliveries.csv:row 3",
+  "deliveries.csv:row 4",
+  "deliveries.csv:row 5",
+  "deliveries.csv:row 6",
+  "deliveries.csv:row 7",
+  "inbox.jsonl:EM-1-0",
+  "inbox.jsonl:EM-2-0",
+  "inbox.jsonl:EM-4-0",
+  "inbox.jsonl:EM-5-0",
+  "submittals.csv:row 2",
+  "submittals.csv:row 3",
+  "submittals.csv:row 4",
+  "submittals.csv:row 5",
+  "submittals.csv:row 6",
+  "submittals.csv:row 7",
+  "submittals.csv:row 8",
+  "submittals.csv:row 9",
+  "submittals.csv:row 10",
+  "submittals.csv:row 18"
  ],
  "plan": [
   {
-   "step_key": "reconcile_pos",
-   "title": "Reconcile deliveries against purchase orders",
+   "step_key": "init_check",
+   "title": "Read inbox, late submittals, deliveries, and purchase orders",
    "status": "done",
-   "notes": "2 shortages, 1 unmatched",
-   "updated_day": 5
-  },
-  {
-   "step_key": "notify_vendors",
-   "title": "Notify vendors of short shipments",
-   "status": "done",
-   "notes": "",
+   "notes": "Identified delivery shortages and drafted emails to vendors",
    "updated_day": 5
   }
  ],
- "findings": [],
+ "findings": [
+  {
+   "detail": "Voltera Switchgear Co. delivered 10 out of 12 ordered Metering CT 800:5 on PO-1001 Line 2 (short by 2).",
+   "sources": [
+    "purchase_orders.csv:row 3",
+    "deliveries.csv:row 3"
+   ],
+   "status": "shortage",
+   "confidence": 0.95,
+   "item": "Metering CT 800:5 (PO-1001)"
+  },
+  {
+   "detail": "Brightline Fire Systems delivered 0 out of 1 ordered Fire pump controller on PO-1004 Line 2 (short by 1).",
+   "status": "shortage",
+   "confidence": 0.95,
+   "sources": [
+    "purchase_orders.csv:row 7"
+   ],
+   "item": "Fire pump controller (PO-1004)"
+  },
+  {
+   "item": "Unmatched delivery D-06 (PO-9999)",
+   "sources": [
+    "deliveries.csv:row 7"
+   ],
+   "status": "unmatched",
+   "confidence": 0.5,
+   "detail": "Delivery D-06 references PO-9999, which does not exist in purchase orders table. Flagged for human review."
+  }
+ ],
  "schedule_risks": [],
  "shortages": [
   {
    "po_id": "PO-1001",
-   "line": "2",
-   "item": "Metering CT 800:5",
-   "vendor": "Voltera Switchgear Co.",
-   "ordered": 12,
-   "received": 10,
-   "short_by": 2,
-   "needed_on_site": "2026-11-26",
    "confidence": 0.95,
-   "needs_human": false,
+   "received": 10,
+   "line": "2",
    "sources": [
     "purchase_orders.csv:row 3",
     "deliveries.csv:row 3"
-   ]
+   ],
+   "ordered": 12,
+   "short_by": 2,
+   "vendor": "Voltera Switchgear Co.",
+   "item": "Metering CT 800:5"
   },
   {
-   "po_id": "PO-1004",
-   "line": "2",
-   "item": "Fire pump controller",
-   "vendor": "Brightline Fire Systems",
-   "ordered": 1,
-   "received": 0,
-   "short_by": 1,
-   "needed_on_site": "2026-11-30",
-   "confidence": 0.95,
-   "needs_human": false,
    "sources": [
     "purchase_orders.csv:row 7"
-   ]
+   ],
+   "line": "2",
+   "vendor": "Brightline Fire Systems",
+   "short_by": 1,
+   "item": "Fire pump controller",
+   "confidence": 0.95,
+   "ordered": 1,
+   "received": 0,
+   "po_id": "PO-1004"
   }
  ],
  "conflicts": [],
- "emails": [
-  {
-   "vendor": "Voltera Switchgear Co.",
-   "status": "done"
-  },
-  {
-   "vendor": "Brightline Fire Systems",
-   "status": "rejected"
-  }
- ],
  "needs_human": [
-  "delivery D-06: delivery references a PO line that does not exist; not matched, not guessing"
+  "Unmatched delivery D-06 references non-existent purchase order PO-9999 (qty 5 received)"
  ],
  "pending_approvals": [],
  "action_counts": {
-  "done": 13,
-  "rejected": 1
+  "done": 9
+ },
+ "llm_usage": {
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "calls": 4,
+  "input_tokens": 20136,
+  "output_tokens": 1314,
+  "estimated_cost_usd": 0.002539,
+  "wall_seconds": 9.217
  }
 }

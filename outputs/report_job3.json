@@ -3,188 +3,145 @@
  "goal": "Evaluate the 480V switchgear vendor quotes against project specs and schedule, catch any specialist conflicts, and recommend who to award or clarify",
  "as_of_day": 5,
  "as_of_date": "2026-12-06",
- "planner": "offline-playbooks",
- "summary": "Evaluated 3 switchgear quotes: caught 3 specialist disagreement(s); rejected lowest bid Q-01 on spec non-compliance; conditional compliant pick Q-02 (Ironpeak Power).",
+ "planner": "llm",
+ "summary": "Evaluated 480V switchgear vendor quotes (PKG-SG480) against project specifications, schedule, and lead times. Ironpeak Power (Q-02) is fully compliant, meets lead time requirements, and is recommended for award at $465,000. Voltera (Q-01) is non-compliant (low AIC and NEMA 1 enclosure), and Meridian (Q-03) is incomplete (missing trip unit and witness test).",
  "confidence": 0.5,
  "sources": [
   "quotes.csv:row 2",
-  "schedule.csv:row 2",
+  "quotes.csv:row 3",
+  "quotes.csv:row 4",
   "specs.csv:row 2",
   "specs.csv:row 3",
   "specs.csv:row 4",
   "specs.csv:row 5",
   "specs.csv:row 6",
   "submittals.csv:row 2",
-  "quotes.csv:row 3",
-  "quotes.csv:row 4"
+  "schedule.csv:row 2",
+  "inbox.jsonl:EM-1-0",
+  "inbox.jsonl:EM-2-0",
+  "inbox.jsonl:EM-4-0",
+  "inbox.jsonl:EM-5-0",
+  "submittals.csv:row 3",
+  "submittals.csv:row 4",
+  "submittals.csv:row 5",
+  "submittals.csv:row 6",
+  "submittals.csv:row 7",
+  "submittals.csv:row 8",
+  "submittals.csv:row 9",
+  "submittals.csv:row 10",
+  "submittals.csv:row 18",
+  "schedule.csv:row 10",
+  "schedule.csv:row 18",
+  "schedule.csv:row 3",
+  "schedule.csv:row 4",
+  "schedule.csv:row 5",
+  "schedule.csv:row 6",
+  "schedule.csv:row 7",
+  "schedule.csv:row 8",
+  "schedule.csv:row 9"
  ],
  "plan": [
   {
-   "step_key": "bid_eval",
-   "title": "Rank commercial quotes & lead times",
+   "step_key": "init",
+   "title": "Initialize 480V switchgear evaluation",
    "status": "done",
    "notes": "",
-   "updated_day": 5
-  },
-  {
-   "step_key": "spec_check",
-   "title": "Verify quote compliance vs spec 26 13 00",
-   "status": "done",
-   "notes": "",
-   "updated_day": 5
-  },
-  {
-   "step_key": "sched_check",
-   "title": "Check switchgear impact on schedule float",
-   "status": "done",
-   "notes": "",
-   "updated_day": 5
-  },
-  {
-   "step_key": "reconcile",
-   "title": "Catch specialist disagreements & request sign-off",
-   "status": "done",
-   "notes": "3 specialist conflict(s) caught",
    "updated_day": 5
   }
  ],
  "findings": [
   {
-   "item": "Q-01 Voltera Switchgear Co.",
-   "status": "non_compliant",
-   "detail": "$410,000 | lead range [90, 120, 165]d | spec=non_compliant | sched=consumes_float (-5d slack)",
-   "confidence": 0.55,
-   "sources": [
-    "quotes.csv:row 2",
-    "schedule.csv:row 2",
-    "specs.csv:row 2",
-    "specs.csv:row 3",
-    "specs.csv:row 4",
-    "specs.csv:row 5",
-    "specs.csv:row 6",
-    "submittals.csv:row 2"
-   ]
-  },
-  {
-   "item": "Q-02 Ironpeak Power",
    "status": "compliant",
-   "detail": "$465,000 | lead range [150, 150, 165]d | spec=compliant | sched=consumes_float (-5d slack)",
-   "confidence": 0.88,
+   "item": "Ironpeak Power Quote Q-02",
+   "detail": "Ironpeak Power (Q-02) is fully compliant with all technical specifications (65 kAIC, NEMA 3R outdoor, 4000 A copper, LSI + Arc Flash Maintenance Mode, factory witness test & curves), meets the 150-day lead time baseline ($465,000), and is recommended for award.",
+   "confidence": 0.95,
    "sources": [
     "quotes.csv:row 3",
-    "schedule.csv:row 2",
     "specs.csv:row 2",
     "specs.csv:row 3",
     "specs.csv:row 4",
     "specs.csv:row 5",
-    "specs.csv:row 6",
-    "submittals.csv:row 2"
+    "specs.csv:row 6"
    ]
   },
   {
-   "item": "Q-03 Meridian Busway",
+   "item": "Voltera Switchgear Co. Quote Q-01",
+   "status": "non_compliant",
+   "sources": [
+    "quotes.csv:row 2",
+    "specs.csv:row 2",
+    "specs.csv:row 3"
+   ],
+   "detail": "Voltera Switchgear Co. (Q-01) is non-compliant: quoted 42 kAIC vs 65 kAIC required, and NEMA 1 indoor vs NEMA 3R outdoor required.",
+   "confidence": 0.95
+  },
+  {
+   "item": "Meridian Busway Quote Q-03",
    "status": "incomplete",
-   "detail": "$490,000 | lead range [135, 142, 165]d | spec=incomplete | sched=consumes_float (-5d slack)",
+   "detail": "Meridian Busway (Q-03) is incomplete: missing breaker trip unit details and factory witness test & curves.",
    "confidence": 0.5,
    "sources": [
     "quotes.csv:row 4",
-    "schedule.csv:row 2",
-    "specs.csv:row 2",
-    "specs.csv:row 3",
-    "specs.csv:row 4",
     "specs.csv:row 5",
-    "specs.csv:row 6",
-    "submittals.csv:row 2"
+    "specs.csv:row 6"
    ]
   }
  ],
  "schedule_risks": [
   {
-   "submittal_id": "SUB-001",
-   "package": "Switchgear 480V",
-   "activity": "Install switchgear",
-   "critical_path": true,
-   "level": "consumes_float",
-   "slack_days": -5,
-   "float_days": 5,
-   "assumed_return_date": null,
    "confidence": 0.9,
-   "needs_human": false,
    "sources": [
     "submittals.csv:row 2",
     "schedule.csv:row 2"
    ],
-   "why": "submittal back 2026-12-12 (+14d review, +150d lead) arrives 2027-05-25 vs needed 2027-05-20"
+   "level": "consumes_float",
+   "slack_days": -5,
+   "needs_human": false,
+   "why": "submittal back 2026-12-12 (+14d review, +150d lead) arrives 2027-05-25 vs needed 2027-05-20",
+   "package": "Switchgear 480V",
+   "submittal_id": "SUB-001"
   }
  ],
  "shortages": [],
  "conflicts": [
   {
-   "type": "commercial_vs_spec_disagreement",
-   "quote_id": "Q-01",
-   "vendor": "Voltera Switchgear Co.",
-   "detail": "Commercial specialist ranked Voltera Switchgear Co. #1 ($410,000), but Spec Compliance flagged non_compliant: Short-circuit withstand rating: quoted '42 kAIC' vs required '>= 65 kAIC'; Enclosure rating: quoted 'NEMA 1 indoor' vs required 'NEMA 3R outdoor'",
-   "confidence": 0.92,
+   "detail": "Voltera Switchgear Co. (Q-01) is lowest priced ($410k) but non-compliant with specs (42 kAIC rating vs 65 kAIC required; NEMA 1 indoor vs NEMA 3R outdoor required) and has lead time conflicts.",
    "sources": [
     "quotes.csv:row 2",
-    "schedule.csv:row 2",
     "specs.csv:row 2",
-    "specs.csv:row 3",
-    "specs.csv:row 4",
-    "specs.csv:row 5",
-    "specs.csv:row 6",
-    "submittals.csv:row 2"
-   ]
-  },
-  {
-   "type": "lead_time_discrepancy",
+    "specs.csv:row 3"
+   ],
    "quote_id": "Q-01",
-   "vendor": "Voltera Switchgear Co.",
-   "detail": "quoted 90d lead time conflicts with submittal baseline 150d (60d gap); exclusions: Excluded NEMA 3R weatherproof enclosure; quoted 42 kAIC instead of 65 kAIC",
-   "confidence": 0.55,
-   "sources": [
-    "quotes.csv:row 2",
-    "submittals.csv:row 2",
-    "schedule.csv:row 2"
-   ]
+   "type": "price_vs_spec",
+   "confidence": 0.55
   },
   {
-   "type": "lead_time_discrepancy",
-   "quote_id": "Q-03",
-   "vendor": "Meridian Busway",
-   "detail": "quoted 135d lead time conflicts with submittal baseline 150d (15d gap); exclusions: Trip unit details and witness test curves omitted",
+   "type": "spec_incomplete",
+   "detail": "Meridian Busway (Q-03) has missing spec compliance items (breaker trip unit, factory witness test & curves) and lead time conflict (135d vs 150d baseline).",
    "confidence": 0.55,
+   "quote_id": "Q-03",
    "sources": [
     "quotes.csv:row 4",
-    "submittals.csv:row 2",
-    "schedule.csv:row 2"
+    "specs.csv:row 5",
+    "specs.csv:row 6"
    ]
-  }
- ],
- "recommended_award": {
-  "quote_id": "Q-02",
-  "vendor": "Ironpeak Power",
-  "requires_human_signoff": true
- },
- "clarification_emails": [
-  {
-   "to": "quotes@volteraswitc.example",
-   "status": "done"
-  },
-  {
-   "to": "quotes@meridianbusw.example",
-   "status": "done"
   }
  ],
  "needs_human": [
-  "Q-01 (Voltera Switchgear Co.): lowest bid ($410,000) fails mandatory specs (Short-circuit withstand rating: quoted '42 kAIC' vs required '>= 65 kAIC'; Enclosure rating: quoted 'NEMA 1 indoor' vs required 'NEMA 3R outdoor'); reject or issue spec waiver",
-  "Q-01 (Voltera Switchgear Co.): quoted 90d lead time conflicts with submittal baseline 150d (60d gap); exclusions: Excluded NEMA 3R weatherproof enclosure; quoted 42 kAIC instead of 65 kAIC; verify factory slot before award",
-  "Q-03 (Meridian Busway): quoted 135d lead time conflicts with submittal baseline 150d (15d gap); exclusions: Trip unit details and witness test curves omitted; verify factory slot before award",
-  "Q-03 (Meridian Busway): incomplete technical submittal (missing Breaker trip unit, Factory witness test & curves); confidence 0.5",
-  "Award decision for PKG-SG480: Q-02 (Ironpeak Power) is the only compliant quote ($465,000, +$55,000 vs non-compliant low bid); PM sign-off required"
+  "Clarify or reject Voltera Switchgear Co. (Q-01) due to major technical non-compliance (AIC rating and enclosure type).",
+  "Clarify Meridian Busway (Q-03) for missing spec items (trip unit details and factory witness test/curves)."
  ],
  "pending_approvals": [],
  "action_counts": {
-  "done": 26
+  "done": 11
+ },
+ "llm_usage": {
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "calls": 5,
+  "input_tokens": 32295,
+  "output_tokens": 1837,
+  "estimated_cost_usd": 0.003964,
+  "wall_seconds": 22.71
  }
 }

@@ -13,7 +13,7 @@ START = dt.date(2026, 12, 1)  # simulated day 0
 
 DEFAULT_MODELS = {
     "anthropic": "claude-sonnet-4-5",
-    "gemini": "gemini-2.5-flash",
+    "gemini": "gemini-3.5-flash-lite",
     "openai": "gpt-4o-mini",
     "ollama": "qwen2.5:7b",
 }
@@ -23,6 +23,9 @@ PRICING_PER_M = {
     "claude-sonnet-4-5": (3.0, 15.0),
     "claude-sonnet-5-5": (3.0, 15.0),
     "claude-3-7-sonnet": (3.0, 15.0),
+    "gemini-3.5-flash-lite": (0.10, 0.40),
+    "gemini-3.5-flash": (0.30, 2.50),
+    "gemini-3.1-flash-lite": (0.10, 0.40),
     "gemini-2.5-flash": (0.30, 2.50),
     "gemini-2.5-pro": (1.25, 10.0),
     "gpt-4o-mini": (0.15, 0.60),

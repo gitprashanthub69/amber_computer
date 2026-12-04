@@ -50,6 +50,16 @@ class Agent:
                     line += f" [decision by {a['approved_by']}: {a['comment']}]"
                 if a["notes"]:
                     line += f" [notes: {a['notes'].strip()}]"
+                res = a.get("result")
+                if isinstance(res, dict):
+                    if a["tool"] == "list_late_submittals" and isinstance(res.get("items"), list):
+                        ids = [it.get("submittal_id") for it in res["items"]]
+                        line += f" [late_ids: {ids}]"
+                    elif a["tool"] == "read_inbox" and isinstance(res.get("emails"), list):
+                        ems = [(e.get("id"), e.get("submittal_id")) for e in res["emails"]]
+                        line += f" [emails: {ems}]"
+                    elif a["tool"] == "call_specialist" and isinstance(res.get("items"), list):
+                        line += f" [items: {len(res['items'])}]"
                 parts.append(line)
         job = state.get_job(job_id)
         if job and job.get("report"):
@@ -76,25 +86,45 @@ class Agent:
         self.planner = self.factory()
         self.planner.start(job["goal"], self.digest(job_id), state.day())
         report, executed = None, 0
-        for _ in range(self.max_steps):
-            kind, payload = self.planner.next()
-            if kind == "finish":
-                report = payload
-                break
-            results = []
-            for c in payload:
-                r = self.execute(job_id, c)
-                results.append(r)
-                if not r.get("duplicate"):
-                    executed += 1
-                    if self.crash_after and executed >= self.crash_after:
-                        raise SimulatedCrash(f"simulated crash after {executed} actions")
-            self.planner.observe(results)
+        try:
+            for _ in range(self.max_steps):
+                kind, payload = self.planner.next()
+                if kind == "finish":
+                    report = payload
+                    break
+                results = []
+                for c in payload:
+                    r = self.execute(job_id, c)
+                    results.append(r)
+                    if not r.get("duplicate"):
+                        executed += 1
+                        if self.crash_after and executed >= self.crash_after:
+                            raise SimulatedCrash(f"simulated crash after {executed} actions")
+                self.planner.observe(results)
+        finally:
+            self._save_job_usage(job_id)
         report = report or {"summary": "step limit reached", "needs_human": ["job did not finish"]}
         final = self._build_final_report(job_id, job, report)
         pend = final["pending_approvals"]
         state.update_job(job_id, status="waiting_approval" if pend else "done", report=final)
         return final
+
+    def _save_job_usage(self, job_id):
+        u = getattr(self.planner, "usage", None)
+        if not isinstance(u, dict) or not u.get("calls"):
+            return
+        raw = state.get_meta(f"usage:{job_id}")
+        acc = json.loads(raw) if raw else {"provider": u.get("provider"), "model": u.get("model"),
+                                           "calls": 0, "input_tokens": 0, "output_tokens": 0,
+                                           "estimated_cost_usd": 0.0, "wall_seconds": 0.0}
+        acc["provider"] = u.get("provider")
+        acc["model"] = u.get("model")
+        acc["calls"] += u.get("calls", 0)
+        acc["input_tokens"] += u.get("input_tokens", 0)
+        acc["output_tokens"] += u.get("output_tokens", 0)
+        acc["wall_seconds"] = round(acc["wall_seconds"] + u.get("wall_seconds", 0.0), 3)
+        acc["estimated_cost_usd"] = round(acc["estimated_cost_usd"] + u.get("estimated_cost_usd", 0.0), 6)
+        state.set_meta(f"usage:{job_id}", json.dumps(acc))
 
     def _build_final_report(self, job_id, job, report):
         actions = state.list_actions(job_id)
@@ -128,6 +158,8 @@ class Agent:
         conf = report.get("confidence")
         if not isinstance(conf, (int, float)):
             conf = round(min(confs), 2) if confs else (0.65 if needs_human else 0.9)
+        elif confs:
+            conf = round(min(float(conf), min(confs)), 2)
 
         final = {
             "job_id": job_id,

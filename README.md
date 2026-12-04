@@ -7,7 +7,7 @@ Give it a job in plain English. It plans, maintains persistent multi-day state i
 ## Quick start
 ```powershell
 # Windows (PowerShell)
-.\.venv\Scripts\python.exe -m pytest -v tests                 # 13 tests (offline + mocked LLM + live MCP stdio)
+.\.venv\Scripts\python.exe -m pytest -v tests                 # 14 tests (offline + mocked LLM + live MCP stdio)
 .\.venv\Scripts\python.exe run_demo.py --planner offline      # full 3-job scripted demo, no key needed
 .\.venv\Scripts\python.exe mcp_server.py                      # MCP server (stdio) with 8 tools
 ```
@@ -24,7 +24,7 @@ python run_demo.py --planner offline
 ### Live LLM mode (`--planner llm`)
 Copy `.env.example` to `.env` and set **any one** provider (or `AMBER_PROVIDER` + `AMBER_MODEL`):
 - **Anthropic Claude**: `ANTHROPIC_API_KEY=...` (default `claude-sonnet-4-5`)
-- **Google Gemini**: `GEMINI_API_KEY=...` (default `gemini-2.5-flash`)
+- **Google Gemini**: `GEMINI_API_KEY=...` (default `gemini-3.5-flash-lite`)
 - **OpenAI**: `OPENAI_API_KEY=...` (default `gpt-4o-mini`)
 - **Local Ollama (offline open-weight)**: `AMBER_PROVIDER=ollama`, `AMBER_OLLAMA_MODEL=qwen2.5:7b`
 
@@ -71,9 +71,10 @@ Outputs are written to `outputs/report_job*.json` and `outputs/action_log_job*.j
 | Restart-safe across days | SQLite state + idempotent keys + auto-retry of approved-but-failed actions on resume |
 
 ## Models, cost & speed
-- **Supported LLM backends**: Anthropic Claude (`claude-sonnet-4-5`), Google Gemini (`gemini-2.5-flash`), OpenAI (`gpt-4o-mini`), or local Ollama (`qwen2.5:7b`). Specialists are deterministic Python.
-- **Offline mode**: full 3-job multi-day demo runs in ~3–6s at `$0`.
-- **Live LLM mode**: `run_demo.py --planner llm` prints `provider`, `model`, `calls`, `input_tokens`, `output_tokens`, `estimated_cost_usd`, and `wall_seconds` (add your API key in `.env` to measure live latency/cost on your chosen provider). Tool-calling loops for Anthropic, Gemini, and OpenAI are covered in `tests/test_agent.py` with scripted mock clients.
+- **Supported LLM backends**: Anthropic Claude (`claude-sonnet-4-5`), Google Gemini (`gemini-3.5-flash-lite`), OpenAI (`gpt-4o-mini`), or local Ollama (`qwen2.5:7b`). Specialists are deterministic Python.
+- **Offline mode**: full 3-job multi-day demo runs in ~6.5s at `$0`.
+- **Measured live LLM run (`gemini-3.5-flash-lite`)**: full 3-job multi-day demo (`run_demo.py --planner llm`, see `outputs/demo_run_llm.txt`) completed in **172.14s** wall time (`35` model calls, `192,053` input / `13,667` output tokens, estimated cost **~$0.025**).
+- Other providers (`claude-sonnet-4-5`, `gpt-4o-mini`, local Ollama) share the same tool-calling loop (`LLMPlanner`) and are verified via mocked tool-loop tests in `tests/test_agent.py`.
 
 ## Honest limits
 - Synthetic dataset (`data/README.md`): fictional vendors, `.example` emails, and synthetic device IDs (`DEV-*`).

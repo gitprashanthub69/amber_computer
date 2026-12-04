@@ -18,7 +18,8 @@ def show(title, rep):
     if rep.get("plan"):
         print("  plan:", " | ".join(f"{s['step_key']}:{s['status']}" for s in rep["plan"]))
     for r in rep.get("schedule_risks") or []:
-        print(f"  RISK {r.get('submittal_id','')} {r.get('package',''):<18} {r.get('level',''):<15} slack {r.get('slack_days','')}d conf {r.get('confidence','')}")
+        if r.get("level") in ("consumes_float", "delays_activity"):
+            print(f"  RISK {r.get('submittal_id','')} {r.get('package',''):<18} {r.get('level',''):<15} slack {r.get('slack_days','')}d conf {r.get('confidence','')}")
     for c in rep.get("conflicts") or []:
         print(f"  CONFLICT [{c.get('type','')}] {c.get('detail','')}")
     for n in rep.get("needs_human") or []:
@@ -35,7 +36,7 @@ def main():
 
     t0 = time.time()
     dataset.reset_workspace(); state.init()
-    usage_totals = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "estimated_cost_usd": 0.0, "provider": None, "model": None}
+    usage_totals = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "estimated_cost_usd": 0.0, "wall_seconds": 0.0, "provider": None, "model": None}
 
     def accum_usage(rep):
         u = rep.get("llm_usage")
@@ -45,6 +46,7 @@ def main():
             usage_totals["calls"] += u.get("calls", 0)
             usage_totals["input_tokens"] += u.get("input_tokens", 0)
             usage_totals["output_tokens"] += u.get("output_tokens", 0)
+            usage_totals["wall_seconds"] = round(usage_totals["wall_seconds"] + u.get("wall_seconds", 0.0), 3)
             usage_totals["estimated_cost_usd"] = round(usage_totals["estimated_cost_usd"] + u.get("estimated_cost_usd", 0.0), 6)
 
     goal_a = "Chase every submittal more than a week late, update the log as vendors reply, and tell me which ones put the schedule at risk"
@@ -97,7 +99,20 @@ def main():
         with open(f"outputs/action_log_job{j}.jsonl", "w") as f:
             f.writelines(json.dumps(r) + "\n" for r in export_log(j))
 
-    u_str = json.dumps(usage_totals) if usage_totals["calls"] else "n/a (offline planner)"
+    total_acc = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "estimated_cost_usd": 0.0, "wall_seconds": 0.0, "provider": None, "model": None}
+    for j in (job_a, job_b, job_c):
+        raw = state.get_meta(f"usage:{j}")
+        if raw:
+            u = json.loads(raw)
+            total_acc["provider"] = u.get("provider")
+            total_acc["model"] = u.get("model")
+            total_acc["calls"] += u.get("calls", 0)
+            total_acc["input_tokens"] += u.get("input_tokens", 0)
+            total_acc["output_tokens"] += u.get("output_tokens", 0)
+            total_acc["wall_seconds"] = round(total_acc["wall_seconds"] + u.get("wall_seconds", 0.0), 3)
+            total_acc["estimated_cost_usd"] = round(total_acc["estimated_cost_usd"] + u.get("estimated_cost_usd", 0.0), 6)
+    final_usage = total_acc if total_acc["calls"] else (usage_totals if usage_totals["calls"] else None)
+    u_str = json.dumps(final_usage) if final_usage else "n/a (offline planner)"
     print(f"\nWall time {time.time()-t0:.2f}s. LLM usage: {u_str}")
     print("Wrote outputs/report_job*.json and outputs/action_log_job*.jsonl")
 

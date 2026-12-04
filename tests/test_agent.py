@@ -193,6 +193,30 @@ def test_gemini_and_openai_tool_loops(ws):
     assert rep_o["summary"] == "openai ok" and rep_o["llm_usage"]["provider"] == "openai"
 
 
+def test_llm_nudges_when_model_outputs_plain_text_instead_of_finish_job(ws):
+    T = types.SimpleNamespace
+    use = lambda i, n, a: T(type="tool_use", id=i, name=n, input=a)
+
+    class PlainThenFinishClient:
+        def __init__(self):
+            self.turns = [
+                [T(type="text", text="Here is a plain text summary.")],
+                [use("f1", "finish_job", {"summary": "structured ok", "confidence": 0.9,
+                                          "findings": [{"item": "SUB-001", "detail": "ok", "confidence": 0.9, "sources": ["submittals.csv:row 2"]}],
+                                          "needs_human": []})],
+            ]
+            self.messages = T(create=self._create)
+
+        def _create(self, **kw):
+            return T(content=self.turns.pop(0), usage=T(input_tokens=10, output_tokens=5))
+
+    ag = Agent(lambda: LLMPlanner(client=PlainThenFinishClient()))
+    rep = ag.run(ag.start_job(GOAL))
+    assert rep["summary"] == "structured ok"
+    assert len(rep["findings"]) == 1
+    assert "model stopped without calling finish_job" not in rep["needs_human"]
+
+
 def test_mcp_server_stdio_end_to_end(ws):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client

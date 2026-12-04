@@ -15,15 +15,18 @@ def call(name, args, reason):
 # ---------------------------------------------------------------- LLM planner
 SYSTEM = """You are Amber Computer, a general construction-procurement agent for Project Alpha.
 You take any plain-English job and finish it using the provided tools. Rules:
-- Maintain a clear multi-step plan via update_plan (pending -> in_progress -> done / waiting_approval / blocked).
-- Plan your steps from the tool descriptions. Read before you act. Make independent read/specialist calls in parallel.
-- send_email is irreversible: calling it queues it for human approval. Never claim an email was sent unless status == "done".
-- If an email/action was previously rejected by a human (check the digest), DO NOT re-send it; put it in needs_human instead.
-- Side-effecting calls are de-duplicated by the system, so reuse exact identifiers rather than repeating work.
+- Maintain a clear multi-step plan via update_plan (pending -> in_progress -> done / waiting_approval / blocked). Reuse existing step_keys across days and mark completed steps 'done' before finish_job.
+- Read before you act. On each new day, call read_inbox and list_late_submittals(min_days_late=7) first rather than counting due dates manually from read_table.
+- Batch independent update_submittal_log or send_email calls in parallel, BUT always finish update_submittal_log updates BEFORE calling call_specialist(name='schedule_risk') in a subsequent turn so risks reflect fresh ETAs.
+- NEVER invent or write an assumed eta into update_submittal_log: if a vendor reply has no firm YYYY-MM-DD date (e.g. 'checking with factory'), leave eta empty, record the note, and escalate to needs_human.
+- If an overdue submittal still has no firm ETA and was last chased >= 5 simulated days ago (or never chased yet, and not previously rejected), send a follow-up send_email with round = 1 + (day // 5).
+- On restart/resume, ALWAYS verify every ID returned by list_late_submittals against the send_email actions in digest: if only a subset were queued before a crash, send_email for the remaining unchased IDs (and pass ALL late_ids from list_late_submittals to schedule_risk).
+- send_email is irreversible: calling it queues it for human approval. Never claim an email was sent unless status == "done". If previously rejected by a human in digest, DO NOT re-send; put it in needs_human.
 - Use ONLY data returned by tools. Never invent vendors, dates, quantities, model numbers, or sources. Cite file:row sources.
-- When multiple specialists inspect the same package/item, cross-check their results for disagreements (e.g. lowest bid vs spec non-compliance, or conflicting lead times). Never pass contradictions through silently: record them in conflicts, lower confidence, and flag needs_human.
-- Give a confidence (0-1) on every finding and overall. When unsure or data is missing (< 0.7), add to needs_human instead of guessing.
-- When done, call finish_job once, alone, with summary, confidence, sources, findings, schedule_risks/shortages/conflicts as relevant, and needs_human."""
+- When multiple specialists inspect the same package/item, cross-check their outputs for disagreements (e.g. lowest bid vs spec non-compliance, or conflicting lead times). Record disagreements in conflicts, lower confidence, and flag needs_human.
+- Populate schedule_risks (only items with level consumes_float or delays_activity), shortages, and conflicts in finish_job directly from specialist outputs.
+- Give a confidence (0-1) per finding and overall. When unsure or data is missing (< 0.7), add to needs_human instead of guessing.
+- When done, call finish_job once, alone."""
 
 FINISH = {
     "name": "finish_job",
@@ -47,9 +50,53 @@ FINISH = {
                     },
                 },
             },
-            "schedule_risks": {"type": "array", "items": {"type": "object"}},
-            "shortages": {"type": "array", "items": {"type": "object"}},
-            "conflicts": {"type": "array", "items": {"type": "object"}},
+            "schedule_risks": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "submittal_id": {"type": "string"},
+                        "package": {"type": "string"},
+                        "level": {"type": "string"},
+                        "slack_days": {"type": "integer"},
+                        "confidence": {"type": "number"},
+                        "needs_human": {"type": "boolean"},
+                        "why": {"type": "string"},
+                        "sources": {"type": "array", "items": {"type": "string"}},
+                    },
+                },
+            },
+            "shortages": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "po_id": {"type": "string"},
+                        "line": {"type": "string"},
+                        "item": {"type": "string"},
+                        "vendor": {"type": "string"},
+                        "ordered": {"type": "integer"},
+                        "received": {"type": "integer"},
+                        "short_by": {"type": "integer"},
+                        "confidence": {"type": "number"},
+                        "sources": {"type": "array", "items": {"type": "string"}},
+                    },
+                },
+            },
+            "conflicts": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "type": {"type": "string"},
+                        "quote_id": {"type": "string"},
+                        "vendor": {"type": "string"},
+                        "detail": {"type": "string"},
+                        "confidence": {"type": "number"},
+                        "sources": {"type": "array", "items": {"type": "string"}},
+                    },
+                },
+            },
             "needs_human": {"type": "array", "items": {"type": "string"}},
         },
         "required": ["summary"],
@@ -91,6 +138,7 @@ class LLMPlanner:
         self._extra = {}
         self._ids = []
         self._call_meta = []
+        self._nudged_finish = False
 
     def _get_client(self):
         if self._client is not None:
@@ -118,6 +166,7 @@ class LLMPlanner:
         self._extra = {}
         self._ids = []
         self._call_meta = []
+        self._nudged_finish = False
         if self.provider in ("anthropic", "openai", "ollama"):
             if self.provider == "anthropic":
                 self.messages = [{"role": "user", "content": prompt}]
@@ -136,8 +185,22 @@ class LLMPlanner:
             self.provider, self.model, self.usage["input_tokens"], self.usage["output_tokens"]
         )
 
+    def _append_user_nudge(self, text):
+        if self.provider == "gemini":
+            from google.genai import types as gtypes
+            self.messages.append(gtypes.Content(role="user", parts=[gtypes.Part.from_text(text=text)]))
+        else:
+            self.messages.append({"role": "user", "content": text})
+
     def _dispatch_uses(self, uses, text_fallback=""):
         if not uses:
+            if not getattr(self, "_nudged_finish", False):
+                self._nudged_finish = True
+                self._append_user_nudge(
+                    "You returned text without calling finish_job. Call finish_job now with structured "
+                    "summary, confidence, sources, findings, schedule_risks, shortages, conflicts, and needs_human."
+                )
+                return self.next()
             return "finish", {"summary": text_fallback, "needs_human": ["model stopped without calling finish_job"]}
         work = [u for u in uses if u.name != "finish_job"]
         fin = [u for u in uses if u.name == "finish_job"]
@@ -152,12 +215,40 @@ class LLMPlanner:
             calls.append(call(u.name, {k: v for k, v in args.items() if k != "reason"}, args.get("reason", "")))
         return "calls", calls
 
+    def _is_transient(self, exc: Exception) -> bool:
+        msg = f"{type(exc).__name__}: {exc}".lower()
+        return any(k in msg for k in ("503", "429", "500", "502", "529", "unavailable",
+                                      "resource_exhausted", "overloaded", "rate limit", "temporarily"))
+
+    def _call_with_retry(self, fn):
+        models = [self.model]
+        if self.provider == "gemini" and not os.environ.get("AMBER_MODEL"):
+            for fb in ("gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-flash-latest"):
+                if fb not in models:
+                    models.append(fb)
+        last_err = None
+        for m in models:
+            for attempt in range(3):
+                try:
+                    res = fn(m)
+                    self.model = m
+                    self.usage["model"] = m
+                    return res
+                except Exception as e:
+                    last_err = e
+                    if not self._is_transient(e):
+                        raise
+                    time.sleep(2 * (attempt + 1))
+        raise last_err
+
     def next(self):
         t0 = time.time()
         client = self._get_client()
         if self.provider == "anthropic":
-            resp = client.messages.create(model=self.model, max_tokens=4096, system=SYSTEM,
-                                          tools=self.tools, messages=self.messages)
+            resp = self._call_with_retry(
+                lambda m: client.messages.create(model=m, max_tokens=4096, system=SYSTEM,
+                                                 tools=self.tools, messages=self.messages)
+            )
             self._record_usage(resp.usage.input_tokens, resp.usage.output_tokens, time.time() - t0)
             self.messages.append({"role": "assistant", "content": resp.content})
             uses = [b for b in resp.content if b.type == "tool_use"]
@@ -171,10 +262,15 @@ class LLMPlanner:
             cfg = gtypes.GenerateContentConfig(system_instruction=SYSTEM,
                                                 tools=[gtypes.Tool(function_declarations=decls)],
                                                 max_output_tokens=4096)
-            resp = client.models.generate_content(model=self.model, contents=self.messages, config=cfg)
+            resp = self._call_with_retry(
+                lambda m: client.models.generate_content(model=m, contents=self.messages, config=cfg)
+            )
             um = getattr(resp, "usage_metadata", None)
             self._record_usage(getattr(um, "prompt_token_count", 0),
                                getattr(um, "candidates_token_count", 0), time.time() - t0)
+            if not getattr(resp, "candidates", None) or not resp.candidates[0].content:
+                return "finish", {"summary": getattr(resp, "text", "") or "model returned empty response",
+                                  "needs_human": ["model returned no candidate content"]}
             cand_content = resp.candidates[0].content
             self.messages.append(cand_content)
             uses = []
@@ -191,8 +287,10 @@ class LLMPlanner:
         # OpenAI / Ollama
         oai_tools = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
                                                         "parameters": t["input_schema"]}} for t in self.tools]
-        resp = client.chat.completions.create(model=self.model, messages=self.messages,
-                                              tools=oai_tools, max_tokens=4096)
+        resp = self._call_with_retry(
+            lambda m: client.chat.completions.create(model=m, messages=self.messages,
+                                                     tools=oai_tools, max_tokens=4096)
+        )
         u = getattr(resp, "usage", None)
         self._record_usage(getattr(u, "prompt_tokens", 0), getattr(u, "completion_tokens", 0), time.time() - t0)
         msg = resp.choices[0].message

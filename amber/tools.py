@@ -124,7 +124,8 @@ def send_email(to, subject, body, submittal_id="", round=1):
 
 @register("update_submittal_log", "Update a submittal row (status, eta, note). Previous values are logged so it can be undone.",
           {"submittal_id": {"type": "string"}, "status": {"type": "string"},
-           "eta": {"type": "string", "description": "YYYY-MM-DD"}, "note": {"type": "string"}},
+           "eta": {"type": "string", "description": "Firm YYYY-MM-DD date ONLY if explicitly stated by vendor; leave empty if no firm date"},
+           "note": {"type": "string"}},
           ["submittal_id", "status"], side_effects=True)
 def update_log(submittal_id, status, eta="", note=""):
     rows = read_table("submittals")
@@ -154,7 +155,16 @@ def update_plan_tool(step_key, title, status, notes=""):
 
 @register("call_specialist", "Call a specialist agent. Available: " + "; ".join(
     f"{k}(takes {v['takes']}, returns {v['returns']})" for k, v in SPECIALISTS.items()),
-          {"name": {"type": "string", "enum": list(SPECIALISTS)}, "input": {"type": "object"}}, ["name", "input"])
+          {"name": {"type": "string", "enum": list(SPECIALISTS)},
+           "input": {"type": "object",
+                     "description": "Specialist input object",
+                     "properties": {
+                         "submittal_ids": {"type": "array", "items": {"type": "string"}},
+                         "package_id": {"type": "string"},
+                         "quote_ids": {"type": "array", "items": {"type": "string"}},
+                         "budget_usd": {"type": "integer"},
+                     }}},
+          ["name", "input"])
 def call_specialist(name, input):
     out = SPECIALISTS[name]["fn"](input)
     srcs = [s for it in out.get("items", []) + out.get("unmatched_deliveries", []) for s in it.get("sources", [])]
