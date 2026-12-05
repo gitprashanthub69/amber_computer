@@ -1,6 +1,6 @@
 """Agent loop: plan -> execute (guarded) -> observe -> repeat. State lives in SQLite, so any run can resume."""
 import json, os
-from . import config, state, verifier
+from . import config, state, verifier, diff
 from .tools import TOOLS, TransientToolError
 from .planner import LLMPlanner, OfflinePlanner
 
@@ -83,6 +83,9 @@ class Agent:
         state.update_job(job_id, status="running")
         self._retry_failed_actions(job_id)
         job = state.get_job(job_id)
+        prev_report = job.get("report")
+        snap_raw = state.get_meta(f"last_run:{job_id}")
+        snap = json.loads(snap_raw) if snap_raw else {}
         self.planner = self.factory()
         self.planner.start(job["goal"], self.digest(job_id), state.day())
         report, executed = None, 0
@@ -106,6 +109,17 @@ class Agent:
         report = report or {"summary": "step limit reached", "needs_human": ["job did not finish"]}
         final = self._build_final_report(job_id, job, report)
         self._verify_and_log(job_id, final)
+        all_actions = state.list_actions(job_id)
+        final["changes_since_last_run"] = diff.compute_report_diff(
+            prev_report,
+            final,
+            all_actions,
+            prev_max_action_id=int(snap.get("max_action_id", 0)),
+            prev_etas=snap.get("etas"),
+        )
+        curr_etas = diff._eta_map(final, all_actions, None)
+        max_aid = max((a["id"] for a in all_actions), default=0)
+        state.set_meta(f"last_run:{job_id}", json.dumps({"max_action_id": max_aid, "etas": curr_etas}))
         pend = final["pending_approvals"]
         state.update_job(job_id, status="waiting_approval" if pend else "done", report=final)
         return final

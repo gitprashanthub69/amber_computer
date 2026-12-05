@@ -3,7 +3,7 @@ Run: python mcp_server.py   |   Claude Desktop/Code: add as a stdio server with 
 import os
 from functools import partial
 from mcp.server.fastmcp import FastMCP
-from amber import dataset, state, events
+from amber import dataset, state, events, diff
 from amber.agent import Agent, export_log, make_planner
 
 mcp = FastMCP("amber-computer")
@@ -66,12 +66,20 @@ def approve_action(action_id: int, approve: bool, comment: str = "") -> dict:
 
 @mcp.tool()
 def job_status(job_id: int) -> dict:
-    """Latest saved report, persisted plan, and status for a job."""
+    """Latest saved report, persisted plan, day-over-day diff ('what_changed'), and status for a job."""
     _ensure_ready()
     j = state.get_job(job_id)
     if not j:
         return {"error": "unknown job"}
-    return {"status": j["status"], "plan": state.get_plan(job_id), "report": j["report"]}
+    rep = j.get("report") or {}
+    c_diff = rep.get("changes_since_last_run")
+    return {
+        "status": j["status"],
+        "plan": state.get_plan(job_id),
+        "what_changed": diff.format_what_changed(c_diff),
+        "changes_since_last_run": c_diff,
+        "report": rep,
+    }
 
 
 @mcp.tool()

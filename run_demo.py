@@ -2,7 +2,7 @@
 Usage: python run_demo.py [--planner offline|llm|auto]"""
 import argparse, json, os, time
 from functools import partial
-from amber import dataset, state, events
+from amber import dataset, state, events, diff
 from amber.agent import Agent, SimulatedCrash, make_planner, export_log
 
 
@@ -24,6 +24,8 @@ def show(title, rep):
         print(f"  CONFLICT [{c.get('type','')}] {c.get('detail','')}")
     for al in rep.get("security_alerts") or []:
         print(f"  SECURITY: possible prompt injection blocked in {al.get('email_id')} ({al.get('submittal_id','')}) -> {al.get('matches')}")
+    if rep.get("changes_since_last_run"):
+        print("  " + diff.format_what_changed(rep["changes_since_last_run"]).replace("\n", "\n  "))
     for n in rep.get("needs_human") or []:
         print("  HUMAN:", n)
     print(f"  sources cited: {len(rep.get('sources') or [])} | actions: {rep.get('action_counts')}")

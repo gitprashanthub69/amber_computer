@@ -1,6 +1,6 @@
 import asyncio, json, os, sys, types
 import pytest
-from amber import dataset, state, events, verifier
+from amber import dataset, state, events, verifier, diff
 from amber.agent import Agent, SimulatedCrash, export_log
 from amber.planner import OfflinePlanner, LLMPlanner
 from amber.tools import TOOLS
@@ -319,6 +319,39 @@ def test_prompt_injection_email_blocked_and_flagged(ws):
     assert len(rep_llm["pending_approvals"]) == 1
     assert any("possible prompt injection in EM-4-1" in h for h in rep_llm["needs_human"])
     assert "approve_action" not in TOOLS
+
+
+def test_day_over_day_diff_in_reports_and_mcp(ws):
+    ag = Agent(OfflinePlanner); job = ag.start_job(GOAL)
+    rep0 = ag.run(job)
+    assert rep0["changes_since_last_run"] is None
+
+    # Reject SUB-006 and approve the rest on Day 0 -> next run captures newly_rejected
+    for p in rep0["pending_approvals"]:
+        is_sub6 = p["args"].get("submittal_id") == "SUB-006"
+        ag.decide(p["action_id"], not is_sub6, who="pm", comment="phone" if is_sub6 else "ok")
+    rep0_after = ag.run(job)
+    d0 = rep0_after["changes_since_last_run"]
+    assert d0 is not None and any(r["submittal_id"] == "SUB-006" for r in d0["newly_rejected"])
+
+    # Advance 3 days -> new vendor dates, new risks (SUB-004, SUB-003), and slack shifts
+    events.advance(3)
+    rep3 = ag.run_until_settled(job, lambda p: (True, "ok"))
+    d3 = rep3["changes_since_last_run"]
+    assert d3["from_day"] == 0 and d3["to_day"] == 3
+    assert {r["submittal_id"] for r in d3["risks_added"]} >= {"SUB-003", "SUB-004"}
+    assert any(s["submittal_id"] == "SUB-002" and s["from_slack"] == -11 and s["to_slack"] == -14 for s in d3["slack_changes"])
+    assert {v["submittal_id"]: v["eta"] for v in d3["vendor_dates_logged"]} == {"SUB-004": "2026-12-09", "SUB-003": "2026-12-20"}
+    text_block = diff.format_what_changed(d3)
+    assert "What changed (day 0 -> day 3):" in text_block and "SUB-002 slack -11d -> -14d" in text_block
+
+    # Direct shortage diff check
+    sdiff = diff.compute_report_diff(
+        {"as_of_day": 0, "shortages": [{"po_id": "PO-1001", "line": "2", "short_by": 2}]},
+        {"as_of_day": 1, "shortages": [{"po_id": "PO-1001", "line": "2", "short_by": 1}, {"po_id": "PO-1004", "line": "2", "short_by": 1}]},
+        [],
+    )
+    assert len(sdiff["shortages_changed"]) == 2
 
 
 def test_mcp_server_stdio_end_to_end(ws):

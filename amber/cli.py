@@ -1,7 +1,7 @@
 """CLI: python -m amber.cli reset | jobs | run "goal" | plan JOB | pending | approve ID | reject ID | advance N | log JOB"""
 import argparse, json
 from functools import partial
-from . import dataset, state, events
+from . import dataset, state, events, diff
 from .agent import Agent, export_log, make_planner
 
 
@@ -15,6 +15,7 @@ def main():
     r.add_argument("--job", type=int)
     r.add_argument("--planner", default="auto", choices=["auto", "offline", "llm"])
     sub.add_parser("plan").add_argument("job", type=int)
+    sub.add_parser("status").add_argument("job", type=int)
     sub.add_parser("pending")
     for n in ("approve", "reject"):
         p = sub.add_parser(n)
@@ -32,7 +33,18 @@ def main():
     elif a.cmd == "run":
         ag = Agent(partial(make_planner, a.planner))
         job = a.job or ag.start_job(a.goal)
-        print(json.dumps(ag.run(job), indent=1))
+        rep = ag.run(job)
+        print(json.dumps(rep, indent=1))
+        if rep.get("changes_since_last_run"):
+            print("\n" + diff.format_what_changed(rep["changes_since_last_run"]))
+    elif a.cmd == "status":
+        j = state.get_job(a.job)
+        if not j:
+            print(json.dumps({"error": "unknown job"}))
+        else:
+            rep = j.get("report") or {}
+            print(f"Job #{j['id']} [{j['status']}]: {rep.get('summary', '')}")
+            print(diff.format_what_changed(rep.get("changes_since_last_run")))
     elif a.cmd == "plan":
         print(json.dumps(state.get_plan(a.job), indent=1))
     elif a.cmd == "pending":
