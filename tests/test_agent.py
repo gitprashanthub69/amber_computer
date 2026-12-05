@@ -1300,6 +1300,25 @@ def test_risk_table_days_vs_needed_float_left_and_vendor_display_names(ws):
     assert "<th>Days vs needed</th>" in html_txt and "<th>Float left</th>" in html_txt
 
 
+def test_cli_day_flag_and_no_events_applied_header(ws, monkeypatch, capsys):
+    # 1) Fresh workspace (day 0, no events applied) shows clear indicator in brief header
+    monkeypatch.setattr(sys, "argv", ["amber", "run", GOAL, "--planner", "offline"])
+    cli.main()
+    out0 = capsys.readouterr().out
+    assert "no events applied yet" in out0
+    assert "Day 0 (2026-12-01)" in out0
+    assert all(len(ln) < 100 for ln in out0.splitlines())
+
+    # 2) Passing --day 5 advances workspace before running and removes the warning
+    monkeypatch.setattr(sys, "argv", ["amber", "run", "Reconcile deliveries against POs", "--planner", "offline", "--day", "5"])
+    cli.main()
+    out5 = capsys.readouterr().out
+    assert "Day 5 (2026-12-06)" in out5
+    assert "no events applied yet" not in out5
+    assert state.day() == 5
+
+
+
 
 
 

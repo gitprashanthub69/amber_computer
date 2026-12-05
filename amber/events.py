@@ -50,4 +50,7 @@ def advance(n: int = 1) -> int:
             elif etype == "fail_tool":
                 state.set_meta("fail:" + e["tool"], e["count"])
         state.set_day(d)
+    if n > 0:
+        prev = int(state.get_meta("events_applied_days") or 0)
+        state.set_meta("events_applied_days", str(prev + int(n)))
     return state.day()

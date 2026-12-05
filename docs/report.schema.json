@@ -224,6 +224,9 @@
       "type": "integer",
       "minimum": 0
     },
+    "events_applied": {
+      "type": "boolean"
+    },
     "scope": {
       "type": "object",
       "properties": {

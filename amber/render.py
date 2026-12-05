@@ -505,6 +505,7 @@ def build_brief_data(rep: dict, title: str = "", work_dir: str | None = None,
         "title": ascii_clean(title or rep.get("goal") or f"Job {rep.get('job_id', '')}"),
         "day": rep.get("as_of_day", 0),
         "date": rep.get("as_of_date", ""),
+        "events_applied": bool(rep["events_applied"]) if "events_applied" in rep else bool(rep.get("as_of_day", 0) > 0),
         "planner": ascii_clean(planner_str),
         "confidence": rep.get("confidence"),
         "verifier": _verifier_badge(rep),
@@ -550,6 +551,8 @@ def render_brief(rep: dict, title: str = "", work_dir: str | None = None,
         f"Day {d['day']} ({d['date']}) | Planner: {d['planner']} | Conf: {d['confidence']} | {d['verifier']}",
         MAX_LINE,
     ))
+    if not d["events_applied"]:
+        out.append("Events: no events applied yet (day 0 baseline; pass --day N or advance)")
     out.append("-" * 96)
     out.extend(_wrap_lines(d["verdict"], prefix="VERDICT: ", subsequent="         "))
 
@@ -690,9 +693,10 @@ def render_brief_markdown(rep: dict, title: str = "", work_dir: str | None = Non
                        duplicates=duplicates, elapsed_seconds=elapsed_seconds, use_color=False)
     d = build_brief_data(rep, title=title, work_dir=work_dir, emails_sent=emails_sent,
                          duplicates=duplicates, elapsed_seconds=elapsed_seconds)
+    evt_tag = "" if d["events_applied"] else " | *(no events applied yet)*"
     return (
         f"# Amber Brief -- Job #{d['job_id']}: {d['title']}\n\n"
-        f"- **Day / Date:** Day {d['day']} ({d['date']})\n"
+        f"- **Day / Date:** Day {d['day']} ({d['date']}){evt_tag}\n"
         f"- **Planner:** `{d['planner']}` | **Confidence:** `{d['confidence']}` | **Verifier:** `{d['verifier']}`\n"
         f"- **Verdict:** {d['verdict']}\n\n"
         f"```text\n{txt}\n```\n"
@@ -763,7 +767,9 @@ def render_brief_html(rep: dict, title: str = "", work_dir: str | None = None,
         ".footer{margin-top:18px;padding:10px 14px;background:#0f172a;color:#f8fafc;font-family:monospace;font-size:13px}"
         "</style></head><body>"
         f"<h1>Amber Brief -- Job #{d['job_id']}: {e(d['title'])}</h1>"
-        f"<div class='meta'>Day {d['day']} ({e(d['date'])}) | Planner: <code>{e(d['planner'])}</code> | "
+        f"<div class='meta'>Day {d['day']} ({e(d['date'])})"
+        + ("" if d["events_applied"] else " | <b>no events applied yet</b>")
+        + f" | Planner: <code>{e(d['planner'])}</code> | "
         f"Confidence: <b>{e(str(d['confidence']))}</b> | <b>{e(d['verifier'])}</b></div>"
         f"<div class='verdict'>{e(d['verdict'])}</div>"
         "<h2>Do Today (Top 5)</h2>"

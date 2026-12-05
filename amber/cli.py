@@ -1,4 +1,4 @@
-"""CLI: python -m amber demo | reset | jobs | run "goal" | status JOB | plan JOB | approvals | approvals-ui | pending | approve ID | reject ID | advance N | log JOB"""
+"""CLI: python -m amber demo | reset | jobs | run "goal" [--day N] | status JOB | plan JOB | approvals | approvals-ui | pending | approve ID | reject ID | advance N | log JOB"""
 import argparse, json
 from functools import partial
 from . import approvals, dataset, demo, events, render, state
@@ -25,6 +25,7 @@ def main():
     r.add_argument("--planner", default="auto", choices=["auto", "offline", "llm"])
     r.add_argument("--crash-after", type=int, default=None)
     r.add_argument("--data-dir", default=None)
+    r.add_argument("--day", type=int, default=None, help="Advance simulation to day N before running")
     r.add_argument("--json", action="store_true", help="Print raw JSON report instead of brief")
     sub.add_parser("plan").add_argument("job", type=int)
     sub.add_parser("status").add_argument("job", type=int)
@@ -55,6 +56,12 @@ def main():
     elif a.cmd == "run":
         if a.data_dir and not a.job:
             dataset.reset_workspace(data_dir=a.data_dir); state.init()
+        if a.day is not None:
+            cur_day = state.day()
+            if a.day < cur_day:
+                raise SystemExit(f"Error: --day {a.day} is earlier than current workspace day {cur_day}; reset first.")
+            if a.day > cur_day:
+                events.advance(a.day - cur_day)
         ag = Agent(partial(make_planner, a.planner), crash_after=a.crash_after)
         job = a.job or ag.start_job(a.goal)
         rep = ag.run(job)

@@ -419,12 +419,13 @@ class Agent:
             **{k: v for k, v in report.items()
                if k not in ("schema_version", "summary", "confidence", "sources", "findings", "schedule_risks",
                             "shortages", "conflicts", "needs_human", "scope", "other_project_risks_out_of_scope",
-                            "emails_sent_job")},
+                            "emails_sent_job", "events_applied")},
             "needs_human": needs_human,
             "pending_approvals": [{"action_id": a["id"], "tool": a["tool"], "args": a["args"], "reason": a["reason"]}
                                   for a in pend],
             "action_counts": counts,
             "emails_sent_job": emails_sent_job,
+            "events_applied": bool(int(state.get_meta("events_applied_days") or 0) > 0 or state.day() > 0),
         }
         if scoped:
             oos_total = oos_risks + oos_shortages + oos_conflicts + oos_findings + oos_escalations
