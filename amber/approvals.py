@@ -18,6 +18,7 @@ def approval_context(action: dict) -> dict:
     conf = None
     sid = args.get("submittal_id", "")
     to = args.get("to", "")
+    lateness_status = None
 
     if sid and os.path.exists(os.path.join(work_dir, "submittals.csv")):
         for r in read_table("submittals"):
@@ -25,6 +26,14 @@ def approval_context(action: dict) -> dict:
                 src = f"submittals.csv:row {r['_row']}"
                 if src not in sources:
                     sources.append(src)
+                due = (r.get("due_date") or "").strip()
+                st = (r.get("status") or "").strip()
+                if due and st not in ("Received", "Approved"):
+                    try:
+                        if config.day_of(due) < state.day():
+                            lateness_status = "certain (date-based)"
+                    except Exception:
+                        pass
                 break
         sr = specialists.schedule_risk({"submittal_ids": [sid]})["items"]
         if sr:
@@ -63,6 +72,8 @@ def approval_context(action: dict) -> dict:
         "body": args.get("body", ""),
         "reason": action.get("reason", ""),
         "sources": list(dict.fromkeys(sources)),
+        "lateness_status": lateness_status,
+        "risk_confidence": conf,
         "confidence": conf,
     }
 
@@ -129,7 +140,8 @@ def make_approval_handler(approver: str | None = None):
                     f"<p><b>To:</b> {html.escape(c['recipient'])}<br>"
                     f"<b>Subject:</b> {html.escape(c['subject'])}<br>"
                     f"<b>Reason:</b> {html.escape(c['reason'])}<br>"
-                    f"<b>Confidence:</b> {c['confidence']} | <b>Sources:</b> {srcs}</p>"
+                    + (f"<b>Late:</b> {html.escape(c['lateness_status'])} | " if c.get("lateness_status") else "")
+                    + f"<b>Risk conf:</b> {c['confidence']} | <b>Sources:</b> {srcs}</p>"
                     f"<pre>{html.escape(c['body'])}</pre>"
                     f"<form method='post' action='/decide'>"
                     f"<input type='hidden' name='action_id' value='{c['action_id']}'>"

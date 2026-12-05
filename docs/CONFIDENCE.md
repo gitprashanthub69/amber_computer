@@ -53,12 +53,14 @@ Amber Computer assigns deterministic confidence scores (`0.0` to `1.0`) from the
 - Any finding, risk, shortage, or conflict that fails citation existence/row-bounds checks, deterministic numeric recomputation, or confidence/source completeness is capped at `0.4` (`round(min(cur_c, 0.4), 2)`, `amber/verifier.py` line 239) and added to `needs_human` (`amber/verifier.py` line 242).
 - If any check in `verification["failed"]` is non-empty, top-level report `confidence` is also capped at `0.4` (`amber/verifier.py` line 249).
 
-## 5. Pending-Approval Context Fallback (`amber/approvals.py` lines 13–57)
+## 5. Pending-Approval Context & Lateness vs Risk Confidence (`amber/approvals.py`, `amber/render.py`)
 
-- Pending email for a `submittal_id` uses `schedule_risk` confidence (`0.9`, `0.65`, or `0.4`; `amber/approvals.py` lines 29–31).
-- Pending clarification email for a quote vendor uses `0.5` if `witness_test_docs == "Missing"`, else `0.55` (`amber/approvals.py` lines 37–40).
-- Pending shortage email for a matched PO uses `0.95` (`amber/approvals.py` lines 42–48).
-- Matching fallback (`amber/approvals.py` lines 42–49) matches vendor email domain against `purchase_orders.csv` (`0.95`), falling back to `0.65` (`amber/approvals.py` lines 55–57).
+Amber separates **deterministic facts** from **schedule risk forecasts**:
+
+- **`Late: certain (date-based)`**: When a pending email chases an open submittal whose `due_date < as_of_date`, lateness itself is a deterministic calendar fact from `submittals.csv` and is explicitly shown as `Late: certain (date-based)` in `DO TODAY` and approval cards rather than being given an uncertain score.
+- **`Risk conf` (Schedule Risk Forecast Confidence)**: Indicates certainty in the projected downstream impact (`0.9` with a vendor-confirmed ETA, `0.65` when using the 7-day assumed-return placeholder, `0.4` when baseline activity/lead-time data is missing).
+- Pending clarification email for a quote vendor uses `Risk conf` `0.5` if `witness_test_docs == "Missing"`, else `0.55` (`amber/approvals.py`).
+- Pending shortage email for a matched PO uses `0.95`, falling back to `0.65` if no specific record matches.
 
 ## 6. Historical Lead-Time P50/P80, Working-Days Slack & Escalation Policy
 

@@ -1251,6 +1251,27 @@ def test_footer_distinguishes_job_emails_vs_workspace_total(ws):
     assert f"Emails sent this job: 0 | workspace total: {prior_total} | duplicates: 0" in html_ro
 
 
+def test_lateness_certainty_vs_risk_confidence_labels(ws):
+    from amber import render
+    ag = Agent(OfflinePlanner)
+    job = ag.start_job(GOAL)
+    rep = ag.run(job)
+    assert rep["pending_approvals"]
+
+    # Approval card for overdue submittal separates deterministic lateness from Risk conf
+    first_pending = state.pending(job)[0]
+    ctx = approvals.approval_context(first_pending)
+    assert ctx["lateness_status"] == "certain (date-based)"
+    card = approvals.format_pending_card(ctx)
+    assert "Late: certain (date-based)" in card and "Risk conf" in card
+
+    # DO TODAY brief shows both Risk conf header and Late: certain (date-based)
+    brief = render.render_brief(rep, work_dir=str(ws))
+    assert "Risk conf" in brief and "Late: certain (date-based)" in brief
+    assert all(len(ln) < 100 for ln in brief.splitlines())
+
+
+
 
 
 

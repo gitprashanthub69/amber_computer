@@ -198,11 +198,13 @@ def _build_do_today(rep: dict, limit: int = 5) -> list[dict]:
         why = p.get("reason") or f"Approve {p.get('tool')}"
         conf = rep.get("confidence", "-")
         srcs = []
+        lateness_status = None
         try:
             ctx = approvals.approval_context({"id": aid, "job_id": rep.get("job_id", 0), "tool": p.get("tool", ""), "args": args, "reason": why})
             if ctx.get("confidence") is not None:
                 conf = ctx["confidence"]
             srcs = ctx.get("sources") or []
+            lateness_status = ctx.get("lateness_status")
         except Exception:
             pass
         sr = risk_by_sid.get(sid) or {}
@@ -219,6 +221,7 @@ def _build_do_today(rep: dict, limit: int = 5) -> list[dict]:
                 "owner": _owner_from_email(to),
                 "action_id": f"#{aid}",
                 "confidence": conf,
+                "lateness_status": lateness_status,
                 "draft": draft_txt,
                 "sources": ", ".join(srcs[:2]) or "-",
             },
@@ -477,22 +480,28 @@ def render_brief(rep: dict, title: str = "", work_dir: str | None = None,
     # 3. DO TODAY
     out.append("")
     out.append("DO TODAY (max 5):")
-    out.append(f"{'Rank':<4}  {'Item':<15}  {'Why':<35}  {'Owner':<14}  {'ActID':<6}  {'Conf':<4}")
+    out.append(f"{'Rank':<4}  {'Item':<15}  {'Why':<30}  {'Owner':<14}  {'ActID':<6}  {'Risk conf':<9}")
     out.append("-" * 96)
     if d["do_today"]:
         for r in d["do_today"]:
             line = (
                 f"{str(r['rank']):<4}  "
                 f"{_trunc(r['item'], 15):<15}  "
-                f"{_trunc(r['why'], 35):<35}  "
+                f"{_trunc(r['why'], 30):<30}  "
                 f"{_trunc(r['owner'], 14):<14}  "
                 f"{_trunc(r['action_id'], 6):<6}  "
-                f"{str(r['confidence']):<4}"
+                f"{str(r['confidence']):<9}"
             )
             out.append(line[:MAX_LINE])
             if r.get("draft"):
                 out.append(_trunc(f"      draft: {r['draft']}", MAX_LINE))
-            if r.get("sources") and r["sources"] != "-":
+            if r.get("lateness_status"):
+                fact = f"Late: {r['lateness_status']}"
+                if r.get("sources") and r["sources"] != "-":
+                    out.append(_trunc(f"      {fact} | src: {r['sources']}", MAX_LINE))
+                else:
+                    out.append(_trunc(f"      {fact}", MAX_LINE))
+            elif r.get("sources") and r["sources"] != "-":
                 out.append(_trunc(f"      src: {r['sources']}", MAX_LINE))
     else:
         out.append("(none)")
@@ -621,6 +630,7 @@ def render_brief_html(rep: dict, title: str = "", work_dir: str | None = None,
 
     do_rows = "".join(
         f"<tr><td>{r['rank']}</td><td>{e(ascii_clean(r['item']))}</td><td>{e(ascii_clean(r['why']))}"
+        + (f"<br><small><b>Late:</b> {e(ascii_clean(r['lateness_status']))}</small>" if r.get("lateness_status") else "")
         + (f"<br><small><b>Draft:</b> {e(_trunc(r['draft'], 90))}</small>" if r.get("draft") else "")
         + f"</td><td>{e(ascii_clean(r['owner']))}</td><td>{e(ascii_clean(r['action_id']))}</td>"
         f"<td>{e(ascii_clean(r.get('sources', '-')))}</td><td>{e(str(r['confidence']))}</td></tr>"
@@ -677,10 +687,10 @@ def render_brief_html(rep: dict, title: str = "", work_dir: str | None = None,
         f"Confidence: <b>{e(str(d['confidence']))}</b> | <b>{e(d['verifier'])}</b></div>"
         f"<div class='verdict'>{e(d['verdict'])}</div>"
         "<h2>Do Today (Top 5)</h2>"
-        "<table><thead><tr><th>Rank</th><th>Item</th><th>Why / Ready Draft</th><th>Owner</th><th>Action ID</th><th>Sources</th><th>Conf</th></tr></thead>"
+        "<table><thead><tr><th>Rank</th><th>Item</th><th>Why / Ready Draft</th><th>Owner</th><th>Action ID</th><th>Sources</th><th>Risk conf</th></tr></thead>"
         f"<tbody>{do_rows}</tbody></table>"
         "<h2>Risks</h2>"
-        "<table><thead><tr><th>Severity</th><th>Item</th><th>Slack</th><th>Source</th><th>Conf</th></tr></thead>"
+        "<table><thead><tr><th>Severity</th><th>Item</th><th>Slack</th><th>Source</th><th>Risk conf</th></tr></thead>"
         f"<tbody>{risk_rows}</tbody></table>"
         + (
             f"<p class='meta'><b>Other project risks (out of scope):</b> "
@@ -723,7 +733,8 @@ def render_approval_card(ctx: dict) -> str:
         _trunc(f"Recipient : {ctx.get('recipient', '')}", MAX_LINE),
         _trunc(f"Subject   : {ctx.get('subject', '')}", MAX_LINE),
         *_wrap_lines(ctx.get("reason", ""), prefix="Reason    : ", subsequent="            "),
-        *_wrap_lines(f"{ctx.get('confidence')} | Sources: {srcs}", prefix="Confidence: ", subsequent="            "),
+        *([_trunc(f"Fact      : Late: {ctx['lateness_status']}", MAX_LINE)] if ctx.get("lateness_status") else []),
+        *_wrap_lines(f"Risk conf {ctx.get('confidence')} | Sources: {srcs}", prefix="Confidence: ", subsequent="            "),
         "Draft Body:",
     ]
     for raw_ln in str(ctx.get("body", "")).splitlines() or [""]:
