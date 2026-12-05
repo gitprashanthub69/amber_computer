@@ -1203,13 +1203,15 @@ def test_verdict_and_do_today_include_spec_non_compliance_and_conflicts(ws):
         "action_counts": {"done": 4, "pending_approval": 0, "rejected": 0},
         "verification": {"checked": 4, "passed": 4, "failed": []},
     }
+    rep["scope"] = {"vendors": ["Voltera Switchgear Co."], "submittal_ids": ["SUB-001", "SUB-009", "SUB-015"]}
     data = render.build_brief_data(rep, work_dir=str(ws))
     v = data["verdict"]
+    assert v.startswith("Voltera Switchgear Co.: ")
     assert "1 schedule risk" in v
-    assert "spec non-compliance (Q-01)" in v
+    assert "1 spec non-compliance (Q-01)" in v
     assert "1 conflict" in v
     assert "1 PO shortage" in v
-    assert "for Voltera Switchgear Co." in v
+    assert "SUB-001" not in v and "SUB-009" not in v and "SUB-015" not in v
 
     do_items = {r["action_id"]: r for r in data["do_today"]}
     assert "spec" in do_items and do_items["spec"]["item"] == "Q-01"

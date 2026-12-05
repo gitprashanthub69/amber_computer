@@ -126,6 +126,24 @@ def _spec_non_compliance_findings(rep: dict) -> list[dict]:
     return out
 
 
+def _verdict_scope_prefix(scope: dict | None) -> str:
+    """Return clean scope label for verdict without trailing ID lists."""
+    if not scope_mod.is_scoped(scope):
+        return ""
+    vendors = scope.get("vendors") or []
+    if vendors:
+        return ", ".join(vendors)
+    pkgs = scope.get("package_ids") or []
+    if pkgs:
+        return ", ".join(pkgs)
+    ids = []
+    for k in ("submittal_ids", "po_ids", "quote_ids"):
+        ids.extend(scope.get(k) or [])
+    if len(ids) <= 2:
+        return ", ".join(ids)
+    return f"{len(ids)} scoped items"
+
+
 def _plain_verdict(rep: dict) -> str:
     late = rep.get("late_submittals")
     risks = [r for r in (rep.get("schedule_risks") or []) if r.get("level") in ("consumes_float", "delays_activity")]
@@ -143,12 +161,13 @@ def _plain_verdict(rep: dict) -> str:
         if spec_bad:
             spec_ids = []
             for f in spec_bad:
-                m = re.search(r"\b(Q-\d+|SUB-\d+|PO-\d+)\b", str(f.get("quote_id") or f.get("item") or ""), re.I)
+                blob = " ".join(str(f.get(k) or "") for k in ("quote_id", "item", "detail"))
+                m = re.search(r"\b(Q-\d+|SUB-\d+|PO-\d+)\b", blob, re.I)
                 if m and m.group(1).upper() not in spec_ids:
                     spec_ids.append(m.group(1).upper())
             lbl = _plural(len(spec_bad), "spec non-compliance", "spec non-compliance")
-            if spec_ids:
-                lbl += f" ({', '.join(spec_ids)})"
+            if len(spec_ids) == 1:
+                lbl += f" ({spec_ids[0]})"
             parts.append(lbl)
         if confs:
             parts.append(_plural(len(confs), "conflict"))
@@ -158,18 +177,16 @@ def _plain_verdict(rep: dict) -> str:
         summary = ascii_clean(rep.get("summary") or "Completed run.")
         first = summary.split(". ")[0].rstrip(".")
         parts.append(first)
-    if parts and not isinstance(late, int):
-        if spec_bad and not risks and not shorts and not confs:
-            pass
-    if parts and scope_mod.is_scoped(rep.get("scope")):
-        s_lbl = scope_mod.scope_label(rep.get("scope"))
-        if s_lbl and s_lbl.lower() not in parts[-1].lower():
-            parts[-1] = f"{parts[-1]} for {s_lbl}"
     if pend:
         parts.append(f"{pend} email(s) waiting for your approval")
     elif not parts:
         parts.append("No pending approvals")
-    return ", ".join(parts) + "."
+
+    verdict_body = ", ".join(parts) + "."
+    s_prefix = _verdict_scope_prefix(rep.get("scope"))
+    if s_prefix and not verdict_body.lower().startswith(s_prefix.lower() + ":"):
+        return f"{s_prefix}: {verdict_body}"
+    return verdict_body
 
 
 def _build_vendor_lookup(work_dir: str | None = None) -> dict:
