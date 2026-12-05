@@ -983,3 +983,56 @@ def test_report_merges_full_specialist_risks_and_shortfalls(tmp_path, monkeypatc
     assert rep["confidence"] <= 0.65
 
 
+def test_chase_late_submittals_tool_live_loop_matches_offline_and_preserves_gate(ws):
+    T = types.SimpleNamespace
+    use = lambda i, n, a: T(type="tool_use", id=i, name=n, input=a)
+
+    class ScriptedWorkflowLLM:
+        def __init__(self, turns):
+            self.turns = list(turns)
+            self.messages = T(create=self._create)
+
+        def _create(self, **kw):
+            return T(content=self.turns.pop(0), usage=T(input_tokens=10, output_tokens=5))
+
+    def make_scripted():
+        return ScriptedWorkflowLLM([
+            [use("w1", "chase_late_submittals", {"min_days_late": 7, "reason": "run chase workflow"}),
+             use("w2", "call_specialist", {"name": "schedule_risk", "input": {}, "reason": "assess open schedule risks"})],
+            [use("f1", "finish_job", {"summary": "chased late submittals and checked risks", "confidence": 0.9})],
+        ])
+
+    # 1) Crash after 5 actions via workflow tool, then restart cleanly -> all 9 queued in gate, 0 sent before approval
+    ag_crash = Agent(lambda: LLMPlanner(client=make_scripted()), crash_after=5)
+    job = ag_crash.start_job(GOAL)
+    with pytest.raises(SimulatedCrash):
+        ag_crash.run(job)
+    assert sent(ws) == []
+
+    ag = Agent(lambda: LLMPlanner(client=make_scripted()))
+    rep0 = ag.run(job)
+    assert sent(ws) == []
+    assert len(rep0["pending_approvals"]) == 9
+    assert {p["args"]["submittal_id"] for p in rep0["pending_approvals"]} == {
+        "SUB-001", "SUB-002", "SUB-003", "SUB-004", "SUB-005", "SUB-006", "SUB-007", "SUB-008", "SUB-017"
+    }
+
+    # Reject Brightline (SUB-006) while approving all others, then settle -> 8 emails sent, 0 duplicates
+    rep_settled = ag.run_until_settled(
+        job,
+        lambda p: (False, "PM calling") if "brightline" in p["args"].get("to", "") else (True, "ok"),
+    )
+    assert len(sent(ws)) == 8
+    assert any("SUB-006: chase email rejected" in h for h in rep_settled["needs_human"])
+
+    # 2) Advance 5 days (vendor replies + cooldown + EM-4-1 injection + round 2 escalation wording)
+    events.advance(5)
+    rep5 = ag.run(job)
+    assert any(al["email_id"] == "EM-4-1" for al in rep5["security_alerts"])
+    r2_pending = {p["args"]["submittal_id"]: p["args"] for p in rep5["pending_approvals"]}
+    assert "SUB-004" not in r2_pending and "SUB-003" not in r2_pending and "SUB-001" not in r2_pending
+    assert "SUB-007" not in r2_pending and "SUB-008" not in r2_pending  # injection / no-date reply skips chase & escalates
+    assert "SUB-009" in r2_pending and "SUB-002" in r2_pending and "Second Notice" in r2_pending["SUB-002"]["subject"]
+
+
+

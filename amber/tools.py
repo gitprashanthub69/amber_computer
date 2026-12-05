@@ -208,3 +208,15 @@ def call_specialist(name, input):
           {"job_id": {"type": "integer"}, "as_of_day": {"type": "integer"}}, ["job_id"])
 def verify_report_tool(job_id, as_of_day=0):
     raise RuntimeError("verify_report must be executed via Agent._verify_and_log")
+
+
+@register(
+    "chase_late_submittals",
+    "Run the deterministic late-submittal chase workflow: inspects vendor inbox for firm ETAs and prompt "
+    "injections, finds submittals >min_days_late late, applies the 3-round escalation ladder and 3-day cooldown, "
+    "drafts follow-ups, and queues individual send_email actions in the human approval gate (never auto-sent). "
+    "Use this when chasing overdue submittals.",
+    {"min_days_late": {"type": "integer", "description": "Minimum days past due (default 7)"}},
+)
+def chase_late_submittals_tool(min_days_late=7):
+    raise RuntimeError("chase_late_submittals must be executed via Agent._exec_chase_workflow")

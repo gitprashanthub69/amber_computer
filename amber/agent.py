@@ -1,6 +1,6 @@
 """Agent loop: plan -> execute (guarded) -> observe -> verify -> repeat. State lives in SQLite, so any run can resume."""
 import json
-from . import config, state, verifier, diff, ingest
+from . import config, state, verifier, diff, ingest, workflows
 from .tools import TOOLS, TransientToolError
 from .planner import LLMPlanner, OfflinePlanner
 
@@ -64,6 +64,8 @@ class Agent:
                         line += f" [emails: {ems}]"
                     elif a["tool"] == "call_specialist" and isinstance(res.get("items"), list):
                         line += f" [items: {len(res['items'])}]"
+                    elif a["tool"] == "chase_late_submittals" and isinstance(res, dict):
+                        line += f" [late={res.get('late_submittals')}, chased={len(res.get('chased') or [])}, pending={len(res.get('awaiting_approval') or [])}]"
                 parts.append(line)
         job = state.get_job(job_id)
         if job and job.get("report"):
@@ -93,6 +95,13 @@ class Agent:
         self.planner = self.factory()
         self.planner.start(job["goal"], self.digest(job_id), state.day())
         report, executed = None, 0
+
+        def _bump():
+            nonlocal executed
+            executed += 1
+            if self.crash_after and executed >= self.crash_after:
+                raise SimulatedCrash(f"simulated crash after {executed} actions")
+
         try:
             for _ in range(self.max_steps):
                 kind, payload = self.planner.next()
@@ -101,12 +110,13 @@ class Agent:
                     break
                 results = []
                 for c in payload:
-                    r = self.execute(job_id, c)
+                    if c["name"] == "chase_late_submittals":
+                        r = self._exec_chase_workflow(job_id, c, check_crash=_bump)
+                    else:
+                        r = self.execute(job_id, c)
+                        if not r.get("duplicate"):
+                            _bump()
                     results.append(r)
-                    if not r.get("duplicate"):
-                        executed += 1
-                        if self.crash_after and executed >= self.crash_after:
-                            raise SimulatedCrash(f"simulated crash after {executed} actions")
                 self.planner.observe(results)
         finally:
             self._save_job_usage(job_id)
@@ -196,9 +206,10 @@ class Agent:
             if iw not in needs_human:
                 needs_human.append(iw)
 
-        # Collect authoritative specialist outcomes so partial/recomputed LLM summaries never drop risks, shortages, or escalations.
+        # Collect authoritative specialist & workflow outcomes so partial/recomputed LLM summaries never drop risks, shortages, chases, or escalations.
         sched_by_sid = {}
         latest_shortfall = None
+        latest_chase_wf = None
         for a in actions:
             if a["status"] == "done" and a["tool"] == "call_specialist" and isinstance(a.get("result"), dict):
                 sname = (a.get("args") or {}).get("name")
@@ -209,6 +220,8 @@ class Agent:
                             sched_by_sid[it["submittal_id"]] = dict(it)
                 elif sname == "delivery_shortfall":
                     latest_shortfall = res
+            elif a["status"] == "done" and a["tool"] == "chase_late_submittals" and isinstance(a.get("result"), dict):
+                latest_chase_wf = a["result"]
 
         # Merge schedule_risk flagged risks (levels consumes_float / delays_activity) + missing-data escalations.
         raw_risks = list(report.get("schedule_risks") or [])
@@ -286,6 +299,13 @@ class Agent:
         else:
             merged_shortages = raw_shortages
 
+        if latest_chase_wf is not None:
+            for esc in latest_chase_wf.get("escalations") or []:
+                if esc.startswith("possible prompt injection in "):
+                    continue
+                if esc not in needs_human:
+                    needs_human.append(esc)
+
         # Deduplicate sources cleanly, ensuring sources from merged specialist items are included.
         for item in merged_risks + merged_shortages:
             if isinstance(item, dict):
@@ -334,14 +354,93 @@ class Agent:
                                   for a in pend],
             "action_counts": counts,
         }
+        if latest_chase_wf is not None:
+            if not final.get("chased"):
+                final["chased"] = latest_chase_wf.get("chased") or []
+            if not final.get("replies_logged"):
+                final["replies_logged"] = latest_chase_wf.get("replies_logged") or []
+            if "awaiting_approval" not in final:
+                final["awaiting_approval"] = latest_chase_wf.get("awaiting_approval") or []
         usage = getattr(self.planner, "usage", None)
         if isinstance(usage, dict) and usage.get("calls", 0) > 0:
             final["llm_usage"] = dict(usage)
         return final
 
     # ---- guarded execution
+    def _exec_chase_workflow(self, job_id, c, check_crash=None):
+        """Execute deterministic late-submittal chase sub-workflow while gating every send_email individually."""
+        args = dict(c.get("args") or {})
+        min_days = int(args.get("min_days_late", 7))
+        reason = c.get("reason", f"chase submittals >{min_days}d late via deterministic workflow")
+        sources = []
+
+        def _exec_child(name, c_args, c_reason):
+            r = self.execute(job_id, {"name": name, "args": c_args, "reason": c_reason})
+            sources.extend(r.get("sources") or [])
+            if check_crash and not r.get("duplicate"):
+                check_crash()
+            return r
+
+        inbox_res = _exec_child("read_inbox", {}, "check vendor replies before chasing anyone")
+        emails = (inbox_res.get("result") or {}).get("emails") or []
+        inbox_info = workflows.analyze_inbox_replies(emails)
+
+        for u in inbox_info["eta_updates"]:
+            _exec_child(
+                "update_submittal_log",
+                {k: u[k] for k in ("submittal_id", "status", "eta", "note")},
+                u["reason"],
+            )
+
+        late_res = _exec_child(
+            "list_late_submittals",
+            {"min_days_late": min_days},
+            f"find submittals more than {min_days} days past due",
+        )
+        late_items = (late_res.get("result") or {}).get("items") or []
+        plan_info = workflows.plan_late_chase(late_items, inbox_info, state.day())
+        rnd = plan_info["round"]
+        todo = plan_info["todo"]
+
+        sent_results = []
+        for req in plan_info["email_requests"]:
+            sent_results.append(_exec_child("send_email", req["args"], req["reason"]))
+
+        outcomes = workflows.summarize_chase_outcomes(todo, sent_results, rnd, plan_info["base_escalations"])
+        for m in outcomes["marks"]:
+            _exec_child(
+                "update_submittal_log",
+                {k: m[k] for k in ("submittal_id", "status", "note")},
+                m["reason"],
+            )
+
+        unique_srcs = list(dict.fromkeys(sources))
+        data = {
+            "late_submittals": len(late_items),
+            "round": rnd,
+            "replies_logged": inbox_info["replies_logged"],
+            "chased": outcomes["chased"],
+            "awaiting_approval": outcomes["pending"],
+            "skipped_cooldown": plan_info["skipped_cooldown"],
+            "skipped_replied": plan_info["skipped_replied"],
+            "skipped_ambiguous": plan_info["skipped_ambiguous"],
+            "escalations": outcomes["escalations"],
+            "injection_alerts": [
+                {"email_id": eid, "submittal_id": sid, "matches": hits}
+                for eid, sid, hits in inbox_info["injections"]
+            ],
+        }
+        act, _ = state.new_action(job_id, "chase_late_submittals", {"min_days_late": min_days}, reason, key_args=None)
+        state.update_action(act["id"], status="done", result=data, sources=unique_srcs)
+        out = self._pack(state.get_action(act["id"]))
+        if check_crash:
+            check_crash()
+        return out
+
     def execute(self, job_id, c):
         name, args, reason = c["name"], c.get("args", {}), c.get("reason", "")
+        if name == "chase_late_submittals":
+            return self._exec_chase_workflow(job_id, c)
         spec = TOOLS.get(name)
         if not spec:
             return {"name": name, "status": "error", "error": f"unknown tool {name}"}
