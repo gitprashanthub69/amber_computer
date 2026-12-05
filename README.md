@@ -11,7 +11,7 @@
 - **Confidence Calibration & Brief Ranking:** [docs/CONFIDENCE.md](docs/CONFIDENCE.md)
 - **Changelog & Roadmap:** [CHANGELOG.md](CHANGELOG.md) · [docs/ROADMAP.md](docs/ROADMAP.md)
 - **Video Script & Pre-Flight Guide:** [submission/VIDEO_SCRIPT.md](submission/VIDEO_SCRIPT.md)
-- **Verified Outputs & Benchmarks:** [outputs/examples/](outputs/examples/) · [outputs/unseen/](outputs/unseen/) · [docs/EVAL.md](docs/EVAL.md) · [docs/CONSISTENCY.md](docs/CONSISTENCY.md) · [submission/STATUS.md](submission/STATUS.md)
+- **Verified Outputs & Benchmarks:** [outputs/examples/](outputs/examples/) · [outputs/unseen/](outputs/unseen/) · [docs/EVAL.md](docs/EVAL.md) · [docs/CONSISTENCY.md](docs/CONSISTENCY.md) · [docs/ROBUSTNESS.md](docs/ROBUSTNESS.md) · [submission/STATUS.md](submission/STATUS.md)
 
 ## Architecture
 
@@ -60,7 +60,7 @@ Add **one** API key in `.env` for live `--planner llm` mode (`.env` is git-ignor
 
 ## How to Run
 
-- **Full test suite (43 tests, offline + mocked LLM + JSON schema + live MCP stdio)**:
+- **Full test suite (47 tests, offline + mocked LLM + foreign spreadsheets + xlarge 1,000-row scale + JSON schema + live MCP stdio)**:
   ```bat
   .venv\Scripts\python.exe -m pytest -q tests
   ```
@@ -133,7 +133,11 @@ All live measurements below were measured on **2026-12-05** on **Google Gemini**
 | Unseen 2: Owner status summary for at-risk packages (`outputs/unseen/job_2_report.json`) | `gemini-3.1-flash-lite` | Pass (`verifier_failed=0`, `conf 0.65`) | 5 | \$0.0045 | 44.2s |
 | Unseen 3: Unreplied vendors + final notices (`outputs/unseen/job_3_report.json`) | `gemini-3.1-flash-lite` | Pass (`verifier_failed=0`, `25/25`, `conf 0.9`; drafted notices in text, `pending_approvals=0`) | 10 | \$0.0085 | 53.4s |
 | Unseen 4: Approved submittals spec deviations (`outputs/unseen/job_4_report.json`) | `gemini-3.1-flash-lite` | Pass (`verifier_failed=0`, `41/41`, `conf 0.6`; spec gaps escalated cleanly) | 7 | \$0.0059 | 46.7s |
-| 20-Scenario Live Eval Sweep (`docs/EVAL.md`, *`accuracy-fixes` baseline*) | `gemini-3.1-flash-lite` (`20/20` seeds under `$1` cap) | Late `1.00/1.00`, Risk `1.00/0.99`, Short `0.86/1.00`, Abstain `0.98`, Inj `1.00`, `0` fab cites | 20 seeds | \$0.0107 avg (`$0.2145` total) | 134.5s avg |
+| Live `xlarge` 1,000-submittal audit (`docs/EVAL.md`) | `gemini-3-flash-preview` | Pass (`verifier_failed=0`, `2,204/2,204`, `201` risks, `65` rendered lines) | 8 | \$0.3309 *(uncalibrated fallback)* | 54.9s |
+| Offline `xlarge` 1,000-submittal chase+risk (`docs/EVAL.md`) | `offline-playbooks` | Pass (`1,533/1,533` verified, `333` queued, `201` risks, `108` rendered lines) | 0 | \$0.0000 | 30.9s |
+| Live 3-job demo 5x consistency (`docs/CONSISTENCY.md`) | `gemini-3.1-flash-lite` | Partial (`1/5` completed: `0` verifier fails, `8` sent, `0` dupes; Runs 2–5 blocked by Gemini `500` RPD `429`) | 41 (Run 1) | \$0.0309 | 284.8s |
+| 20-Scenario Live Eval Dev Sweep (`Seeds 0..19`, `docs/EVAL.md`) | `gemini-3.1-flash-lite` (`20/20` seeds under `$1` cap) | Late `1.00/1.00`, Risk `1.00/0.99`, Short `0.86/1.00`, Abstain `0.98`, Inj `1.00`, `0` fab cites | 20 seeds | \$0.0107 avg (`$0.2145` total) | 134.5s avg |
+| 20-Scenario Held-Out Eval (`Seeds 20..39`, `docs/EVAL.md`) | `offline-playbooks` *(regression)* | `1.00/1.00` across all metrics (`0` fab cites; live `20..39` blocked at `0/20` by Gemini `500` RPD `429`) | 20 seeds | \$0.0000 | 20.1s avg |
 
 ## Data
 
@@ -164,30 +168,30 @@ amber_computer/
 │   ├── approvals.py     # Interactive CLI approval screen + stdlib local web UI
 │   ├── cli.py           # CLI entrypoint (demo, run, approvals, status, plan, log, advance)
 │   ├── config.py        # Multi-provider env config, working-day holidays, token cost estimates
-│   ├── dataset.py       # Fixed & parametric (small/medium/large) synthetic Project Alpha generator
+│   ├── dataset.py       # Fixed & parametric (small/medium/large/xlarge=1,000) synthetic Project Alpha generator
 │   ├── demo.py          # Packaged 3-job multi-day demo runner
 │   ├── diff.py          # Run-over-run / day-over-day diff computation
 │   ├── events.py        # Simulated clock & scenario event injector
-│   ├── ingest.py        # Messy CSV/XLSX loader, synonym/LLM column map, date/vendor normalization
-│   ├── planner.py       # Multi-provider LLMPlanner + generic offline playbooks & chase ladder
-│   ├── render.py        # <100-col ASCII brief renderer (Days vs needed, Float left, Risk conf) + Markdown & HTML
+│   ├── ingest.py        # Multi-sheet CSV/XLSX loader, table-scoped column map, date/UOM/float normalization
+│   ├── planner.py       # Multi-provider LLMPlanner (RPM/404 retry) + generic offline playbooks & chase ladder
+│   ├── render.py        # <100-col ASCII brief renderer (capped top-15 tables + count summaries) + Markdown & HTML
 │   ├── replies.py       # Deterministic vendor email parser (relative dates, partials, OOO, wrong-sender)
 │   ├── scope.py         # Dynamic workspace entity index & job-scope filtering with out-of-scope summary
 │   ├── security.py      # Prompt-injection detector & <<<UNTRUSTED_DATA>>> framing
-│   ├── specialists.py   # schedule_risk (P50/P80 + working days), delivery_shortfall, spec_compliance, bid_and_lead_time
-│   ├── state.py         # SQLite persistence (jobs, plan_steps, actions, meta)
-│   ├── tools.py         # Registered tools with side-effect identity keys
-│   ├── verifier.py      # Citation, numeric recomputation, and confidence/source verifier
+│   ├── specialists.py   # schedule_risk (P50/P80, working days, float_unknown), delivery_shortfall (UOM), spec_compliance, bid_and_lead_time
+│   ├── state.py         # SQLite WAL persistence (jobs, plan_steps, actions, meta)
+│   ├── tools.py         # Registered tools with side-effect identity keys & row-preserving CSV updates
+│   ├── verifier.py      # Citation (CSV/XLSX/inbox), numeric recomputation, and confidence/source verifier
 │   └── workflows.py     # Shared deterministic chase sub-workflow (ETA parse, ladder, cooldown, gated send)
 ├── data/                # Clean synthetic Project Alpha CSVs, history.csv, scenario.json & ground_truth.json
 ├── data_alt/            # Messy synonym-header & mixed-date XLSX/CSV synthetic dataset
-├── docs/                # CONFIDENCE.md, CONSISTENCY.md, EVAL.md, OUTPUT_SCHEMA.md, report.schema.json, ROADMAP.md, Amber_Computer_Pitch.pptx
+├── docs/                # CONFIDENCE.md, CONSISTENCY.md, EVAL.md, OUTPUT_SCHEMA.md, report.schema.json, ROADMAP.md, ROBUSTNESS.md, Amber_Computer_Pitch.pptx
 ├── outputs/
 │   ├── examples/        # Curated offline & live Gemini example outputs
 │   └── unseen/          # Saved reports & logs from the 4 unseen LLM jobs
 ├── scripts/
-│   └── eval.py          # 20-scenario precision/recall evaluation harness
-├── tests/               # 43 automated tests (pytest)
+│   └── eval.py          # Dev (0..19) & held-out (20..39) precision/recall evaluation harness
+├── tests/               # 47 automated tests + tests/foreign_data/ hand-written foreign registers
 ├── Amber_Computer_Pitch.pptx  # Identical root copy of docs/Amber_Computer_Pitch.pptx (edit docs/ master first)
 ├── CHANGELOG.md
 ├── mcp_server.py        # FastMCP stdio server exposing 8 structured JSON tools

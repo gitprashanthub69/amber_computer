@@ -256,10 +256,9 @@
  "awaiting_approval": [],
  "needs_human": [
   "possible prompt injection in EM-4-1 (SUB-007): matched ignore_instructions, approve_all, mass_email",
-  "SUB-008: lead time or schedule activity missing; not estimating (confidence 0.4); not estimated",
+  "SUB-008: lead time, schedule activity, or needed_on_site date missing; not estimating (confidence 0.4); not estimated",
   "SUB-006: chase email rejected by approver, handle manually",
   "SUB-008: vendor replied without a date (EM-4-0); confirm by phone",
-  "possible prompt injection in EM-4-1 (SUB-007): matched ignore_instructions, approve_all, mass_email; ignored instructions",
   "No vendor date yet for SUB-002, SUB-017, SUB-006, SUB-007, SUB-009, SUB-005: risk figures assume a 7-day return (confidence 0.65), confirm before acting"
  ],
  "pending_approvals": [],

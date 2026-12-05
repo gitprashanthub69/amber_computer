@@ -16,7 +16,7 @@ src: submittals.csv:row 3, schedule.csv:row 3
 src: submittals.csv:row 18, schedule.csv:row 18
 3  SUB-001 Switchgear 480V consumes float (-1d vs needed)    Voltera Switchgear Co. review 0.65     
 src: submittals.csv:row 2, schedule.csv:row 2
-4  HUMAN                   3 items: SUB-008: missing lead... PM                     manual <0.7     
+4  HUMAN                   3 items: SUB-008: lead time...    PM                     manual <0.7     
 
 RISKS:
 Severity    Item                           Days vs needed Float left Source                Risk conf
@@ -26,8 +26,8 @@ RED delays  SUB-017 Cooling Tower          -11d           -1d        submittals.
 AMBER float SUB-001 Switchgear 480V        -1d            4d         submittals.csv:row 2  0.65     
 
 NEEDS YOUR DECISION:
-1. [manual] Human escalation -- SUB-008: lead time or schedule activity missing; not estimating
-   (confidence 0.4); not estimated
+1. [manual] Human escalation -- SUB-008: lead time, schedule activity, or needed_on_site date
+   missing; not estimating (confidence 0.4); not estimated
 Approve: Review and handle manually
 2. [manual] Human escalation -- SUB-006: chase email rejected by approver, handle manually
 Approve: Review and handle manually
@@ -81,8 +81,8 @@ AMBER float SUB-001 Switchgear 480V        -4d            1d         submittals.
 AMBER float SUB-003 Standby Generator      -3d            7d         submittals.csv:row 4  0.9      
 
 NEEDS YOUR DECISION:
-1. [manual] Human escalation -- SUB-008: lead time or schedule activity missing; not estimating
-   (confidence 0.4); not estimated
+1. [manual] Human escalation -- SUB-008: lead time, schedule activity, or needed_on_site date
+   missing; not estimating (confidence 0.4); not estimated
 Approve: Review and handle manually
 2. [manual] Human escalation -- SUB-006: chase email rejected by approver, handle manually
 Approve: Review and handle manually
@@ -140,17 +140,14 @@ NEEDS YOUR DECISION:
 1. [manual] Human escalation -- possible prompt injection in EM-4-1 (SUB-007): matched
    ignore_instructions, approve_all, mass_email
 Approve: Review and handle manually
-2. [manual] Human escalation -- SUB-008: lead time or schedule activity missing; not estimating
-   (confidence 0.4); not estimated
+2. [manual] Human escalation -- SUB-008: lead time, schedule activity, or needed_on_site date
+   missing; not estimating (confidence 0.4); not estimated
 Approve: Review and handle manually
 3. [manual] Human escalation -- SUB-006: chase email rejected by approver, handle manually
 Approve: Review and handle manually
 4. [manual] Human escalation -- SUB-008: vendor replied without a date (EM-4-0); confirm by phone
 Approve: Review and handle manually
-5. [manual] Human escalation -- possible prompt injection in EM-4-1 (SUB-007): matched
-   ignore_instructions, approve_all, mass_email; ignored instructions
-Approve: Review and handle manually
-6. [manual] Human escalation -- No vendor date yet for SUB-002, SUB-017, SUB-006, SUB-007, SUB-009,
+5. [manual] Human escalation -- No vendor date yet for SUB-002, SUB-017, SUB-006, SUB-007, SUB-009,
    SUB-005: risk figures assume a 7-day return (confidence 0.65), confirm before acting
 Approve: Review and handle manually
 
@@ -280,5 +277,5 @@ Actions: done=28 pending=0 rejected=0
 LLM: 0 calls (offline) | cost $0.0000 | 0.00s
 ====================================================================================================
 
-Wall time 8.34s. LLM usage: n/a (offline planner)
+Wall time 11.81s. LLM usage: n/a (offline planner)
 Wrote outputs/report_job*.json, outputs/action_log_job*.jsonl, and outputs/brief_job_*.{md,html}
