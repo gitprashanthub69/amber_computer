@@ -196,10 +196,112 @@ class Agent:
             if iw not in needs_human:
                 needs_human.append(iw)
 
+        # Collect authoritative specialist outcomes so partial/recomputed LLM summaries never drop risks, shortages, or escalations.
+        sched_by_sid = {}
+        latest_shortfall = None
+        for a in actions:
+            if a["status"] == "done" and a["tool"] == "call_specialist" and isinstance(a.get("result"), dict):
+                sname = (a.get("args") or {}).get("name")
+                res = a["result"]
+                if sname == "schedule_risk":
+                    for it in res.get("items") or []:
+                        if isinstance(it, dict) and it.get("submittal_id"):
+                            sched_by_sid[it["submittal_id"]] = dict(it)
+                elif sname == "delivery_shortfall":
+                    latest_shortfall = res
+
+        # Merge schedule_risk flagged risks (levels consumes_float / delays_activity) + missing-data escalations.
+        raw_risks = list(report.get("schedule_risks") or [])
+        risk_by_sid = {}
+        extra_risks = []
+        for r in raw_risks:
+            if not isinstance(r, dict):
+                continue
+            sid = r.get("submittal_id")
+            if sid and sid in sched_by_sid:
+                # Specialist result for evaluated ID is the single source of truth.
+                sp = sched_by_sid[sid]
+                if sp.get("level") in ("consumes_float", "delays_activity"):
+                    risk_by_sid[sid] = dict(sp)
+            elif sid:
+                risk_by_sid[sid] = dict(r)
+            else:
+                extra_risks.append(r)
+        assumed_sids = []
+        for sid, sp in sched_by_sid.items():
+            lvl = sp.get("level")
+            if lvl in ("consumes_float", "delays_activity"):
+                risk_by_sid[sid] = dict(sp)
+                if sp.get("assumed_return_date"):
+                    assumed_sids.append(sid)
+            elif lvl == "unknown" and sp.get("needs_human"):
+                if not any(sid in h and ("missing" in h.lower() or "lead time" in h.lower() or "not estimating" in h.lower()) for h in needs_human):
+                    needs_human.append(f"{sid}: {sp.get('why', 'missing data')} (confidence {sp.get('confidence', 0.4)}); not estimated")
+        if assumed_sids and not any("assumed" in h.lower() or "no vendor date" in h.lower() or "firm" in h.lower() for h in needs_human):
+            needs_human.append(
+                f"No vendor date yet for {', '.join(sorted(assumed_sids))}: "
+                "risk figures assume a 7-day return (confidence 0.65), confirm before acting"
+            )
+        merged_risks = sorted(
+            list(risk_by_sid.values()),
+            key=lambda it: (
+                0 if it.get("level") == "delays_activity" else 1,
+                it["slack_days"] if isinstance(it.get("slack_days"), (int, float)) else 999999,
+                it.get("submittal_id", ""),
+            ),
+        ) + extra_risks
+
+        # Merge delivery_shortfall shortages, unmatched deliveries, and anomalies deterministically.
+        raw_shortages = list(report.get("shortages") or [])
+        if latest_shortfall is not None:
+            sp_short_map = {}
+            for it in latest_shortfall.get("items") or []:
+                if isinstance(it, dict) and it.get("po_id"):
+                    sp_short_map[(str(it["po_id"]), str(it.get("line", "")))] = dict(it)
+            llm_short_extras = []
+            for s in raw_shortages:
+                if not isinstance(s, dict):
+                    continue
+                k = (str(s.get("po_id", "")), str(s.get("line", "")))
+                if k not in sp_short_map and s.get("po_id"):
+                    # Check without "Line " prefix too before keeping LLM extra.
+                    clean_line = str(s.get("line", "")).lower().replace("line", "").replace("#", "").strip()
+                    if (k[0], clean_line) not in sp_short_map:
+                        llm_short_extras.append(s)
+            merged_shortages = list(sp_short_map.values()) + llm_short_extras
+            for u in latest_shortfall.get("unmatched_deliveries") or []:
+                did = str(u.get("delivery_id") or "")
+                if did and not any(did in h for h in needs_human):
+                    needs_human.append(
+                        f"Unmatched delivery {did} ({u.get('po_id', '')} line {u.get('line', '')}): {u.get('why', 'no matching PO')}"
+                    )
+            for anom in latest_shortfall.get("anomalies") or []:
+                if anom.get("needs_human"):
+                    did = str(anom.get("delivery_id") or "")
+                    poid = str(anom.get("po_id") or "")
+                    atype = str(anom.get("type") or "")
+                    already = (did and any(did in h for h in needs_human)) or (poid and atype and any(poid in h and atype in h for h in needs_human))
+                    if not already and anom.get("why"):
+                        needs_human.append(anom["why"])
+        else:
+            merged_shortages = raw_shortages
+
+        # Deduplicate sources cleanly, ensuring sources from merged specialist items are included.
+        for item in merged_risks + merged_shortages:
+            if isinstance(item, dict):
+                sources.extend(item.get("sources") or [])
+        unique_sources = list(dict.fromkeys(sources))
+        needs_human = list(dict.fromkeys(str(x) for x in needs_human if x))
+
         # Compute conservative confidence if not explicitly provided.
         confs = []
-        for key in ("findings", "schedule_risks", "shortages", "conflicts"):
-            for item in report.get(key) or []:
+        for key, items_list in (
+            ("findings", report.get("findings") or []),
+            ("schedule_risks", merged_risks),
+            ("shortages", merged_shortages),
+            ("conflicts", report.get("conflicts") or []),
+        ):
+            for item in items_list:
                 if isinstance(item, dict) and isinstance(item.get("confidence"), (int, float)):
                     confs.append(float(item["confidence"]))
         conf = report.get("confidence")
@@ -220,8 +322,8 @@ class Agent:
             "sources": unique_sources,
             "plan": state.get_plan(job_id),
             "findings": report.get("findings") or [],
-            "schedule_risks": report.get("schedule_risks") or [],
-            "shortages": report.get("shortages") or [],
+            "schedule_risks": merged_risks,
+            "shortages": merged_shortages,
             "conflicts": report.get("conflicts") or [],
             "security_alerts": security_alerts,
             **{k: v for k, v in report.items()

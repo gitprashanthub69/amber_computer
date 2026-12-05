@@ -69,8 +69,11 @@ def _first_number(text: str):
     return float(m.group(1)) if m else None
 
 
+_LEVEL_RANK = {"delays_activity": 0, "consumes_float": 1, "unknown": 2, "ok": 3}
+
+
 def schedule_risk(p):
-    """Evaluate schedule float and delivery risk for submittals."""
+    """Evaluate schedule float and delivery risk for submittals, ranked by severity and slack."""
     today = state.day()
     sub_rows = read_table("submittals")
     subs = {r["submittal_id"]: r for r in sub_rows}
@@ -127,7 +130,18 @@ def schedule_risk(p):
                    f" (slack_days={slack}; working_slack_days={w_slack}; activity_baseline_float_days={flt})"
                    + ("" if has_eta else "; no vendor ETA, assumed 7 days"),
         })
-    return {"specialist": "schedule_risk", "items": items}
+    items.sort(key=lambda it: (
+        _LEVEL_RANK.get(it.get("level"), 9),
+        it["slack_days"] if isinstance(it.get("slack_days"), (int, float)) else 999999,
+        it.get("submittal_id", ""),
+    ))
+    return {
+        "specialist": "schedule_risk",
+        "evaluated_count": len(items),
+        "risk_count": sum(1 for it in items if it.get("level") in ("delays_activity", "consumes_float")),
+        "ok_count": sum(1 for it in items if it.get("level") == "ok"),
+        "items": items,
+    }
 
 
 def delivery_shortfall(p):
@@ -322,8 +336,8 @@ def bid_and_lead_time(p):
 
 
 SPECIALISTS = {
-    "schedule_risk": {"fn": schedule_risk, "takes": {"submittal_ids": "list[str] (optional)"},
-                      "returns": "items[{submittal_id, level (ok|consumes_float|delays_activity), slack_days (float remaining vs needed_on_site; negative means late), activity_baseline_float_days (schedule.csv activity float), confidence, needs_human, sources}]"},
+    "schedule_risk": {"fn": schedule_risk, "takes": {"submittal_ids": "list[str] (optional; omit or pass {} to evaluate ALL open submittals)", "package_id": "str (optional)", "use_working_days": "bool (optional)"},
+                      "returns": "ranked items[{submittal_id, level (delays_activity|consumes_float|unknown|ok), slack_days (float remaining vs needed_on_site; negative means late), working_slack_days, activity_baseline_float_days, history_sample_size, confidence, needs_human, sources}]"},
     "delivery_shortfall": {"fn": delivery_shortfall, "takes": {},
                            "returns": "items[shortages], unmatched_deliveries[]"},
     "spec_compliance": {"fn": spec_compliance, "takes": {"package_id": "str (e.g. PKG-SG480)"},

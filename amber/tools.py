@@ -185,16 +185,17 @@ def update_plan_tool(step_key, title, status, notes=""):
     raise RuntimeError("update_plan must be executed via Agent.execute so job_id is bound")
 
 
-@register("call_specialist", "Call a deterministic specialist agent (use schedule_risk for slack_days = float remaining, negative means late). Available: " + "; ".join(
+@register("call_specialist", "Call a deterministic specialist agent (use schedule_risk with input={} for ALL open submittals, or scope with submittal_ids/package_id; slack_days = float remaining, negative means late). Available: " + "; ".join(
     f"{k}(takes {v['takes']}, returns {v['returns']})" for k, v in SPECIALISTS.items()),
           {"name": {"type": "string", "enum": list(SPECIALISTS)},
            "input": {"type": "object",
-                     "description": "Specialist input object",
+                     "description": "Specialist input object (pass {} to schedule_risk to assess all open submittals)",
                      "properties": {
                          "submittal_ids": {"type": "array", "items": {"type": "string"}},
                          "package_id": {"type": "string"},
                          "quote_ids": {"type": "array", "items": {"type": "string"}},
                          "budget_usd": {"type": "integer"},
+                         "use_working_days": {"type": "boolean"},
                      }}},
           ["name", "input"])
 def call_specialist(name, input):

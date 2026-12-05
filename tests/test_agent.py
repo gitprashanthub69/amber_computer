@@ -934,3 +934,52 @@ def test_schema_contract_and_package_entrypoints(ws, tmp_path, monkeypatch):
     }
     assert ver_mod.verify_report(rep_line)["verification"]["failed"] == []
 
+
+def test_report_merges_full_specialist_risks_and_shortfalls(tmp_path, monkeypatch):
+    gen_dir = tmp_path / "gen0"
+    ws_dir = tmp_path / "ws0"
+    dataset.build(str(gen_dir), seed=0, size="small")
+    monkeypatch.setenv("AMBER_WORK", str(ws_dir))
+    dataset.seed_from_dir(str(gen_dir), str(ws_dir))
+    state.init()
+
+    T = types.SimpleNamespace
+    use = lambda i, n, a: T(type="tool_use", id=i, name=n, input=a)
+
+    class PartialFinishLLM:
+        def __init__(self):
+            self.turns = [
+                [use("s1", "call_specialist", {"name": "schedule_risk", "input": {}, "reason": "assess all open submittals"}),
+                 use("s2", "call_specialist", {"name": "delivery_shortfall", "input": {}, "reason": "check deliveries"})],
+                [use("f1", "finish_job", {
+                    "summary": "partial summary",
+                    "confidence": 0.95,
+                    "schedule_risks": [
+                        {"submittal_id": "SUB-003", "level": "delays_activity", "slack_days": 999,
+                         "confidence": 0.9, "sources": ["submittals.csv:row 4"]},
+                    ],
+                    "shortages": [],
+                    "needs_human": [],
+                })],
+            ]
+            self.messages = T(create=self._create)
+
+        def _create(self, **kw):
+            return T(content=self.turns.pop(0), usage=T(input_tokens=10, output_tokens=5))
+
+    ag = Agent(lambda: LLMPlanner(client=PartialFinishLLM()))
+    rep = ag.run(ag.start_job("Assess schedule risks and deliveries"))
+    assert rep["verification"]["failed"] == []
+
+    risk_map = {r["submittal_id"]: r for r in rep["schedule_risks"]}
+    # SUB-007 is <7d late on seed=0 yet threatens schedule; SUB-003 keeps authoritative specialist slack/level (not 999)
+    assert {"SUB-003", "SUB-004", "SUB-007"}.issubset(risk_map)
+    assert risk_map["SUB-003"]["slack_days"] == -2 and risk_map["SUB-003"]["level"] == "consumes_float"
+    assert [r["submittal_id"] for r in rep["schedule_risks"]][0] == "SUB-007"  # delays_activity (-12d) ranked first
+
+    joined_human = " | ".join(rep["needs_human"])
+    assert "SUB-008" in joined_human and "D-006" in joined_human
+    assert len(rep["shortages"]) >= 1
+    assert rep["confidence"] <= 0.65
+
+
