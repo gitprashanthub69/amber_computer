@@ -269,6 +269,14 @@ def _float_left_days(r: dict):
 def _build_do_today(rep: dict, limit: int = 5, work_dir: str | None = None) -> list[dict]:
     v_lookup = _build_vendor_lookup(work_dir)
     risk_by_sid = {r.get("submittal_id"): r for r in (rep.get("schedule_risks") or []) if r.get("submittal_id")}
+    listed_ids = set()
+
+    def _track_ids(*texts):
+        for t in texts:
+            if not t:
+                continue
+            for rx in (scope_mod.SUB_RE, scope_mod.QUOTE_RE, scope_mod.PO_RE, scope_mod.DELIV_RE):
+                listed_ids.update(m.upper() for m in rx.findall(str(t)))
 
     def _sev_rank(level: str, slack) -> tuple[int, int]:
         lv = str(level or "").lower()
@@ -317,6 +325,7 @@ def _build_do_today(rep: dict, limit: int = 5, work_dir: str | None = None) -> l
             },
         ))
         seen.add(item)
+        _track_ids(item, sid, why)
 
     risks = sorted(
         [r for r in (rep.get("schedule_risks") or []) if r.get("level") in ("delays_activity", "consumes_float")],
@@ -342,20 +351,32 @@ def _build_do_today(rep: dict, limit: int = 5, work_dir: str | None = None) -> l
             },
         ))
         seen.add(item)
+        _track_ids(item, r.get("submittal_id"))
 
     spec_qids = set()
     for f in _spec_non_compliance_findings(rep):
         raw_item = str(f.get("item") or f.get("quote_id") or "SPEC")
-        m_q = re.search(r"\b(Q-\d+)\b", raw_item, re.I)
+        det_raw = str(f.get("detail") or "")
+        m_q = re.search(r"\b(Q-\d+)\b", " ".join((str(f.get("quote_id") or ""), raw_item, det_raw)), re.I)
         qid = m_q.group(1).upper() if m_q else ""
         key = ("spec", qid or raw_item)
         if key in seen:
             continue
         if qid:
             spec_qids.add(qid)
-        vendor = f.get("vendor") or (re.sub(r"^(?:Q|SUB|PO)-\d+\s*", "", raw_item, flags=re.I).strip() or "Vendor")
+        m_sub = scope_mod.SUB_RE.search(" ".join((raw_item, det_raw)))
+        vendor = (
+            f.get("vendor")
+            or _vendor_display_name(
+                quote_id=qid,
+                sub_id=m_sub.group(1).upper() if m_sub else "",
+                lookup=v_lookup,
+                default="",
+            )
+            or (re.sub(r"^(?:Q|SUB|PO)-\d+\s*", "", raw_item, flags=re.I).strip() or "Vendor")
+        )
         st = str(f.get("status") or "non_compliant")
-        det = str(f.get("detail") or "spec non-compliance")
+        det = det_raw or "spec non-compliance"
         why = det if ("spec" in det.lower() or "kAIC" in det or "NEMA" in det or "deviation" in det.lower()) else f"{st}: {det}"
         candidates.append((
             (1, 420),
@@ -370,6 +391,7 @@ def _build_do_today(rep: dict, limit: int = 5, work_dir: str | None = None) -> l
             },
         ))
         seen.add(key)
+        _track_ids(qid, raw_item, det_raw)
 
     for c in rep.get("conflicts") or []:
         qid = str(c.get("quote_id") or "")
@@ -385,7 +407,7 @@ def _build_do_today(rep: dict, limit: int = 5, work_dir: str | None = None) -> l
             {
                 "item": item,
                 "why": c.get("detail") or c.get("type") or "specialist conflict",
-                "owner": c.get("vendor") or "PM award",
+                "owner": c.get("vendor") or _vendor_display_name(quote_id=qid, lookup=v_lookup, default="PM award"),
                 "action_id": "decide",
                 "confidence": c.get("confidence", "-"),
                 "draft": "",
@@ -393,6 +415,7 @@ def _build_do_today(rep: dict, limit: int = 5, work_dir: str | None = None) -> l
             },
         ))
         seen.add(key)
+        _track_ids(qid, c.get("submittal_id"), c.get("po_id"), c.get("detail"))
 
     for s in rep.get("shortages") or []:
         item = f"{s.get('po_id', '')} L{s.get('line', '')}".strip()
@@ -403,7 +426,7 @@ def _build_do_today(rep: dict, limit: int = 5, work_dir: str | None = None) -> l
             {
                 "item": item,
                 "why": f"short by {s.get('short_by')} ({s.get('item', '')})",
-                "owner": s.get("vendor") or "Buyer",
+                "owner": s.get("vendor") or _vendor_display_name(po_id=str(s.get("po_id") or ""), lookup=v_lookup, default="Buyer"),
                 "action_id": "chase",
                 "confidence": s.get("confidence", "-"),
                 "draft": "",
@@ -411,13 +434,27 @@ def _build_do_today(rep: dict, limit: int = 5, work_dir: str | None = None) -> l
             },
         ))
         seen.add(item)
+        _track_ids(item, s.get("po_id"))
 
+    unlisted_human = []
     for h in rep.get("needs_human") or []:
+        hs = str(h or "").strip()
+        if not hs:
+            continue
+        h_ids = set()
+        for rx in (scope_mod.SUB_RE, scope_mod.QUOTE_RE, scope_mod.PO_RE, scope_mod.DELIV_RE):
+            h_ids.update(m.upper() for m in rx.findall(hs))
+        if h_ids and h_ids.issubset(listed_ids):
+            continue
+        unlisted_human.append(hs)
+
+    if unlisted_human:
+        human_why = unlisted_human[0] if len(unlisted_human) == 1 else f"{len(unlisted_human)} items: " + "; ".join(unlisted_human)
         candidates.append((
             (3, 999),
             {
                 "item": "HUMAN",
-                "why": str(h),
+                "why": human_why,
                 "owner": "PM",
                 "action_id": "manual",
                 "confidence": "<0.7",

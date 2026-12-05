@@ -1405,6 +1405,42 @@ def test_scope_hygiene_strips_oos_summary_needs_human_and_restatements(ws):
     assert rep["other_project_risks_out_of_scope"]["count"] >= 2
 
 
+def test_do_today_skips_redundant_human_rows_and_caps_at_one(ws):
+    from amber import render
+    rep = {
+        "job_id": 12,
+        "goal": "Review Voltera",
+        "as_of_day": 5,
+        "as_of_date": "2026-12-06",
+        "planner": "llm",
+        "summary": "Checked Voltera.",
+        "confidence": 0.65,
+        "schedule_risks": [
+            {"submittal_id": "SUB-001", "package": "Switchgear 480V", "level": "delays_activity",
+             "slack_days": -6, "confidence": 0.65, "sources": ["submittals.csv:row 2"]},
+        ],
+        "findings": [
+            {"item": "PKG-SG480 Compliance", "status": "non_compliant",
+             "detail": "Voltera Switchgear Co. (SUB-001 / Quote Q-01) fails 65 kAIC spec",
+             "confidence": 0.95, "sources": ["quotes.csv:row 2"]},
+        ],
+        "needs_human": [
+            "No vendor date yet for SUB-001: confirm return date",
+            "Q-01: reject or issue spec waiver",
+            "Unmatched delivery D-06 requires manual lookup",
+            "SUB-008 missing lead time; verify manually",
+        ],
+        "pending_approvals": [],
+        "action_counts": {"done": 2},
+    }
+    rows = render._build_do_today(rep, limit=5, work_dir=str(ws))
+    human_rows = [r for r in rows if r["item"] == "HUMAN"]
+    assert len(human_rows) == 1
+    assert "D-06" in human_rows[0]["why"] and "SUB-008" in human_rows[0]["why"]
+    assert "SUB-001" not in human_rows[0]["why"] and "Q-01" not in human_rows[0]["why"]
+
+
+
 
 
 
