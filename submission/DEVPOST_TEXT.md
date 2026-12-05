@@ -38,12 +38,12 @@ On large construction and data-center builds, one missed submittal follow-up, sh
 
 ## Challenges We Ran Into
 - **Live LLM `503` spikes & plain-text stops**: During live Gemini testing, transient `503 UNAVAILABLE` errors and occasional plain-text endings without `finish_job` occurred; we solved both with exponential backoff/fallback (`_call_with_retry`) and a one-time structured finish nudge (`_append_user_nudge`).
-- **LLM numeric drift (`float` vs `slack`)**: On unseen Job 1 (POs due in 14 days), Gemini confused `float_days` with `slack_days` in two risk items; building `amber/verifier.py` caught both mismatches immediately, capped confidence at `0.4`, and flagged them for human review.
+- **LLM numeric drift (`float` vs `slack`) & bare citations**: Early live Gemini runs exposed two subtle failure modes—mixing up `float_days` with `slack_days` on Unseen Job 1 and citing bare `"specs.csv"` without a row number on Unseen Job 4. Our verifier (`amber/verifier.py`) caught both immediately, and we fixed them at the root by renaming the specialist field to `activity_baseline_float_days`, defining `slack_days` cleanly in tool/system prompts, and adding a pre-save one-shot citation repair + `needs_human` fallback in `LLMPlanner`—bringing all 4 unseen live Gemini jobs on Dec 5, 2026 to `0` verifier failures.
 - **Post-crash completeness**: After simulating a kill mid-batch, the resuming LLM needed exact returned IDs from `list_late_submittals` and prior rejection comments in `digest()` so it finished chasing the remaining unchased IDs without duplicating the pre-crash send.
 
 ## Accomplishments That We're Proud Of
-- **20 / 20 automated tests passing** (`tests/test_agent.py`), including live MCP stdio round-trips, adversarial prompt-injection tests, verifier error catching, CLI interactive approvals, and LLM kill/restart idempotency.
-- **Verified across 7 unseen/general live Gemini runs** (Dec 4–5, 2026) at ~\$0.003–\$0.010 per single job (~12–34s), with full 3-job multi-day demo completing at \$0.0247 across 35 calls.
+- **22 / 22 automated tests passing** (`tests/test_agent.py`), including live MCP stdio round-trips, adversarial prompt-injection tests, verifier error catching, `schedule_risk` field clarity & citation repair, CLI interactive approvals, and LLM kill/restart idempotency.
+- **Verified across fresh live Gemini runs (Dec 5, 2026)** at ~\$0.003–\$0.006 per unseen single job (`14.0–26.3s`, `0` verifier failures across all 4 unseen jobs), with the full 3-job multi-day demo completing at `\$0.0371` (`147.4s`, `43` calls). Offline demo finishes in `~7.5s` (`12` emails sent, `0` duplicates).
 - **Clean-clone verified** in an isolated virtual environment from `requirements.txt` with 0 leaked secrets in git history.
 
 ## What We Learned
@@ -60,4 +60,4 @@ In construction procurement, wrapping an LLM around tools is not enough—reliab
 | **Accuracy** | Deterministic specialists recompute float/slack, PO shortfalls, and spec checks; `amber/verifier.py` catches numeric mismatches (`slack_days`, `short_by`, kAIC, lead days) and bad citations before output. |
 | **Customer Value** | Takes any plain-English job (`run_demo.py`, CLI, MCP), shows day-over-day `"What changed"` diffs, and gives PMs a clean interactive approval screen (`cli approvals` & local web UI) showing draft body, reason, confidence, and sources. |
 | **Trustworthiness** | Approval gate on irreversible actions (no bulk auto-approve), `<<<UNTRUSTED_DATA>>>` + prompt-injection alerts (`EM-4-1`), code-calibrated confidence (`docs/CONFIDENCE.md`), zero invented vendors/ETAs (`SUB-008`, `D-06`, `Q-03` escalated). |
-| **Build Quality** | Clean modular package (`amber/`), 8-tool FastMCP stdio server, 20 passing pytest tests, clean-clone verified from `requirements.txt`, documented real `gemini-3.5-flash-lite` cost/latency metrics, MIT licensed. |
+| **Build Quality** | Clean modular package (`amber/`), 8-tool FastMCP stdio server, 22 passing pytest tests, clean-clone verified from `requirements.txt`, documented real `gemini-3.5-flash-lite` cost/latency metrics, MIT licensed. |

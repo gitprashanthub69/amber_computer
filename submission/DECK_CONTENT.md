@@ -1,6 +1,6 @@
 # Pitch Deck Content (10 Slides)
 
-All metrics and behaviors below are verified directly from the repository (`20/20` tests passing, clean-clone verified, live `gemini-3.5-flash-lite` runs on 2026-12-04 / 2026-12-05).
+All metrics and behaviors below are verified directly from the repository (`22/22` tests passing, clean-clone verified, live `gemini-3.5-flash-lite` runs re-measured on 2026-12-05).
 
 ---
 
@@ -73,19 +73,19 @@ All metrics and behaviors below are verified directly from the repository (`20/2
 ## Slide 8 — Generality Across Unseen Jobs (Track 1.1)
 - **Title:** Same agent loop across 4 unseen live Gemini jobs
 - **Bullets:**
-  - **Unseen 1 (POs due <= 14d):** `$0.0036`, `20.2s` — verifier caught LLM `float` vs `slack` mix-up and capped confidence at `0.4` (`51/53` checks passed).
-  - **Unseen 2 (Owner risk summary):** `$0.0064`, `23.0s` — `0` verifier failures, `conf 0.65`, all 5 at-risk packages cited.
-  - **Unseen 3 (Unreplied vendors):** `$0.0027`, `12.2s` — `0` verifier failures, ignored `EM-4-1` injection, queued 6 final-notice emails for approval.
-  - **Unseen 4 (Approved vs spec deviations):** `$0.0100`, `33.9s` — confirmed `SUB-011`/`SUB-015` have no spec rows in `specs.csv`; refused to guess (`1` bare filename flagged).
-- **Visual:** Clean 4-row table summarizing Job, Result, Steps, Cost, and Latency.
-- **Speaker Notes:** Be completely transparent: show both clean passes and how our verifier caught real LLM mistakes on Unseen 1 and Unseen 4.
+  - **Unseen 1 (POs due <= 14d):** `$0.0033`, `17.8s` — `0` verifier failures (`49/49` checks passed, `conf 0.95`); zero float/slack mix-up, flagged `PO-1001`/`PO-1004` shortages & `D-06`.
+  - **Unseen 2 (Owner risk summary):** `$0.0056`, `26.3s` — `0` verifier failures (`37/37` checks passed, `conf 0.65`), all 5 at-risk packages cited.
+  - **Unseen 3 (Unreplied vendors):** `$0.0046`, `23.2s` — `0` verifier failures, ignored `EM-4-1` injection, drafted 6 final-notice emails cleanly (`draft_email`, `conf 1.0`).
+  - **Unseen 4 (Approved vs spec deviations):** `$0.0055`, `14.0s` — `0` verifier failures (`33/33` checks passed, `conf 0.95`); confirmed `SUB-011`/`SUB-015` have no spec rows in `specs.csv` and escalated to `needs_human` with zero bare citations.
+- **Visual:** Clean 4-row table summarizing Job, Result, Steps, Cost, and Latency (`2026-12-05`).
+- **Speaker Notes:** Highlight that after clarifying `slack_days` vs `activity_baseline_float_days` and adding pre-save citation self-repair in `LLMPlanner`, all 4 unseen live Gemini jobs pass with `0` verifier failures.
 
 ## Slide 9 — Verified Results, Cost & Build Quality
 - **Title:** Measured performance & engineering hygiene
 - **Bullets:**
-  - **20 / 20 pytest tests passing** (verifier, injection defense, day-over-day diff, CLI/HTTP approvals, LLM kill/restart, mocked Claude/Gemini/OpenAI loops, live MCP stdio).
-  - **Live Gemini (`gemini-3.5-flash-lite`):** ~\$0.008 / ~16.6s on single cross-package query; \$0.0247 / 172.1s across full 3-job multi-day demo (35 LLM calls).
-  - **Clean-Clone Verified:** Fresh isolated `git clone` -> `pip install -r requirements.txt` -> `20 passed`, offline demo `6.95s`, 8 MCP tools verified, `0` leaked secrets across git history.
+  - **22 / 22 pytest tests passing** (verifier, injection defense, day-over-day diff, CLI/HTTP approvals, `schedule_risk` clarity + citation repair, LLM kill/restart, mocked Claude/Gemini/OpenAI loops, live MCP stdio).
+  - **Live Gemini (`gemini-3.5-flash-lite`, 2026-12-05):** `~$0.0047` average across the 4 unseen jobs (`$0.0033–$0.0056`, `14.0–26.3s`); `$0.0371` / `147.4s` across the full 3-job multi-day demo (`43` LLM calls).
+  - **Clean-Clone Verified:** Fresh isolated `git clone` -> `pip install -r requirements.txt` -> `22 passed`, offline demo `12` emails sent (`0` duplicates, `~7.5s`), 8 MCP tools verified, `0` leaked secrets across git history.
 - **Visual:** Dark metric callout slide with 5 high-contrast stat cards.
 - **Speaker Notes:** Emphasize measured speed, low per-run cost (< 1 cent per query), and clean-clone reproducibility.
 

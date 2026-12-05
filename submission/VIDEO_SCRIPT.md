@@ -76,7 +76,7 @@
   .venv\Scripts\python.exe -m amber.cli run "Find everything across submittals, quotes, and purchase orders for Voltera Switchgear Co. and flag every schedule or spec risk" --planner llm
   ```
 - **Say:**
-  > "With zero code changes, the same agent reconciles PO deliveries (Job B) and acts as Track 1.2 conductor catching specialist disagreements on switchgear quotes (Job C). Now running live against Gemini 3.5 Flash Lite on a brand-new cross-package query for Voltera Switchgear: in ~17 seconds for under a cent, it pulls submittals, PO shortages, and spec deviations, cites exact CSV rows, and queues the overdue transformer chase email for human approval."
+  > "With zero code changes, the same agent reconciles PO deliveries (Job B) and acts as Track 1.2 conductor catching specialist disagreements on switchgear quotes (Job C). Now running live against Gemini 3.5 Flash Lite on a brand-new cross-package query for Voltera Switchgear: in ~26 seconds for about a cent, it pulls submittals, PO shortages, and spec deviations with grounded row citations."
 
 ### 4:10 – 4:30 | Output Verifier, Sources, Confidence & Action Log
 - **Run on screen:**
@@ -94,4 +94,4 @@
   .venv\Scripts\python.exe -m pytest -q tests
   ```
 - **Say:**
-  > "Amber Computer runs as an 8-tool MCP server so Kaya's Amber can orchestrate it directly, passes all 20 automated tests, and runs real Gemini jobs at ~\$0.008 per job. Thanks for watching."
+  > "Amber Computer runs as an 8-tool MCP server so Kaya's Amber can orchestrate it directly, passes all 22 automated tests, and runs unseen live Gemini jobs at ~\$0.005 per job. Thanks for watching."

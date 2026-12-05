@@ -49,11 +49,11 @@ Add **one** API key in `.env` for live `--planner llm` mode (`.env` is git-ignor
 
 ## How to Run
 
-- **Full test suite (20 tests, offline + mocked LLM + live MCP stdio)**:
+- **Full test suite (22 tests, offline + mocked LLM + live MCP stdio)**:
   ```bat
   .venv\Scripts\python.exe -m pytest -q tests
   ```
-- **Offline multi-day 3-job demo (~7s, `$0`)**:
+- **Offline multi-day 3-job demo (~7.5s, `$0`)**:
   ```bat
   .venv\Scripts\python.exe run_demo.py --planner offline
   ```
@@ -94,17 +94,17 @@ Add **one** API key in `.env` for live `--planner llm` mode (`.env` is git-ignor
 
 ## Models, Cost & Measured Unseen-Job Results
 
-All live measurements below were recorded on **2026-12-04 / 2026-12-05** using **`gemini-3.5-flash-lite`** (with automatic backoff retry on transient `503` spikes). Specialists are pure deterministic Python (`$0`).
+All live measurements below were re-measured on **2026-12-05** using **`gemini-3.5-flash-lite`** (with automatic backoff retry on transient `503` spikes). Specialists are pure deterministic Python (`$0`).
 
 | Job | Planner | Result | Steps (LLM Calls) | Est. Cost (USD) | Seconds |
 |---|---|---|---:|---:|---:|
-| Full 3-job multi-day demo (`outputs/examples/demo_run_llm.txt`) | `gemini-3.5-flash-lite` | Pass (`0` dupes across Day 0–5) | 35 | \$0.0247 | 172.1s |
-| Full 3-job multi-day demo (`outputs/examples/demo_run_offline.txt`) | `offline-playbooks` | Pass (`12` sent, `0` dupes, injection blocked) | 0 | \$0.0000 | 6.9s |
-| Live Voltera cross-package query (`amber.cli run`) | `gemini-3.5-flash-lite` | Pass (`conf 0.55`, `SUB-009` queued) | 7 | \$0.0079 | 16.6s |
-| Unseen 1: POs due in 14d with no delivery (`outputs/unseen/job_1_report.json`) | `gemini-3.5-flash-lite` | Verified w/ flags (verifier caught LLM `float` vs `slack` mix-up, capped `conf 0.4`) | 5 | \$0.0036 | 20.2s |
-| Unseen 2: Owner status summary for at-risk packages (`outputs/unseen/job_2_report.json`) | `gemini-3.5-flash-lite` | Pass (`0` verifier failures, `conf 0.65`) | 6 | \$0.0064 | 23.0s |
-| Unseen 3: Unreplied vendors + final notices (`outputs/unseen/job_3_report.json`) | `gemini-3.5-flash-lite` | Pass (`6` queued in `pending_approvals`, ignored `EM-4-1` injection) | 4 | \$0.0027 | 12.2s |
-| Unseen 4: Approved submittals spec deviations (`outputs/unseen/job_4_report.json`) | `gemini-3.5-flash-lite` | Verified w/ flags (no specs for `SUB-011`/`015`; flagged 1 bare `"specs.csv"` cite) | 13 | \$0.0100 | 33.9s |
+| Full 3-job multi-day demo (`outputs/examples/demo_run_llm.txt`) | `gemini-3.5-flash-lite` | Pass (`14` sent, `0` dupes, `0` verifier failures on `job1`/`job3`) | 43 | \$0.0371 | 147.4s |
+| Full 3-job multi-day demo (`outputs/examples/demo_run_offline.txt`) | `offline-playbooks` | Pass (`12` sent, `0` dupes, injection blocked) | 0 | \$0.0000 | 7.5s |
+| Live Voltera cross-package query (`amber.cli run`) | `gemini-3.5-flash-lite` | Verified w/ flag (`verifier_failed=1`, `conf 0.4`) | 7 | \$0.0101 | 26.1s |
+| Unseen 1: POs due in 14d with no delivery (`outputs/unseen/job_1_report.json`) | `gemini-3.5-flash-lite` | Pass (`0` verifier failures, `49/49` checked, `conf 0.95`) | 4 | \$0.0033 | 17.8s |
+| Unseen 2: Owner status summary for at-risk packages (`outputs/unseen/job_2_report.json`) | `gemini-3.5-flash-lite` | Pass (`0` verifier failures, `37/37` checked, `conf 0.65`, `5` pending) | 7 | \$0.0056 | 26.3s |
+| Unseen 3: Unreplied vendors + final notices (`outputs/unseen/job_3_report.json`) | `gemini-3.5-flash-lite` | Pass (`0` verifier failures, `6` drafts saved, ignored `EM-4-1` injection) | 6 | \$0.0046 | 23.2s |
+| Unseen 4: Approved submittals spec deviations (`outputs/unseen/job_4_report.json`) | `gemini-3.5-flash-lite` | Pass (`0` verifier failures, `33/33` checked, `conf 0.95`; spec gap in `needs_human`) | 5 | \$0.0055 | 14.0s |
 
 ## Data
 
@@ -148,7 +148,7 @@ amber_computer/
 ├── outputs/
 │   ├── examples/        # Curated offline & live Gemini example outputs
 │   └── unseen/          # Saved reports & logs from the 4 unseen LLM jobs
-├── tests/               # 20 automated tests (pytest)
+├── tests/               # 22 automated tests (pytest)
 ├── mcp_server.py        # FastMCP stdio server exposing 8 structured JSON tools
 ├── run_demo.py          # End-to-end 3-job multi-day demo script
 ├── requirements.txt
