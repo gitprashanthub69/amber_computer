@@ -2,7 +2,7 @@
 Usage: python run_demo.py [--planner offline|llm|auto]"""
 import argparse, json, os, time
 from functools import partial
-from amber import dataset, state, events, diff
+from amber import dataset, state, events, render
 from amber.agent import Agent, SimulatedCrash, make_planner, export_log
 
 
@@ -14,27 +14,13 @@ def human(p: dict) -> tuple[bool, str]:
 
 
 def show(title: str, rep: dict):
-    """Print concise human-readable job summary, risks, conflicts, security alerts, and diffs."""
-    print(f"\n=== {title} (day {rep['as_of_day']}, planner={rep['planner']}, conf={rep.get('confidence')}) ===")
-    print(rep.get("summary", ""))
-    if rep.get("plan"):
-        print("  plan:", " | ".join(f"{s['step_key']}:{s['status']}" for s in rep["plan"]))
-    for r in rep.get("schedule_risks") or []:
-        if r.get("level") in ("consumes_float", "delays_activity"):
-            print(f"  RISK {r.get('submittal_id','')} {r.get('package',''):<18} {r.get('level',''):<15} slack {r.get('slack_days','')}d conf {r.get('confidence','')}")
-    for c in rep.get("conflicts") or []:
-        print(f"  CONFLICT [{c.get('type','')}] {c.get('detail','')}")
-    for al in rep.get("security_alerts") or []:
-        print(f"  SECURITY: possible prompt injection blocked in {al.get('email_id')} ({al.get('submittal_id','')}) -> {al.get('matches')}")
-    if rep.get("changes_since_last_run"):
-        print("  " + diff.format_what_changed(rep["changes_since_last_run"]).replace("\n", "\n  "))
-    for n in rep.get("needs_human") or []:
-        print("  HUMAN:", n)
-    print(f"  sources cited: {len(rep.get('sources') or [])} | actions: {rep.get('action_counts')}")
+    """Print concise human-readable job brief using amber.render."""
+    render.print_brief(rep, title=title)
 
 
 def main():
     """Run the 3-job multi-day demonstration with crash/restart, approvals, outage recovery, and specialist conflict catching."""
+    render.ensure_utf8_stdio()
     ap = argparse.ArgumentParser()
     ap.add_argument("--planner", default="auto", choices=["auto", "offline", "llm"])
     args = ap.parse_args()
@@ -101,10 +87,12 @@ def main():
     show("Job C (Track 1.2 conductor: specialist orchestration + conflict catching)", rep_c)
 
     for j in (job_a, job_b, job_c):
-        with open(f"outputs/report_job{j}.json", "w") as f:
-            json.dump(state.get_job(j)["report"], f, indent=1)
-        with open(f"outputs/action_log_job{j}.jsonl", "w") as f:
+        rep_j = state.get_job(j)["report"]
+        with open(f"outputs/report_job{j}.json", "w", encoding="utf-8") as f:
+            json.dump(rep_j, f, indent=1)
+        with open(f"outputs/action_log_job{j}.jsonl", "w", encoding="utf-8") as f:
             f.writelines(json.dumps(r) + "\n" for r in export_log(j))
+        render.write_brief_files(rep_j, out_dir="outputs")
 
     total_acc = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "estimated_cost_usd": 0.0, "wall_seconds": 0.0, "provider": None, "model": None}
     for j in (job_a, job_b, job_c):
@@ -121,7 +109,7 @@ def main():
     final_usage = total_acc if total_acc["calls"] else (usage_totals if usage_totals["calls"] else None)
     u_str = json.dumps(final_usage) if final_usage else "n/a (offline planner)"
     print(f"\nWall time {time.time()-t0:.2f}s. LLM usage: {u_str}")
-    print("Wrote outputs/report_job*.json and outputs/action_log_job*.jsonl")
+    print("Wrote outputs/report_job*.json, outputs/action_log_job*.jsonl, and outputs/brief_job_*.{md,html}")
 
 
 if __name__ == "__main__":

@@ -1,12 +1,13 @@
 """CLI: python -m amber.cli reset | jobs | run "goal" | status JOB | plan JOB | approvals | approvals-ui | pending | approve ID | reject ID | advance N | log JOB"""
 import argparse, json
 from functools import partial
-from . import dataset, state, events, diff, approvals
+from . import dataset, state, events, approvals, render
 from .agent import Agent, export_log, make_planner
 
 
 def main():
     """CLI entrypoint for running jobs, reviewing pending approvals, and inspecting logs."""
+    render.ensure_utf8_stdio()
     ap = argparse.ArgumentParser(prog="amber")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("reset")
@@ -16,6 +17,7 @@ def main():
     r.add_argument("--job", type=int)
     r.add_argument("--planner", default="auto", choices=["auto", "offline", "llm"])
     r.add_argument("--crash-after", type=int, default=None)
+    r.add_argument("--json", action="store_true", help="Print raw JSON report instead of brief")
     sub.add_parser("plan").add_argument("job", type=int)
     sub.add_parser("status").add_argument("job", type=int)
     ap_rev = sub.add_parser("approvals")
@@ -43,17 +45,24 @@ def main():
         ag = Agent(partial(make_planner, a.planner), crash_after=a.crash_after)
         job = a.job or ag.start_job(a.goal)
         rep = ag.run(job)
-        print(json.dumps(rep, indent=1))
-        if rep.get("changes_since_last_run"):
-            print("\n" + diff.format_what_changed(rep["changes_since_last_run"]))
+        render.write_brief_files(rep, out_dir="outputs")
+        if a.json:
+            print(json.dumps(rep, indent=1))
+        else:
+            render.print_brief(rep)
     elif a.cmd == "status":
         j = state.get_job(a.job)
         if not j:
             print(json.dumps({"error": "unknown job"}))
         else:
-            rep = j.get("report") or {}
-            print(f"Job #{j['id']} [{j['status']}]: {rep.get('summary', '')}")
-            print(diff.format_what_changed(rep.get("changes_since_last_run")))
+            rep = j.get("report") or {
+                "job_id": j["id"],
+                "goal": j.get("goal", ""),
+                "as_of_day": state.day(),
+                "planner": j.get("planner", ""),
+                "summary": f"Job is {j['status']} (no report saved yet)",
+            }
+            render.print_brief(rep, title=f"Job #{j['id']} [{j['status']}]: {j.get('goal', '')}")
     elif a.cmd == "plan":
         print(json.dumps(state.get_plan(a.job), indent=1))
     elif a.cmd == "approvals":

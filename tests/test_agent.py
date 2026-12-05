@@ -568,3 +568,31 @@ def test_planner_rejects_bare_citation_once_then_moves_to_needs_human(ws):
     assert rep_b["confidence"] <= 0.65
     assert any("SUB-011" in h and "needs_human" in h for h in rep_b["needs_human"])
     assert rep_b["verification"]["failed"] == []
+
+
+def test_render_brief_ascii_files_and_mcp(ws, tmp_path):
+    from amber import render
+    import mcp_server
+
+    ag = Agent(OfflinePlanner)
+    job = ag.start_job(GOAL)
+    rep = ag.run(job)
+    # Inject a Unicode dash and non-ASCII quote in summary to verify ASCII/UTF-8 safety
+    rep_u = dict(rep, summary="9 submittals late \u2014 schedule risk checked \u2192 review")
+    txt = render.render_brief(rep_u)
+    assert txt.isascii()
+    lines = txt.splitlines()
+    assert all(len(ln) < 100 for ln in lines)
+    for hdr in ("AMBER BRIEF", "VERDICT:", "DO TODAY", "RISKS:", "NEEDS YOUR DECISION:", "WHAT CHANGED:", "SECURITY / TRUST:", "Emails:"):
+        assert hdr in txt
+
+    md_p, html_p = render.write_brief_files(rep_u, out_dir=str(tmp_path / "out"))
+    md_text = open(md_p, encoding="utf-8").read()
+    html_text = open(html_p, encoding="utf-8").read()
+    assert md_text.isascii() and "AMBER BRIEF" in md_text
+    assert "<link" not in html_text and "<script" not in html_text
+    assert "Do Today" in html_text and "Needs Your Decision" in html_text
+
+    st = mcp_server.job_status(job)
+    assert st["brief_text"] and st["brief_text"].isascii()
+    assert all(len(ln) < 100 for ln in st["brief_text"].splitlines())

@@ -1,0 +1,603 @@
+"""Human-readable, ASCII-safe brief renderer for CLI, demo, MCP, Markdown, and self-contained HTML.
+Uses `rich` when installed, with a pure-Python <100-col ASCII fallback and UTF-8 stdio guard."""
+import html
+import json
+import os
+import sys
+import textwrap
+from . import approvals, config, diff
+
+try:
+    from rich.console import Console as _RichConsole
+except ImportError:
+    _RichConsole = None
+
+MAX_LINE = 96
+
+
+def ensure_utf8_stdio() -> None:
+    """Safely reconfigure Windows stdio streams to UTF-8 with replacement so cp1252 never crashes."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
+def ascii_clean(text) -> str:
+    """Normalize arbitrary text to printable 7-bit ASCII without emoji or control characters."""
+    s = str(text or "")
+    for src, dst in (
+        ("\u2192", "->"),
+        ("\u2190", "<-"),
+        ("\u2014", "--"),
+        ("\u2013", "-"),
+        ("\u2018", "'"),
+        ("\u2019", "'"),
+        ("\u201c", '"'),
+        ("\u201d", '"'),
+        ("\u2026", "..."),
+        ("\u2265", ">="),
+        ("\u2264", "<="),
+        ("\u00a0", " "),
+        ("\r", " "),
+        ("\n", " "),
+    ):
+        s = s.replace(src, dst)
+    s = s.encode("ascii", "replace").decode("ascii")
+    return " ".join(s.split())
+
+
+def _trunc(text, width: int) -> str:
+    s = ascii_clean(text)
+    if len(s) <= width:
+        return s
+    if width <= 3:
+        return s[:width]
+    return s[: width - 3] + "..."
+
+
+def _wrap_lines(text: str, prefix: str = "", subsequent: str = "  ", width: int = MAX_LINE) -> list[str]:
+    s = ascii_clean(text)
+    if not s:
+        return [prefix.rstrip()] if prefix.strip() else []
+    avail = max(20, width - len(prefix))
+    lines = textwrap.wrap(s, width=avail, break_long_words=True, break_on_hyphens=False)
+    if not lines:
+        return []
+    out = [f"{prefix}{lines[0]}"]
+    sub_w = max(20, width - len(subsequent))
+    rest = " ".join(lines[1:])
+    if rest:
+        for chunk in textwrap.wrap(rest, width=sub_w, break_long_words=True, break_on_hyphens=False):
+            out.append(f"{subsequent}{chunk}")
+    return out
+
+
+def _sent_stats(work_dir: str | None = None) -> tuple[int, int]:
+    wd = work_dir or config.work()
+    path = os.path.join(wd, "sent.jsonl")
+    if not os.path.exists(path):
+        return 0, 0
+    rows = []
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            if line.strip():
+                rows.append(json.loads(line))
+    dupes = len(rows) - len({(r.get("to", ""), r.get("subject", "")) for r in rows})
+    return len(rows), dupes
+
+
+def _verifier_badge(rep: dict) -> str:
+    ver = rep.get("verification") or {}
+    checked = int(ver.get("checked", 0) or 0)
+    passed = int(ver.get("passed", 0) or 0)
+    failed = ver.get("failed") or []
+    if failed:
+        return f"FLAGGED {len(failed)} ({passed}/{checked})"
+    if checked:
+        return f"VERIFIED {passed}/{checked}"
+    return "UNVERIFIED"
+
+
+def _plain_verdict(rep: dict) -> str:
+    late = rep.get("late_submittals")
+    risks = [r for r in (rep.get("schedule_risks") or []) if r.get("level") in ("consumes_float", "delays_activity")]
+    shorts = rep.get("shortages") or []
+    confs = rep.get("conflicts") or []
+    pend = len(rep.get("pending_approvals") or [])
+    parts = []
+    if isinstance(late, int):
+        parts.append(f"{late} submittals late")
+        parts.append(f"{len(risks)} threaten the schedule")
+    elif risks or shorts or confs:
+        if risks:
+            parts.append(f"{len(risks)} schedule risk(s)")
+        if shorts:
+            parts.append(f"{len(shorts)} PO shortage(s)")
+        if confs:
+            parts.append(f"{len(confs)} conflict(s)")
+    else:
+        summary = ascii_clean(rep.get("summary") or "Completed run.")
+        first = summary.split(". ")[0].rstrip(".")
+        parts.append(first)
+    if pend:
+        parts.append(f"{pend} email(s) waiting for your approval")
+    elif not parts:
+        parts.append("No pending approvals")
+    verdict = ", ".join(parts) + "."
+    return _trunc(verdict, MAX_LINE)
+
+
+def _owner_from_email(to: str) -> str:
+    if not to:
+        return "PM / team"
+    dom = to.split("@")[-1].split(".")[0] if "@" in to else to
+    return _trunc(dom, 15)
+
+
+def _build_do_today(rep: dict, limit: int = 5) -> list[dict]:
+    rows = []
+    seen = set()
+    pend = rep.get("pending_approvals") or []
+    for p in pend:
+        if len(rows) >= limit:
+            break
+        aid = p.get("action_id")
+        args = p.get("args") or {}
+        sid = args.get("submittal_id") or ""
+        to = args.get("to") or ""
+        item = sid or args.get("subject") or p.get("tool") or f"#{aid}"
+        why = p.get("reason") or f"Approve {p.get('tool')}"
+        conf = rep.get("confidence", "-")
+        try:
+            ctx = approvals.approval_context({"id": aid, "job_id": rep.get("job_id", 0), "tool": p.get("tool", ""), "args": args, "reason": why})
+            if ctx.get("confidence") is not None:
+                conf = ctx["confidence"]
+        except Exception:
+            pass
+        rows.append({
+            "rank": len(rows) + 1,
+            "item": item,
+            "why": why,
+            "owner": _owner_from_email(to),
+            "action_id": f"#{aid}",
+            "confidence": conf,
+        })
+        seen.add(item)
+
+    risks = sorted(
+        [r for r in (rep.get("schedule_risks") or []) if r.get("level") in ("delays_activity", "consumes_float")],
+        key=lambda r: (0 if r.get("level") == "delays_activity" else 1, r.get("slack_days", 0)),
+    )
+    for r in risks:
+        if len(rows) >= limit:
+            break
+        item = r.get("submittal_id") or r.get("package") or "RISK"
+        if item in seen:
+            continue
+        rows.append({
+            "rank": len(rows) + 1,
+            "item": f"{item} {r.get('package', '')}".strip(),
+            "why": f"{r.get('level')} slack {r.get('slack_days')}d",
+            "owner": "PM / sched",
+            "action_id": "review",
+            "confidence": r.get("confidence", "-"),
+        })
+        seen.add(item)
+
+    for c in rep.get("conflicts") or []:
+        if len(rows) >= limit:
+            break
+        item = c.get("quote_id") or c.get("type") or "CONFLICT"
+        if item in seen:
+            continue
+        rows.append({
+            "rank": len(rows) + 1,
+            "item": item,
+            "why": c.get("detail") or c.get("type") or "specialist conflict",
+            "owner": c.get("vendor") or "PM award",
+            "action_id": "decide",
+            "confidence": c.get("confidence", "-"),
+        })
+        seen.add(item)
+
+    for s in rep.get("shortages") or []:
+        if len(rows) >= limit:
+            break
+        item = f"{s.get('po_id', '')} L{s.get('line', '')}".strip()
+        if item in seen:
+            continue
+        rows.append({
+            "rank": len(rows) + 1,
+            "item": item,
+            "why": f"short by {s.get('short_by')} ({s.get('item', '')})",
+            "owner": s.get("vendor") or "Buyer",
+            "action_id": "chase",
+            "confidence": s.get("confidence", "-"),
+        })
+        seen.add(item)
+
+    for h in rep.get("needs_human") or []:
+        if len(rows) >= limit:
+            break
+        rows.append({
+            "rank": len(rows) + 1,
+            "item": "HUMAN",
+            "why": str(h),
+            "owner": "PM",
+            "action_id": "manual",
+            "confidence": "<0.7",
+        })
+    return rows[:limit]
+
+
+def _severity_label(level: str) -> str:
+    lv = str(level or "unknown").lower()
+    if lv == "delays_activity":
+        return "RED delays"
+    if lv == "consumes_float":
+        return "AMBER float"
+    if lv == "ok":
+        return "GREEN ok"
+    return ascii_clean(lv)[:13]
+
+
+def _build_decisions(rep: dict) -> list[dict]:
+    items = []
+    job_id = rep.get("job_id")
+    cmd_base = f"python -m amber.cli approvals --job {job_id}" if job_id else "python -m amber.cli approvals"
+    for p in rep.get("pending_approvals") or []:
+        aid = p.get("action_id")
+        args = p.get("args") or {}
+        what = f"{p.get('tool')} -> {args.get('to') or args.get('subject') or 'vendor'}"
+        why = p.get("reason") or args.get("subject") or "human sign-off required"
+        items.append({"action_id": f"#{aid}", "what": what, "why": why, "cmd": cmd_base})
+    for h in rep.get("needs_human") or []:
+        items.append({"action_id": "manual", "what": "Human escalation", "why": str(h), "cmd": "Review and handle manually"})
+    return items
+
+
+def _build_security_trust(rep: dict) -> list[str]:
+    out = []
+    alerts = rep.get("security_alerts") or []
+    if alerts:
+        for al in alerts:
+            matches = ", ".join(al.get("matches") or [])
+            out.append(f"BLOCKED injection in {al.get('email_id')} ({al.get('submittal_id', '')}): {matches}")
+    else:
+        out.append("Injections blocked: 0")
+
+    ver = rep.get("verification") or {}
+    failed = ver.get("failed") or []
+    if failed:
+        for f in failed:
+            out.append(f"VERIFIER FLAG [{f.get('item') or f.get('scope')}]: {f.get('reason')}")
+    else:
+        out.append(f"Verifier: {_verifier_badge(rep)}")
+
+    for c in rep.get("conflicts") or []:
+        out.append(f"CONFLICT [{c.get('type')}]: {c.get('detail')}")
+
+    low = []
+    seen_low = set()
+    for cat in ("findings", "schedule_risks", "shortages", "conflicts"):
+        for r in rep.get(cat) or []:
+            if isinstance(r, dict) and isinstance(r.get("confidence"), (int, float)) and r["confidence"] < 0.7:
+                lbl = ascii_clean(r.get("submittal_id") or r.get("quote_id") or r.get("po_id") or r.get("item") or r.get("package") or "item")
+                tag = f"{lbl} ({r['confidence']})"
+                if tag not in seen_low:
+                    seen_low.add(tag)
+                    low.append(tag)
+    if low:
+        out.append("Low-confidence (<0.7) items escalated: " + ", ".join(low[:6]))
+    return out
+
+
+def build_brief_data(rep: dict, title: str = "", work_dir: str | None = None,
+                     emails_sent: int | None = None, duplicates: int | None = None,
+                     elapsed_seconds: float | None = None) -> dict:
+    """Assemble structured sections for rendering as terminal ASCII, Markdown, or HTML."""
+    u = rep.get("llm_usage") or {}
+    planner_str = str(rep.get("planner") or "offline")
+    if u.get("model"):
+        planner_str = f"{planner_str}/{u['model']}"
+    if emails_sent is None or duplicates is None:
+        s_cnt, d_cnt = _sent_stats(work_dir)
+        if emails_sent is None:
+            emails_sent = s_cnt
+        if duplicates is None:
+            duplicates = d_cnt
+    sec = elapsed_seconds if elapsed_seconds is not None else u.get("wall_seconds", 0.0)
+    risks = sorted(
+        list(rep.get("schedule_risks") or []),
+        key=lambda r: (0 if r.get("level") == "delays_activity" else (1 if r.get("level") == "consumes_float" else 2), r.get("slack_days", 999)),
+    )
+    return {
+        "job_id": rep.get("job_id", 0),
+        "title": ascii_clean(title or rep.get("goal") or f"Job {rep.get('job_id', '')}"),
+        "day": rep.get("as_of_day", 0),
+        "date": rep.get("as_of_date", ""),
+        "planner": ascii_clean(planner_str),
+        "confidence": rep.get("confidence"),
+        "verifier": _verifier_badge(rep),
+        "verdict": _plain_verdict(rep),
+        "do_today": _build_do_today(rep, limit=5),
+        "risks": risks,
+        "decisions": _build_decisions(rep),
+        "what_changed_lines": [ascii_clean(l) for l in diff.format_what_changed(rep.get("changes_since_last_run")).splitlines()[1:]]
+        if rep.get("changes_since_last_run") else ["No prior run comparison available."],
+        "what_changed_raw": rep.get("changes_since_last_run"),
+        "trust": _build_security_trust(rep),
+        "emails_sent": emails_sent,
+        "duplicates": duplicates,
+        "action_counts": rep.get("action_counts") or {},
+        "llm_usage": u,
+        "elapsed_seconds": round(float(sec or 0.0), 2),
+    }
+
+
+def _colorize(text: str, level: str, use_color: bool) -> str:
+    if not use_color:
+        return text
+    lv = str(level or "").lower()
+    code = "31" if lv == "delays_activity" else ("33" if lv == "consumes_float" else ("32" if lv == "ok" else ""))
+    return f"\033[{code}m{text}\033[0m" if code else text
+
+
+def render_brief(rep: dict, title: str = "", work_dir: str | None = None,
+                 emails_sent: int | None = None, duplicates: int | None = None,
+                 elapsed_seconds: float | None = None, use_color: bool = False) -> str:
+    """Render an 8-section ASCII brief with every line strictly under 100 characters."""
+    d = build_brief_data(rep, title=title, work_dir=work_dir, emails_sent=emails_sent,
+                         duplicates=duplicates, elapsed_seconds=elapsed_seconds)
+    out = []
+    bar = "=" * 96
+    out.append(bar)
+    out.append(_trunc(f"AMBER BRIEF | Job #{d['job_id']}: {d['title']}", MAX_LINE))
+    out.append(_trunc(
+        f"Day {d['day']} ({d['date']}) | Planner: {d['planner']} | Conf: {d['confidence']} | {d['verifier']}",
+        MAX_LINE,
+    ))
+    out.append("-" * 96)
+    out.extend(_wrap_lines(d["verdict"], prefix="VERDICT: ", subsequent="         "))
+
+    # 3. DO TODAY
+    out.append("")
+    out.append("DO TODAY (max 5):")
+    out.append(f"{'Rank':<4}  {'Item':<15}  {'Why':<35}  {'Owner':<14}  {'ActID':<6}  {'Conf':<4}")
+    out.append("-" * 96)
+    if d["do_today"]:
+        for r in d["do_today"]:
+            line = (
+                f"{str(r['rank']):<4}  "
+                f"{_trunc(r['item'], 15):<15}  "
+                f"{_trunc(r['why'], 35):<35}  "
+                f"{_trunc(r['owner'], 14):<14}  "
+                f"{_trunc(r['action_id'], 6):<6}  "
+                f"{str(r['confidence']):<4}"
+            )
+            out.append(line[:MAX_LINE])
+    else:
+        out.append("(none)")
+
+    # 4. RISKS
+    out.append("")
+    out.append("RISKS:")
+    out.append(f"{'Severity':<12}  {'Item':<26}  {'Slack':<6}  {'Source':<24}  {'Conf':<4}")
+    out.append("-" * 96)
+    if d["risks"]:
+        for r in d["risks"]:
+            sev = _severity_label(r.get("level", ""))
+            item = f"{r.get('submittal_id', '')} {r.get('package', '')}".strip()
+            slk = f"{r.get('slack_days', '')}d" if r.get("slack_days") is not None else "n/a"
+            src = ", ".join((r.get("sources") or [])[:1]) or "-"
+            line = (
+                f"{_trunc(sev, 12):<12}  "
+                f"{_trunc(item, 26):<26}  "
+                f"{_trunc(slk, 6):<6}  "
+                f"{_trunc(src, 24):<24}  "
+                f"{str(r.get('confidence', '-')):<4}"
+            )
+            out.append(_colorize(line[:MAX_LINE], r.get("level", ""), use_color))
+    else:
+        out.append("(no schedule risk items)")
+
+    # 5. NEEDS YOUR DECISION
+    out.append("")
+    out.append("NEEDS YOUR DECISION:")
+    if d["decisions"]:
+        for idx, dec in enumerate(d["decisions"], 1):
+            head = f"{idx}. [{dec['action_id']}] {dec['what']} -- {dec['why']}"
+            out.extend(_wrap_lines(head, prefix="", subsequent="   "))
+            out.append(_trunc(f"   Approve: {dec['cmd']}", MAX_LINE))
+    else:
+        out.append("(none)")
+
+    # 6. WHAT CHANGED
+    out.append("")
+    out.append("WHAT CHANGED:")
+    for ln in d["what_changed_lines"]:
+        out.extend(_wrap_lines(ln.lstrip("- ").strip(), prefix="- ", subsequent="  "))
+
+    # 7. SECURITY / TRUST
+    out.append("")
+    out.append("SECURITY / TRUST:")
+    for ln in d["trust"]:
+        out.extend(_wrap_lines(ln, prefix="- ", subsequent="  "))
+
+    # 8. FOOTER
+    out.append("")
+    out.append("-" * 96)
+    ac = d["action_counts"]
+    act_str = f"done={ac.get('done', 0)} pending={ac.get('pending_approval', 0)} rejected={ac.get('rejected', 0)}"
+    out.append(_trunc(f"Emails: {d['emails_sent']} sent, {d['duplicates']} dupes | Actions: {act_str}", MAX_LINE))
+    u = d["llm_usage"]
+    if u and u.get("calls"):
+        out.append(_trunc(
+            f"LLM: {u.get('calls', 0)} calls | tokens {u.get('input_tokens', 0)}/{u.get('output_tokens', 0)} | "
+            f"cost ${u.get('estimated_cost_usd', 0.0):.4f} | {d['elapsed_seconds']:.2f}s",
+            MAX_LINE,
+        ))
+    else:
+        out.append(_trunc(f"LLM: 0 calls (offline) | cost $0.0000 | {d['elapsed_seconds']:.2f}s", MAX_LINE))
+    out.append(bar)
+    return "\n".join(out)
+
+
+def print_brief(rep: dict, title: str = "", work_dir: str | None = None,
+                emails_sent: int | None = None, duplicates: int | None = None,
+                elapsed_seconds: float | None = None) -> None:
+    """Print brief cleanly to stdout using UTF-8 safe IO, optional rich styling, or ANSI fallback."""
+    ensure_utf8_stdio()
+    is_tty = bool(hasattr(sys.stdout, "isatty") and sys.stdout.isatty() and not os.environ.get("NO_COLOR"))
+    if _RichConsole is not None and is_tty:
+        txt = render_brief(rep, title=title, work_dir=work_dir, emails_sent=emails_sent,
+                           duplicates=duplicates, elapsed_seconds=elapsed_seconds, use_color=False)
+        con = _RichConsole(highlight=False, width=MAX_LINE + 2)
+        for line in txt.splitlines():
+            if line.startswith("RED delays"):
+                con.print(line, style="red")
+            elif line.startswith("AMBER float"):
+                con.print(line, style="yellow")
+            elif line.startswith("GREEN ok"):
+                con.print(line, style="green")
+            elif line.startswith(("===", "AMBER BRIEF")):
+                con.print(line, style="bold")
+            else:
+                con.print(line)
+        return
+    print(render_brief(rep, title=title, work_dir=work_dir, emails_sent=emails_sent,
+                       duplicates=duplicates, elapsed_seconds=elapsed_seconds, use_color=is_tty))
+
+
+def render_brief_markdown(rep: dict, title: str = "", work_dir: str | None = None,
+                          emails_sent: int | None = None, duplicates: int | None = None,
+                          elapsed_seconds: float | None = None) -> str:
+    """Render the brief as clean GitHub-flavored Markdown (ASCII only)."""
+    txt = render_brief(rep, title=title, work_dir=work_dir, emails_sent=emails_sent,
+                       duplicates=duplicates, elapsed_seconds=elapsed_seconds, use_color=False)
+    d = build_brief_data(rep, title=title, work_dir=work_dir, emails_sent=emails_sent,
+                         duplicates=duplicates, elapsed_seconds=elapsed_seconds)
+    return (
+        f"# Amber Brief -- Job #{d['job_id']}: {d['title']}\n\n"
+        f"- **Day / Date:** Day {d['day']} ({d['date']})\n"
+        f"- **Planner:** `{d['planner']}` | **Confidence:** `{d['confidence']}` | **Verifier:** `{d['verifier']}`\n"
+        f"- **Verdict:** {d['verdict']}\n\n"
+        f"```text\n{txt}\n```\n"
+    )
+
+
+def render_brief_html(rep: dict, title: str = "", work_dir: str | None = None,
+                      emails_sent: int | None = None, duplicates: int | None = None,
+                      elapsed_seconds: float | None = None) -> str:
+    """Render a self-contained HTML brief with zero external assets."""
+    d = build_brief_data(rep, title=title, work_dir=work_dir, emails_sent=emails_sent,
+                         duplicates=duplicates, elapsed_seconds=elapsed_seconds)
+    e = html.escape
+
+    do_rows = "".join(
+        f"<tr><td>{r['rank']}</td><td>{e(ascii_clean(r['item']))}</td><td>{e(ascii_clean(r['why']))}</td>"
+        f"<td>{e(ascii_clean(r['owner']))}</td><td>{e(ascii_clean(r['action_id']))}</td><td>{e(str(r['confidence']))}</td></tr>"
+        for r in d["do_today"]
+    ) or "<tr><td colspan='6'>(none)</td></tr>"
+
+    def _risk_cls(lv: str) -> str:
+        if lv == "delays_activity":
+            return "sev-red"
+        if lv == "consumes_float":
+            return "sev-amber"
+        return "sev-green"
+
+    risk_rows = "".join(
+        f"<tr class='{_risk_cls(r.get('level', ''))}'><td><b>{e(_severity_label(r.get('level', '')))}</b></td>"
+        f"<td>{e(ascii_clean(str(r.get('submittal_id', '')) + ' ' + str(r.get('package', ''))))}</td>"
+        f"<td>{e(str(r.get('slack_days', 'n/a')))}d</td>"
+        f"<td>{e(ascii_clean(', '.join((r.get('sources') or [])[:1]) or '-'))}</td>"
+        f"<td>{e(str(r.get('confidence', '-')))}</td></tr>"
+        for r in d["risks"]
+    ) or "<tr><td colspan='5'>(no schedule risk items)</td></tr>"
+
+    dec_items = "".join(
+        f"<li><b>[{e(ascii_clean(dec['action_id']))}] {e(ascii_clean(dec['what']))}</b> -- "
+        f"{e(ascii_clean(dec['why']))}<br><code>{e(ascii_clean(dec['cmd']))}</code></li>"
+        for dec in d["decisions"]
+    ) or "<li>(none)</li>"
+
+    chg_items = "".join(f"<li>{e(ln.lstrip('- ').strip())}</li>" for ln in d["what_changed_lines"])
+    trust_items = "".join(f"<li>{e(ln)}</li>" for ln in d["trust"])
+    u = d["llm_usage"]
+    llm_line = (
+        f"LLM: {u.get('calls', 0)} calls | tokens {u.get('input_tokens', 0)}/{u.get('output_tokens', 0)} | "
+        f"cost ${u.get('estimated_cost_usd', 0.0):.4f} | {d['elapsed_seconds']:.2f}s"
+        if u and u.get("calls")
+        else f"LLM: 0 calls (offline) | cost $0.0000 | {d['elapsed_seconds']:.2f}s"
+    )
+    ac = d["action_counts"]
+    return (
+        "<!doctype html><html><head><meta charset='utf-8'>"
+        f"<title>Amber Brief -- Job #{d['job_id']}</title>"
+        "<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:960px;margin:24px auto;padding:0 16px;"
+        "background:#f8fafc;color:#0f172a}h1{margin-bottom:4px}.meta{color:#475569;margin-bottom:14px}"
+        ".verdict{background:#fff;border-left:4px solid #f59e0b;padding:10px 14px;font-weight:600;margin-bottom:18px}"
+        "h2{font-size:15px;text-transform:uppercase;letter-spacing:.04em;color:#334155;margin-top:20px}"
+        "table{width:100%;border-collapse:collapse;background:#fff;font-size:14px}"
+        "th,td{border:1px solid #cbd5e1;padding:7px 9px;text-align:left}th{background:#0f172a;color:#fff}"
+        ".sev-red td:first-child{color:#dc2626}.sev-amber td:first-child{color:#b45309}.sev-green td:first-child{color:#059669}"
+        "ul,ol{background:#fff;border:1px solid #cbd5e1;padding:12px 28px;border-radius:4px}"
+        ".footer{margin-top:18px;padding:10px 14px;background:#0f172a;color:#f8fafc;font-family:monospace;font-size:13px}"
+        "</style></head><body>"
+        f"<h1>Amber Brief -- Job #{d['job_id']}: {e(d['title'])}</h1>"
+        f"<div class='meta'>Day {d['day']} ({e(d['date'])}) | Planner: <code>{e(d['planner'])}</code> | "
+        f"Confidence: <b>{e(str(d['confidence']))}</b> | <b>{e(d['verifier'])}</b></div>"
+        f"<div class='verdict'>{e(d['verdict'])}</div>"
+        "<h2>Do Today (Top 5)</h2>"
+        "<table><thead><tr><th>Rank</th><th>Item</th><th>Why</th><th>Owner</th><th>Action ID</th><th>Conf</th></tr></thead>"
+        f"<tbody>{do_rows}</tbody></table>"
+        "<h2>Risks</h2>"
+        "<table><thead><tr><th>Severity</th><th>Item</th><th>Slack</th><th>Source</th><th>Conf</th></tr></thead>"
+        f"<tbody>{risk_rows}</tbody></table>"
+        f"<h2>Needs Your Decision</h2><ol>{dec_items}</ol>"
+        f"<h2>What Changed</h2><ul>{chg_items}</ul>"
+        f"<h2>Security / Trust</h2><ul>{trust_items}</ul>"
+        f"<div class='footer'>Emails: {d['emails_sent']} sent, {d['duplicates']} dupes | "
+        f"Actions: done={ac.get('done', 0)} pending={ac.get('pending_approval', 0)} rejected={ac.get('rejected', 0)}<br>"
+        f"{e(llm_line)}</div></body></html>"
+    )
+
+
+def write_brief_files(rep: dict, out_dir: str = "outputs", title: str = "", work_dir: str | None = None,
+                      emails_sent: int | None = None, duplicates: int | None = None,
+                      elapsed_seconds: float | None = None) -> tuple[str, str]:
+    """Write Markdown and self-contained HTML brief files to out_dir/brief_job_N.{md,html}."""
+    os.makedirs(out_dir, exist_ok=True)
+    jid = rep.get("job_id") or 0
+    md_path = os.path.join(out_dir, f"brief_job_{jid}.md")
+    html_path = os.path.join(out_dir, f"brief_job_{jid}.html")
+    with open(md_path, "w", encoding="utf-8") as f:
+        f.write(render_brief_markdown(rep, title=title, work_dir=work_dir, emails_sent=emails_sent,
+                                      duplicates=duplicates, elapsed_seconds=elapsed_seconds))
+    with open(html_path, "w", encoding="utf-8") as f:
+        f.write(render_brief_html(rep, title=title, work_dir=work_dir, emails_sent=emails_sent,
+                                  duplicates=duplicates, elapsed_seconds=elapsed_seconds))
+    return md_path, html_path
+
+
+def render_approval_card(ctx: dict) -> str:
+    """Format a pending irreversible action card in clean ASCII under 100 chars per line."""
+    sep = "-" * 96
+    srcs = ascii_clean(", ".join(ctx.get("sources") or []) or "(none)")
+    lines = [
+        sep,
+        _trunc(f"Action #{ctx['action_id']} (Job #{ctx['job_id']}) | Tool: {ctx['tool']}", MAX_LINE),
+        _trunc(f"Recipient : {ctx.get('recipient', '')}", MAX_LINE),
+        _trunc(f"Subject   : {ctx.get('subject', '')}", MAX_LINE),
+        *_wrap_lines(ctx.get("reason", ""), prefix="Reason    : ", subsequent="            "),
+        *_wrap_lines(f"{ctx.get('confidence')} | Sources: {srcs}", prefix="Confidence: ", subsequent="            "),
+        "Draft Body:",
+    ]
+    for raw_ln in str(ctx.get("body", "")).splitlines() or [""]:
+        lines.extend(_wrap_lines(raw_ln, prefix="  ", subsequent="  ") if raw_ln.strip() else [""])
+    lines.append(sep)
+    return "\n".join(lines)

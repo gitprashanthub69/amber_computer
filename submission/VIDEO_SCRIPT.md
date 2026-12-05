@@ -52,7 +52,7 @@
   *(Point your cursor at the Day 0 crash line and the final email count line while it finishes in ~7 seconds!)*
 - **Viewer sees:**
   - `!! simulated crash after 5 actions -- process killed. Restarting a fresh agent from saved state...`
-  - `Emails actually sent: 12; duplicates: 0`
+  - Clean structured brief (`AMBER BRIEF`, `VERDICT`, `DO TODAY`, colored `RISKS`, `NEEDS YOUR DECISION`, `WHAT CHANGED`, `SECURITY / TRUST`, and footer `Emails: 12 sent, 0 dupes`) plus `Emails actually sent: 12; duplicates: 0`
 - **Say:**
   > "Here we force-kill the agent process after 5 actions mid-run. A fresh Agent instance restarts from SQLite `amber_state.db`, reads its saved plan and idempotency keys (`to + submittal_id + round`), finishes the remaining vendors, and sends zero duplicate emails."
 
@@ -71,7 +71,7 @@
 
 ### 3:30 – 4:10 | Generality: Unseen Job B, Conductor Job C, & Live Gemini Unseen Job
 - **Point on screen** at Job B (2 shortages + unmatched `D-06` flagged) and Job C (`Q-01` lowest `$410k` bid caught failing `42 kAIC` / `NEMA 1` specs and `90d` vs `150d` lead-time conflict).
-- **Then run live Gemini on a completely unseen query (~17s):**
+- **Then run live Gemini on a completely unseen query (~26s; prints formatted brief + writes `outputs/brief_job_*.html`):**
   ```bat
   .venv\Scripts\python.exe -m amber.cli run "Find everything across submittals, quotes, and purchase orders for Voltera Switchgear Co. and flag every schedule or spec risk" --planner llm
   ```

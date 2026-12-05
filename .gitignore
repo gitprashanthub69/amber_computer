@@ -7,5 +7,7 @@ workspace/
 outputs/*.json
 outputs/*.jsonl
 outputs/*.txt
+outputs/*.md
+outputs/*.html
 !outputs/examples/**
 !outputs/unseen/**

@@ -70,19 +70,8 @@ def approval_context(action: dict) -> dict:
 
 def format_pending_card(ctx: dict) -> str:
     """Format a pending irreversible action for terminal display."""
-    sep = "-" * 72
-    srcs = ", ".join(ctx["sources"]) if ctx["sources"] else "(none)"
-    return "\n".join([
-        sep,
-        f"Action #{ctx['action_id']} (Job #{ctx['job_id']}) | Tool: {ctx['tool']}",
-        f"Recipient : {ctx['recipient']}",
-        f"Subject   : {ctx['subject']}",
-        f"Reason    : {ctx['reason']}",
-        f"Confidence: {ctx['confidence']} | Sources: {srcs}",
-        "Draft Body:",
-        ctx["body"],
-        sep,
-    ])
+    from . import render
+    return render.render_approval_card(ctx)
 
 
 def default_approver() -> str:
@@ -93,6 +82,8 @@ def default_approver() -> str:
 def run_interactive_approvals(job_id: int | None = None, approver: str | None = None,
                               input_fn=input, output_fn=print) -> list[dict]:
     """Interactive CLI review loop: a=approve, r=reject (with comment), s=skip."""
+    from . import render
+    render.ensure_utf8_stdio()
     who = approver or default_approver()
     rows = state.pending(job_id)
     if not rows:
