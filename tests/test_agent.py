@@ -1171,5 +1171,53 @@ def test_arbitrary_synthetic_vendor_scope_and_project_wide_unscoped(ws):
     assert {s["po_id"] for s in rep_all["shortages"]} == {"PO-901", "PO-902"}
 
 
+def test_verdict_and_do_today_include_spec_non_compliance_and_conflicts(ws):
+    from amber import render
+    rep = {
+        "job_id": 9,
+        "goal": "Review Voltera Switchgear Co. quotes, submittals, and POs",
+        "as_of_day": 5,
+        "as_of_date": "2026-12-06",
+        "planner": "llm",
+        "summary": "Voltera Switchgear Co. issues found.",
+        "confidence": 0.55,
+        "scope": {"vendors": ["Voltera Switchgear Co."]},
+        "schedule_risks": [
+            {"submittal_id": "SUB-001", "package": "Switchgear 480V", "level": "consumes_float",
+             "slack_days": -5, "confidence": 0.9, "sources": ["submittals.csv:row 2"]},
+        ],
+        "findings": [
+            {"item": "Q-01 Voltera Switchgear Co.", "status": "non_compliant",
+             "detail": "42 kAIC vs >=65 kAIC; NEMA 1 vs NEMA 3R", "confidence": 0.9, "sources": ["quotes.csv:row 2"]},
+        ],
+        "conflicts": [
+            {"type": "lead_time_discrepancy", "quote_id": "Q-01", "vendor": "Voltera Switchgear Co.",
+             "detail": "Quoted 90d vs 150d baseline", "confidence": 0.55, "sources": ["quotes.csv:row 2"]},
+        ],
+        "shortages": [
+            {"po_id": "PO-101", "line": "1", "item": "Switchgear", "vendor": "Voltera Switchgear Co.",
+             "short_by": 2, "confidence": 0.95, "sources": ["purchase_orders.csv:row 2"]},
+        ],
+        "needs_human": [],
+        "pending_approvals": [],
+        "action_counts": {"done": 4, "pending_approval": 0, "rejected": 0},
+        "verification": {"checked": 4, "passed": 4, "failed": []},
+    }
+    data = render.build_brief_data(rep, work_dir=str(ws))
+    v = data["verdict"]
+    assert "1 schedule risk" in v
+    assert "spec non-compliance (Q-01)" in v
+    assert "1 conflict" in v
+    assert "1 PO shortage" in v
+    assert "for Voltera Switchgear Co." in v
+
+    do_items = {r["action_id"]: r for r in data["do_today"]}
+    assert "spec" in do_items and do_items["spec"]["item"] == "Q-01"
+    assert "decide" in do_items and do_items["decide"]["item"] == "Q-01"
+    assert "chase" in do_items and "PO-101" in do_items["chase"]["item"]
+    assert "review" in do_items and "SUB-001" in do_items["review"]["item"]
+
+
+
 
 

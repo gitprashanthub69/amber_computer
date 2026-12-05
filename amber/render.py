@@ -3,9 +3,10 @@ Uses `rich` when installed, with a pure-Python <100-col ASCII fallback and UTF-8
 import html
 import json
 import os
+import re
 import sys
 import textwrap
-from . import approvals, config, diff
+from . import approvals, config, diff, scope as scope_mod
 
 try:
     from rich.console import Console as _RichConsole
@@ -101,9 +102,32 @@ def _verifier_badge(rep: dict) -> str:
     return "UNVERIFIED"
 
 
+def _plural(n: int, singular: str, plural: str | None = None) -> str:
+    return f"{n} {singular}" if n == 1 else f"{n} {plural or singular + 's'}"
+
+
+def _spec_non_compliance_findings(rep: dict) -> list[dict]:
+    """Return findings that flag spec non-compliance, deviations, or incomplete submittals."""
+    out = []
+    for f in rep.get("findings") or []:
+        if not isinstance(f, dict):
+            continue
+        st = str(f.get("status") or "").strip().lower()
+        det = str(f.get("detail") or "").lower()
+        is_bad = (
+            st in ("non_compliant", "non-compliant", "fail", "failed", "deviation", "incomplete")
+            or ("spec" in det and any(w in det for w in ("non_compliant", "non-compliant", "deviation", "fails mandatory", "incomplete")))
+            or ("deviation" in det and st != "compliant")
+        )
+        if is_bad:
+            out.append(f)
+    return out
+
+
 def _plain_verdict(rep: dict) -> str:
     late = rep.get("late_submittals")
     risks = [r for r in (rep.get("schedule_risks") or []) if r.get("level") in ("consumes_float", "delays_activity")]
+    spec_bad = _spec_non_compliance_findings(rep)
     shorts = rep.get("shortages") or []
     confs = rep.get("conflicts") or []
     pend = len(rep.get("pending_approvals") or [])
@@ -111,23 +135,39 @@ def _plain_verdict(rep: dict) -> str:
     if isinstance(late, int):
         parts.append(f"{late} submittals late")
         parts.append(f"{len(risks)} threaten the schedule")
-    elif risks or shorts or confs:
+    elif risks or spec_bad or shorts or confs:
         if risks:
-            parts.append(f"{len(risks)} schedule risk(s)")
-        if shorts:
-            parts.append(f"{len(shorts)} PO shortage(s)")
+            parts.append(_plural(len(risks), "schedule risk"))
+        if spec_bad:
+            spec_ids = []
+            for f in spec_bad:
+                m = re.search(r"\b(Q-\d+|SUB-\d+|PO-\d+)\b", str(f.get("quote_id") or f.get("item") or ""), re.I)
+                if m and m.group(1).upper() not in spec_ids:
+                    spec_ids.append(m.group(1).upper())
+            lbl = _plural(len(spec_bad), "spec non-compliance", "spec non-compliance")
+            if spec_ids:
+                lbl += f" ({', '.join(spec_ids)})"
+            parts.append(lbl)
         if confs:
-            parts.append(f"{len(confs)} conflict(s)")
+            parts.append(_plural(len(confs), "conflict"))
+        if shorts:
+            parts.append(_plural(len(shorts), "PO shortage"))
     else:
         summary = ascii_clean(rep.get("summary") or "Completed run.")
         first = summary.split(". ")[0].rstrip(".")
         parts.append(first)
+    if parts and not isinstance(late, int):
+        if spec_bad and not risks and not shorts and not confs:
+            pass
+    if parts and scope_mod.is_scoped(rep.get("scope")):
+        s_lbl = scope_mod.scope_label(rep.get("scope"))
+        if s_lbl and s_lbl.lower() not in parts[-1].lower():
+            parts[-1] = f"{parts[-1]} for {s_lbl}"
     if pend:
         parts.append(f"{pend} email(s) waiting for your approval")
     elif not parts:
         parts.append("No pending approvals")
-    verdict = ", ".join(parts) + "."
-    return _trunc(verdict, MAX_LINE)
+    return ", ".join(parts) + "."
 
 
 def _owner_from_email(to: str) -> str:
@@ -207,12 +247,45 @@ def _build_do_today(rep: dict, limit: int = 5) -> list[dict]:
         ))
         seen.add(item)
 
-    for c in rep.get("conflicts") or []:
-        item = c.get("quote_id") or c.get("type") or "CONFLICT"
-        if item in seen:
+    spec_qids = set()
+    for f in _spec_non_compliance_findings(rep):
+        raw_item = str(f.get("item") or f.get("quote_id") or "SPEC")
+        m_q = re.search(r"\b(Q-\d+)\b", raw_item, re.I)
+        qid = m_q.group(1).upper() if m_q else ""
+        key = ("spec", qid or raw_item)
+        if key in seen:
             continue
+        if qid:
+            spec_qids.add(qid)
+        vendor = f.get("vendor") or (re.sub(r"^(?:Q|SUB|PO)-\d+\s*", "", raw_item, flags=re.I).strip() or "Vendor")
+        st = str(f.get("status") or "non_compliant")
+        det = str(f.get("detail") or "spec non-compliance")
+        why = det if ("spec" in det.lower() or "kAIC" in det or "NEMA" in det or "deviation" in det.lower()) else f"{st}: {det}"
         candidates.append((
-            (1, 500),
+            (1, 420),
+            {
+                "item": qid or raw_item,
+                "why": f"Spec {st}: {why}",
+                "owner": vendor,
+                "action_id": "spec",
+                "confidence": f.get("confidence", "-"),
+                "draft": "",
+                "sources": ", ".join((f.get("sources") or [])[:2]) or "-",
+            },
+        ))
+        seen.add(key)
+
+    for c in rep.get("conflicts") or []:
+        qid = str(c.get("quote_id") or "")
+        ctype = str(c.get("type") or "conflict")
+        key = ("conflict", qid or ctype, ctype)
+        if key in seen:
+            continue
+        item = f"{qid or ctype}"
+        # Keep non-spec conflicts ahead of already-listed spec disagreements on the same quote.
+        tie = 700 if (qid and qid.upper() in spec_qids and ctype == "commercial_vs_spec_disagreement") else 470
+        candidates.append((
+            (1, tie),
             {
                 "item": item,
                 "why": c.get("detail") or c.get("type") or "specialist conflict",
@@ -223,14 +296,14 @@ def _build_do_today(rep: dict, limit: int = 5) -> list[dict]:
                 "sources": ", ".join((c.get("sources") or [])[:2]) or "-",
             },
         ))
-        seen.add(item)
+        seen.add(key)
 
     for s in rep.get("shortages") or []:
         item = f"{s.get('po_id', '')} L{s.get('line', '')}".strip()
         if item in seen:
             continue
         candidates.append((
-            (1, 600),
+            (1, 520),
             {
                 "item": item,
                 "why": f"short by {s.get('short_by')} ({s.get('item', '')})",
