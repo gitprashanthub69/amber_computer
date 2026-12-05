@@ -1463,6 +1463,54 @@ def test_word_boundary_truncation_and_full_100_col_vendor_item_names(ws):
     assert scope_mod.item_in_scope({"quote_id": "Q-03", "vendor": "Meridian Busway", "package_id": "PKG-SG480"}, sc, idx) is False
 
 
+def test_package_scoped_job_keeps_target_package_and_excludes_others(ws):
+    from amber import render
+    events.advance(5)
+    T = types.SimpleNamespace
+    use = lambda i, n, a: T(type="tool_use", id=i, name=n, input=a)
+
+    class PkgLLM:
+        def __init__(self):
+            # Runs project-wide specialists; job is scoped to PKG-SG480
+            self.turns = [
+                [
+                    use("u1", "update_plan", {
+                        "step_key": "pkg", "title": "Inspect PKG-SG480", "status": "in_progress",
+                        "scope": {"package_ids": ["PKG-SG480"]}, "reason": "track pkg scope",
+                    }),
+                    use("s1", "call_specialist", {"name": "schedule_risk", "input": {}, "reason": "risks"}),
+                    use("s2", "call_specialist", {"name": "spec_compliance", "input": {"package_id": ""}, "reason": "specs"}),
+                    use("s3", "call_specialist", {"name": "bid_and_lead_time", "input": {"package_id": ""}, "reason": "bids"}),
+                ],
+                [
+                    use("f1", "finish_job", {
+                        "summary": "PKG-SG480 evaluated.",
+                        "confidence": 0.9,
+                        "scope": {"package_ids": ["PKG-SG480"]},
+                    }),
+                ],
+            ]
+            self.messages = T(create=self._create)
+
+        def _create(self, **kw):
+            return T(content=self.turns.pop(0), usage=T(input_tokens=10, output_tokens=5))
+
+    ag = Agent(lambda: LLMPlanner(client=PkgLLM()))
+    rep = ag.run(ag.start_job("Evaluate PKG-SG480 quotes, specs, and schedule risk"))
+    assert rep["scope"]["package_ids"] == ["PKG-SG480"]
+    assert [r["submittal_id"] for r in rep["schedule_risks"]] == ["SUB-001"]
+    f_qids = {f.get("quote_id") for f in rep["findings"]}
+    c_qids = {c.get("quote_id") for c in rep["conflicts"]}
+    assert {"Q-01", "Q-03"}.issubset(f_qids | c_qids)
+    # Other packages' quotes/submittals (PKG-CHILLER / PKG-GEN) must be collapsed out-of-scope
+    assert not ({"Q-11", "Q-21", "SUB-002", "SUB-004"} & (f_qids | c_qids))
+    assert rep["other_project_risks_out_of_scope"]["count"] > 0
+    brief = render.render_brief(rep, work_dir=str(ws))
+    assert "VERDICT: PKG-SG480:" in brief
+    assert "Other project risks (out of scope):" in brief
+
+
+
 
 
 
