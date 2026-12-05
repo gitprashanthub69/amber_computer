@@ -2,6 +2,16 @@
 
 All notable changes are recorded strictly against verified code and test runs in this repository.
 
+## Coverage Check, Hygiene & Consistency Polish (`v0.2.3` — branch `final-polish`)
+
+- **Generic Source Coverage Check (`4b21db1`, [`amber/agent.py`](amber/agent.py))**
+  - Added `_ensure_source_coverage` with declarative `_SOURCE_COVERAGE_RULES` comparing named/implied sources (`submittals`, `schedule`, `specs`, `quotes`, `purchase orders`, `deliveries`, `inbox`) against completed tools and running skipped deterministic specialists scoped to the job with `reason="coverage check"`.
+- **Scope Hygiene & Precedence (`268e785`, `d4c274e`, [`amber/scope.py`](amber/scope.py), [`amber/agent.py`](amber/agent.py))**
+  - Filtered out-of-scope sentences/clauses from LLM `summary` and `needs_human` prose into out-of-scope counts, deduplicated `needs_human` restatements of structured findings, and enforced explicit vendor scope precedence over incidental package adjacency.
+- **Verdict, DO TODAY & 100-Col Brief Polish (`0f35679`, `2c8bfc2`, `e0db7af`, [`amber/render.py`](amber/render.py))**
+  - Scoped verdicts show clean `Vendor: counts` format without trailing ID lists; `DO TODAY` suppresses duplicate `HUMAN` rows for already-listed items and caps unlisted items at 1 consolidated `HUMAN` row; expanded layout to full `100` columns with smart `Why` shortening, full vendor/item display names, and word-boundary `...` truncation.
+- **3-Run Live Consistency Study ([`docs/CONSISTENCY.md`](docs/CONSISTENCY.md)):** Verified `3/3` identical core counts (`1` risk, `1` spec fail `Q-01`, `2` conflicts, `1` PO shortage, `0` verifier failures, `$0.0144` total across 3 runs) and saved Run 3 to `outputs/examples/voltera_*` (`43` passing tests).
+
 ## Scope Filtering, Risk & UX Clarity (`v0.2.2` — branch `scope-fixes`)
 
 - **Dynamic Job Scope Filtering & Collapsed Out-of-Scope Reporting (`a7d33fc`)**

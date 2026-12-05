@@ -5,56 +5,47 @@
  "as_of_day": 5,
  "as_of_date": "2026-12-06",
  "planner": "llm",
- "summary": "Voltera Switchgear Co. records were reviewed. SUB-001 (Package PKG-SG480) is non-compliant for specifications and currently carries a schedule risk (slack_days=-6). No other direct procurement or spec issues found for Voltera.",
- "confidence": 0.65,
+ "summary": "Voltera Switchgear Co. has significant issues: non-compliant switchgear specifications, a critical-path submittal delay for 480V switchgear, and a delivery shortfall on metering components. Urgent action is required to resolve these items.",
+ "confidence": 0.55,
  "sources": [
   "quotes.csv:row 2",
   "specs.csv:row 2",
   "specs.csv:row 3",
   "submittals.csv:row 2",
   "schedule.csv:row 2",
+  "purchase_orders.csv:row 3",
+  "deliveries.csv:row 3",
+  "quotes.csv:row 8",
+  "submittals.csv:row 4",
+  "schedule.csv:row 4",
   "submittals.csv:row 10",
   "submittals.csv:row 16",
   "purchase_orders.csv:row 2",
-  "purchase_orders.csv:row 3",
-  "quotes.csv:row 8",
   "quotes.csv:row 3",
   "quotes.csv:row 4",
   "specs.csv:row 4",
   "specs.csv:row 5",
   "specs.csv:row 6",
   "schedule.csv:row 10",
-  "schedule.csv:row 11",
-  "schedule.csv:row 14",
-  "schedule.csv:row 15",
-  "schedule.csv:row 17",
-  "schedule.csv:row 18",
-  "schedule.csv:row 19",
+  "schedule.csv:row 16",
+  "deliveries.csv:row 7",
+  "purchase_orders.csv:row 7",
+  "quotes.csv:row 10",
+  "quotes.csv:row 11",
+  "quotes.csv:row 12",
+  "quotes.csv:row 5",
+  "quotes.csv:row 6",
+  "quotes.csv:row 7",
+  "quotes.csv:row 9",
   "schedule.csv:row 3",
-  "schedule.csv:row 4",
   "schedule.csv:row 5",
-  "schedule.csv:row 6",
-  "schedule.csv:row 7",
-  "schedule.csv:row 8",
-  "schedule.csv:row 9",
-  "submittals.csv:row 11",
-  "submittals.csv:row 14",
-  "submittals.csv:row 15",
-  "submittals.csv:row 17",
-  "submittals.csv:row 18",
-  "submittals.csv:row 19",
   "submittals.csv:row 3",
-  "submittals.csv:row 4",
-  "submittals.csv:row 5",
-  "submittals.csv:row 6",
-  "submittals.csv:row 7",
-  "submittals.csv:row 8",
-  "submittals.csv:row 9"
+  "submittals.csv:row 5"
  ],
  "plan": [
   {
-   "step_key": "initial_investigation",
-   "title": "Investigate Voltera Switchgear Co. records",
+   "step_key": "init_investigation",
+   "title": "Search for Voltera Switchgear Co. records and assess risks.",
    "status": "in_progress",
    "notes": "",
    "updated_day": 5
@@ -62,15 +53,35 @@
  ],
  "findings": [
   {
-   "status": "non_compliant",
    "confidence": 0.95,
-   "detail": "Voltera Switchgear Co. (SUB-001 / Quote Q-01) is non-compliant for package PKG-SG480 due to short-circuit withstand rating (42 kAIC vs 65 kAIC) and enclosure rating (NEMA 1 indoor vs NEMA 3R outdoor).",
+   "item": "PKG-SG480 Compliance",
+   "status": "non_compliant",
+   "detail": "Voltera Switchgear Co. quote Q-01 for package PKG-SG480 is non-compliant due to short-circuit withstand rating (42 kAIC vs 65 kAIC req) and enclosure rating (NEMA 1 indoor vs NEMA 3R outdoor).",
    "sources": [
     "quotes.csv:row 2",
     "specs.csv:row 2",
     "specs.csv:row 3"
+   ]
+  },
+  {
+   "item": "SUB-001 Schedule Risk",
+   "sources": [
+    "submittals.csv:row 2",
+    "schedule.csv:row 2"
    ],
-   "item": "PKG-SG480 Compliance"
+   "confidence": 0.95,
+   "status": "critical_risk",
+   "detail": "SUB-001 (Switchgear 480V) is creating a schedule risk (delays_activity) with slack_days -6."
+  },
+  {
+   "item": "Shortage: Metering CT 800:5",
+   "detail": "Delivery shortfall found for Metering CT 800:5 (PO-1001), short by 2 items.",
+   "sources": [
+    "purchase_orders.csv:row 3",
+    "deliveries.csv:row 3"
+   ],
+   "confidence": 0.95,
+   "status": "shortage"
   }
  ],
  "schedule_risks": [
@@ -99,17 +110,58 @@
    "why": "submittal back 2026-12-13 (+14d review, +150d lead) arrives 2027-05-26 vs needed 2027-05-20 (slack_days=-6; working_slack_days=-4; activity_baseline_float_days=5); no vendor ETA, assumed 7 days"
   }
  ],
- "shortages": [],
- "conflicts": [],
+ "shortages": [
+  {
+   "po_id": "PO-1001",
+   "line": "2",
+   "item": "Metering CT 800:5",
+   "vendor": "Voltera Switchgear Co.",
+   "ordered": 12,
+   "received": 10,
+   "short_by": 2,
+   "needed_on_site": "2026-11-26",
+   "confidence": 0.95,
+   "needs_human": false,
+   "sources": [
+    "purchase_orders.csv:row 3",
+    "deliveries.csv:row 3"
+   ]
+  }
+ ],
+ "conflicts": [
+  {
+   "type": "lead_time_discrepancy",
+   "quote_id": "Q-01",
+   "vendor": "Voltera Switchgear Co.",
+   "detail": "quoted 90d lead time conflicts with submittal baseline 150d (60d gap); insufficient history (n=2 < 3); exclusions: Excluded NEMA 3R weatherproof enclosure; quoted 42 kAIC instead of 65 kAIC",
+   "confidence": 0.55,
+   "sources": [
+    "quotes.csv:row 2",
+    "submittals.csv:row 2",
+    "schedule.csv:row 2"
+   ]
+  },
+  {
+   "type": "lead_time_discrepancy",
+   "quote_id": "Q-21",
+   "vendor": "Voltera Switchgear Co.",
+   "detail": "quoted 180d lead time conflicts with submittal baseline 240d (60d gap); insufficient history (n=0 < 3); exclusions: Derated 1750 kW; Tier 2 emissions only",
+   "confidence": 0.55,
+   "sources": [
+    "quotes.csv:row 8",
+    "submittals.csv:row 4",
+    "schedule.csv:row 4"
+   ]
+  }
+ ],
  "security_alerts": [],
  "needs_human": [
-  "Schedule risk: SUB-001 (Switchgear 480V) is late (slack_days=-6). SUB-002, SUB-004, and SUB-017 are also significantly delayed.",
-  "Voltera Switchgear Co. record SUB-001/Q-01 is non-compliant for package PKG-SG480.",
-  "No vendor date yet for SUB-001: risk figures assume a 7-day return (confidence 0.65), confirm before acting"
+  "SUB-001: No firm vendor ETA provided; assumed 7 days leads to -6 slack_days. Needs urgent vendor follow-up.",
+  "Follow up on 2 missing units of Metering CT 800:5 under PO-1001."
  ],
  "pending_approvals": [],
  "action_counts": {
-  "done": 5
+  "done": 7
  },
  "emails_sent_job": 0,
  "events_applied": true,
@@ -118,35 +170,31 @@
    "Voltera Switchgear Co."
   ],
   "package_ids": [],
-  "submittal_ids": [
-   "SUB-001",
-   "SUB-009",
-   "SUB-015"
-  ],
+  "submittal_ids": [],
   "po_ids": [],
   "quote_ids": []
  },
  "other_project_risks_out_of_scope": {
-  "count": 4,
-  "schedule_risks": 3,
-  "shortages": 0,
-  "conflicts": 0,
-  "findings": 0,
+  "count": 8,
+  "schedule_risks": 0,
+  "shortages": 1,
+  "conflicts": 5,
+  "findings": 1,
   "escalations": 1,
-  "summary": "4 out-of-scope item(s): 3 schedule risk(s), 1 escalation(s)"
+  "summary": "8 out-of-scope item(s): 1 shortage(s), 5 conflict(s), 1 finding(s), 1 escalation(s)"
  },
  "llm_usage": {
   "provider": "gemini",
   "model": "gemini-3.1-flash-lite",
-  "calls": 5,
-  "input_tokens": 30857,
-  "output_tokens": 699,
-  "estimated_cost_usd": 0.003365,
-  "wall_seconds": 37.1
+  "calls": 6,
+  "input_tokens": 36335,
+  "output_tokens": 969,
+  "estimated_cost_usd": 0.004021,
+  "wall_seconds": 35.858
  },
  "verification": {
-  "checked": 44,
-  "passed": 44,
+  "checked": 40,
+  "passed": 40,
   "failed": [],
   "verifier_version": "1"
  },
