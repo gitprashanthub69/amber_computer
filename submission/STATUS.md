@@ -14,19 +14,20 @@
 | Accuracy Fix 1 | Diagnosed `0.58` live Risk Recall / `0.58` Abstain Rate (`schedule_risk` called only on `>7d` late IDs; partial LLM omission); ranked `schedule_risk` deterministically, guided `input={}`, and merged ALL `schedule_risk` / `delivery_shortfall` results in `Agent._build_final_report` | `done` | `0acd51e` | Zero `ground_truth.json` leakage; preserves scoped queries and `SUB-008` / `D-006` escalations |
 | Accuracy Fix 2 | Extracted `amber/workflows.py` and registered `chase_late_submittals` tool so live runs execute the exact same ETA parse, 3-tier ladder, 3-day cooldown, drafts, and individual `pending_approval` gate as offline playbooks | `done` | `5342e4a` | `0` emails sent before approval; crash/resume skips zero chases with `0` duplicates |
 | Accuracy Fix 3 | Ran full 20-scenario live Gemini eval under `$1.00` cap (`$0.2145` total) & updated [`docs/EVAL.md`](../docs/EVAL.md) with real metrics, generator regression disclaimer, and weak spots | `done` | `31a4bb7` | Live Risk Recall **`0.58 -> 0.99`**, Live Abstain Rate **`0.58 -> 0.98`**, **`0`** fabricated citations across all 20 scenarios |
-| Step 4 Freeze | Refreshed `outputs/examples/`, updated `README.md`, `CHANGELOG.md`, `submission/STATUS.md`, clean-clone reproduction (`32 passed in 87.37s`), secret scan, and merge | `done` | `546fb3c`..HEAD | Verified `32 passed`, `run_demo.py --planner offline` (`9.25s`, `0` dupes), `python -m amber demo` (`7.93s`) |
+| Step 4 Freeze | Refreshed `outputs/examples/`, updated `README.md`, `CHANGELOG.md`, `submission/STATUS.md`, clean-clone reproduction (`32 passed in 87.37s`), secret scan, and merge | `done` | `546fb3c`..`8483644` | Tagged `round1-safe3` on `main` (`8483644`) prior to `scope-fixes` |
+| Scope & Brief Clarity (`scope-fixes`) | Added dynamic `amber/scope.py` filtering + collapsed out-of-scope summary line, verdict/DO TODAY spec & conflict ranking, job vs workspace footer email counts, `Late: certain (date-based)` vs `Risk conf`, `Days vs needed` + `Float left` + vendor display names, `--day N` CLI flag & `"no events applied yet"` header; refreshed `outputs/examples/voltera_*` & `outputs/unseen/` | `done` | `a7d33fc`..HEAD | Verified **`39 passed in 84.28s`** on clean clone (`8474dc9`), **`0` verifier failures** on live Voltera & all `4` unseen jobs, `0` secret hits |
 
 ---
 
 ## Latest Verification Results (`2026-12-05`)
 
 1. **Test Suite (`.\.venv\Scripts\python.exe -m pytest -q tests`):**
-   - Result: **`32 passed`** (`0` warnings via `pytest.ini`, `0` skipped).
-   - Added in `accuracy-fixes`: `test_report_merges_full_specialist_risks_and_shortfalls` and `test_chase_late_submittals_tool_live_loop_matches_offline_and_preserves_gate`.
-2. **Fresh Clean-Clone Verification (isolated clone of `accuracy-fixes` @ `95c0749` + fresh venv + `pip install -r requirements.txt` + `pip install -e .`):**
-   - `pytest -q tests`: **`32 passed in 87.37s`** (`0` warnings).
-   - `run_demo.py --planner offline`: **`9.25s` (`10.16s` wrapper)**, `Emails actually sent: 12; duplicates: 0` (Job A Day 5; recovered Day-0 crash & `#69` Day-5 Northwind outage; `15` cumulative across Jobs A–C).
-   - `python -m amber demo`: **`7.93s` (`8.35s` wrapper)**, `Emails actually sent: 12; duplicates: 0`.
+   - Result: **`39 passed`** (`0` warnings via `pytest.ini`, `0` skipped).
+   - Added in `scope-fixes`: `test_vendor_scoped_job_filters_other_vendors_and_summarizes_out_of_scope`, `test_arbitrary_synthetic_vendor_scope_and_project_wide_unscoped`, `test_verdict_and_do_today_include_spec_non_compliance_and_conflicts`, `test_footer_distinguishes_job_emails_vs_workspace_total`, `test_lateness_certainty_vs_risk_confidence_labels`, `test_risk_table_days_vs_needed_float_left_and_vendor_display_names`, `test_cli_day_flag_and_no_events_applied_header`.
+2. **Fresh Clean-Clone Verification (isolated clone of `scope-fixes` @ `8474dc9` + fresh venv + `pip install -r requirements.txt` + `pip install -e .`):**
+   - `pytest -q tests`: **`39 passed in 84.28s`** (`0` warnings).
+   - `run_demo.py --planner offline`: **`7.22s` (`7.68s` wrapper)**, `Emails actually sent: 12; duplicates: 0` (Job A Day 5; recovered Day-0 crash & `#69` Day-5 Northwind outage; `15` cumulative across Jobs A–C).
+   - `python -m amber demo`: **`7.23s` (`7.63s` wrapper)**, `Emails actually sent: 12; duplicates: 0`.
    - `mcp_server.mcp.list_tools()`: **`8` tools** (`run_job`, `list_jobs`, `job_plan`, `pending_approvals`, `approve_action`, `job_status`, `action_log`, `advance_simulated_days`).
 3. **Secret History & Env Hygiene Scan:**
    - `git log -p --all` regex scan (`AIza...`, `sk-...`, `AQ....`, `(GEMINI|ANTHROPIC|OPENAI)_API_KEY=<value>`): **`REAL_SECRET_HITS: 0 []`**.
@@ -50,10 +51,10 @@
 
 ### Full 3-Job Demo, Voltera CLI & 4 Unseen General Jobs
 
-- **Live Gemini 3-Job Demo (`outputs/examples/demo_run_llm.txt`, `gemini-3.1-flash-lite`):** `33` LLM calls, `189,390` input / `6,761` output tokens, estimated cost **`$0.021644`**, wall time **`249.77s`** (`245.025s` LLM). Sent **`8` emails (`0` duplicates, `0` skipped chases across Day 0 crash recovery)** with `SUB-006` rejected manually via gate; **`0` verifier failures** across Job 1 (`44/44` Day 5, `conf=0.65`), Job 2 (`9/9`, `conf=0.5`), and Job 3 (`55/55`, `conf=0.65`, caught Spec & Lead Time conflicts); blocked `EM-4-1` injection.
-- **Offline Playbooks (`outputs/examples/demo_run_offline.txt`):** **`7.69s`** (`$0.0000`), **`15` emails sent across Jobs A–C (`12` in Job A, `0` dupes)**, `EM-4-1` injection blocked, `0` verifier failures across Job 1 (`40/40`), Job 2 (`6/6`), Job 3 (`17/17`).
-- **Live Voltera Cross-Package CLI Query (`amber.cli run --planner llm`, `gemini-3.1-flash-lite`):** **`39.7s`** (`7` calls, `51,716` / `1,169` tokens, **`$0.005639`**), `confidence=0.65`, **`verifier_failed=0`**.
-- **4 Unseen General Jobs ([`outputs/unseen/summary.json`](../outputs/unseen/summary.json), `gemini-3.5-flash-lite`):** All `4` passed with **`verifier_failed=0`**: Job 1 (`$0.004133`, `19.23s`, `conf=0.95`), Job 2 (`$0.005163`, `18.95s`, `conf=0.4`), Job 3 (`$0.005044`, `21.65s`, `conf=0.95`), Job 4 (`$0.009319`, `26.94s`, `conf=1.0`).
+- **Live Gemini 3-Job Demo (*prior `accuracy-fixes` baseline*, `outputs/examples/demo_run_llm.txt`, `gemini-3.1-flash-lite`):** `33` LLM calls, `189,390` input / `6,761` output tokens, estimated cost **`$0.021644`**, wall time **`249.77s`** (`245.025s` LLM). Sent **`8` emails (`0` duplicates, `0` skipped chases across Day 0 crash recovery)** with `SUB-006` rejected manually via gate; **`0` verifier failures** across Job 1 (`44/44` Day 5, `conf=0.65`), Job 2 (`9/9`, `conf=0.5`), and Job 3 (`55/55`, `conf=0.65`, caught Spec & Lead Time conflicts); blocked `EM-4-1` injection.
+- **Offline Playbooks (`outputs/examples/demo_run_offline.txt`):** **`8.15s`** (`$0.0000`), **`15` workspace emails sent across Jobs A–C (`12` in Job A, `0` dupes)**, `EM-4-1` injection blocked, `0` verifier failures across Jobs 1–3 (`17/17` on Job 3).
+- **Live Voltera Scoped CLI Query (`amber.cli run --planner llm --day 5`, `outputs/examples/voltera_report.json`, `gemini-3.1-flash-lite`):** **`37.10s`** (`5` calls, `30,857` / `699` tokens, **`$0.003365`**), `confidence=0.65`, **`VERIFIED 44/44` (`verifier_failed=0`)**, `emails_sent_job=0`, `1` schedule risk (`SUB-001`) + `1` spec non-compliance + `4` out-of-scope items collapsed.
+- **4 Unseen General Jobs ([`outputs/unseen/summary.json`](../outputs/unseen/summary.json), `gemini-3.1-flash-lite`, total `$0.02241`):** All `4` passed with **`verifier_failed=0`**: Job 1 (`$0.003549`, `40.61s`, `conf=0.65`, `51/51`), Job 2 (`$0.004525`, `44.23s`, `conf=0.65`), Job 3 (`$0.00845`, `53.36s`, `conf=0.9`, `25/25`, drafted notices in summary text with `pending_approvals=0`), Job 4 (`$0.005886`, `46.74s`, `conf=0.6`, `41/41`).
 
 ---
 
