@@ -90,3 +90,29 @@ def date_of(day: int) -> dt.date:
 def day_of(date_str: str) -> int:
     """Convert ISO YYYY-MM-DD date string to simulated day offset."""
     return (dt.date.fromisoformat(date_str) - START).days
+
+
+HOLIDAYS = frozenset({
+    "2026-12-25", "2027-01-01", "2027-01-18", "2027-02-15",
+    "2027-05-31", "2027-07-05", "2027-09-06", "2027-11-25",
+    "2027-12-24", "2027-12-25",
+})
+
+
+def working_days_between(d1: dt.date, d2: dt.date, holidays: frozenset[str] | set[str] | None = None) -> tuple[int, int]:
+    """Return signed working-day delta (d2 - d1) excluding weekends and holidays, plus holiday count skipped."""
+    hol = HOLIDAYS if holidays is None else holidays
+    if d1 == d2:
+        return 0, 0
+    step = 1 if d2 > d1 else -1
+    cur = d1
+    work_cnt = 0
+    hol_cnt = 0
+    while cur != d2:
+        cur = cur + dt.timedelta(days=step)
+        if cur.weekday() < 5:
+            if cur.isoformat() in hol:
+                hol_cnt += 1
+            else:
+                work_cnt += step
+    return work_cnt, hol_cnt

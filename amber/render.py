@@ -138,12 +138,18 @@ def _owner_from_email(to: str) -> str:
 
 
 def _build_do_today(rep: dict, limit: int = 5) -> list[dict]:
-    rows = []
+    risk_by_sid = {r.get("submittal_id"): r for r in (rep.get("schedule_risks") or []) if r.get("submittal_id")}
+
+    def _sev_rank(level: str, slack) -> tuple[int, int]:
+        lv = str(level or "").lower()
+        tier = 0 if lv == "delays_activity" else (1 if lv == "consumes_float" else 2)
+        sl = int(slack) if isinstance(slack, (int, float)) else 999
+        return (tier, sl)
+
+    candidates = []
     seen = set()
     pend = rep.get("pending_approvals") or []
     for p in pend:
-        if len(rows) >= limit:
-            break
         aid = p.get("action_id")
         args = p.get("args") or {}
         sid = args.get("submittal_id") or ""
@@ -151,86 +157,112 @@ def _build_do_today(rep: dict, limit: int = 5) -> list[dict]:
         item = sid or args.get("subject") or p.get("tool") or f"#{aid}"
         why = p.get("reason") or f"Approve {p.get('tool')}"
         conf = rep.get("confidence", "-")
+        srcs = []
         try:
             ctx = approvals.approval_context({"id": aid, "job_id": rep.get("job_id", 0), "tool": p.get("tool", ""), "args": args, "reason": why})
             if ctx.get("confidence") is not None:
                 conf = ctx["confidence"]
+            srcs = ctx.get("sources") or []
         except Exception:
             pass
-        rows.append({
-            "rank": len(rows) + 1,
-            "item": item,
-            "why": why,
-            "owner": _owner_from_email(to),
-            "action_id": f"#{aid}",
-            "confidence": conf,
-        })
+        sr = risk_by_sid.get(sid) or {}
+        if not srcs and sr.get("sources"):
+            srcs = sr.get("sources") or []
+        subj = ascii_clean(args.get("subject") or p.get("tool") or "")
+        body_snip = ascii_clean((args.get("body") or "").strip())
+        draft_txt = f"{subj}: {body_snip}" if subj and body_snip else (subj or body_snip)
+        candidates.append((
+            _sev_rank(sr.get("level", ""), sr.get("slack_days")),
+            {
+                "item": item,
+                "why": why,
+                "owner": _owner_from_email(to),
+                "action_id": f"#{aid}",
+                "confidence": conf,
+                "draft": draft_txt,
+                "sources": ", ".join(srcs[:2]) or "-",
+            },
+        ))
         seen.add(item)
 
     risks = sorted(
         [r for r in (rep.get("schedule_risks") or []) if r.get("level") in ("delays_activity", "consumes_float")],
-        key=lambda r: (0 if r.get("level") == "delays_activity" else 1, r.get("slack_days", 0)),
+        key=lambda r: _sev_rank(r.get("level", ""), r.get("slack_days")),
     )
     for r in risks:
-        if len(rows) >= limit:
-            break
         item = r.get("submittal_id") or r.get("package") or "RISK"
         if item in seen:
             continue
-        rows.append({
-            "rank": len(rows) + 1,
-            "item": f"{item} {r.get('package', '')}".strip(),
-            "why": f"{r.get('level')} slack {r.get('slack_days')}d",
-            "owner": "PM / sched",
-            "action_id": "review",
-            "confidence": r.get("confidence", "-"),
-        })
+        candidates.append((
+            _sev_rank(r.get("level", ""), r.get("slack_days")),
+            {
+                "item": f"{item} {r.get('package', '')}".strip(),
+                "why": f"{r.get('level')} slack {r.get('slack_days')}d",
+                "owner": "PM / sched",
+                "action_id": "review",
+                "confidence": r.get("confidence", "-"),
+                "draft": "",
+                "sources": ", ".join((r.get("sources") or [])[:2]) or "-",
+            },
+        ))
         seen.add(item)
 
     for c in rep.get("conflicts") or []:
-        if len(rows) >= limit:
-            break
         item = c.get("quote_id") or c.get("type") or "CONFLICT"
         if item in seen:
             continue
-        rows.append({
-            "rank": len(rows) + 1,
-            "item": item,
-            "why": c.get("detail") or c.get("type") or "specialist conflict",
-            "owner": c.get("vendor") or "PM award",
-            "action_id": "decide",
-            "confidence": c.get("confidence", "-"),
-        })
+        candidates.append((
+            (1, 500),
+            {
+                "item": item,
+                "why": c.get("detail") or c.get("type") or "specialist conflict",
+                "owner": c.get("vendor") or "PM award",
+                "action_id": "decide",
+                "confidence": c.get("confidence", "-"),
+                "draft": "",
+                "sources": ", ".join((c.get("sources") or [])[:2]) or "-",
+            },
+        ))
         seen.add(item)
 
     for s in rep.get("shortages") or []:
-        if len(rows) >= limit:
-            break
         item = f"{s.get('po_id', '')} L{s.get('line', '')}".strip()
         if item in seen:
             continue
-        rows.append({
-            "rank": len(rows) + 1,
-            "item": item,
-            "why": f"short by {s.get('short_by')} ({s.get('item', '')})",
-            "owner": s.get("vendor") or "Buyer",
-            "action_id": "chase",
-            "confidence": s.get("confidence", "-"),
-        })
+        candidates.append((
+            (1, 600),
+            {
+                "item": item,
+                "why": f"short by {s.get('short_by')} ({s.get('item', '')})",
+                "owner": s.get("vendor") or "Buyer",
+                "action_id": "chase",
+                "confidence": s.get("confidence", "-"),
+                "draft": "",
+                "sources": ", ".join((s.get("sources") or [])[:2]) or "-",
+            },
+        ))
         seen.add(item)
 
     for h in rep.get("needs_human") or []:
-        if len(rows) >= limit:
-            break
-        rows.append({
-            "rank": len(rows) + 1,
-            "item": "HUMAN",
-            "why": str(h),
-            "owner": "PM",
-            "action_id": "manual",
-            "confidence": "<0.7",
-        })
-    return rows[:limit]
+        candidates.append((
+            (3, 999),
+            {
+                "item": "HUMAN",
+                "why": str(h),
+                "owner": "PM",
+                "action_id": "manual",
+                "confidence": "<0.7",
+                "draft": "",
+                "sources": "-",
+            },
+        ))
+
+    candidates.sort(key=lambda pair: pair[0])
+    out = []
+    for idx, (_, row) in enumerate(candidates[:limit], 1):
+        row["rank"] = idx
+        out.append(row)
+    return out
 
 
 def _severity_label(level: str) -> str:
@@ -379,6 +411,10 @@ def render_brief(rep: dict, title: str = "", work_dir: str | None = None,
                 f"{str(r['confidence']):<4}"
             )
             out.append(line[:MAX_LINE])
+            if r.get("draft"):
+                out.append(_trunc(f"      draft: {r['draft']}", MAX_LINE))
+            if r.get("sources") and r["sources"] != "-":
+                out.append(_trunc(f"      src: {r['sources']}", MAX_LINE))
     else:
         out.append("(none)")
 
@@ -498,10 +534,12 @@ def render_brief_html(rep: dict, title: str = "", work_dir: str | None = None,
     e = html.escape
 
     do_rows = "".join(
-        f"<tr><td>{r['rank']}</td><td>{e(ascii_clean(r['item']))}</td><td>{e(ascii_clean(r['why']))}</td>"
-        f"<td>{e(ascii_clean(r['owner']))}</td><td>{e(ascii_clean(r['action_id']))}</td><td>{e(str(r['confidence']))}</td></tr>"
+        f"<tr><td>{r['rank']}</td><td>{e(ascii_clean(r['item']))}</td><td>{e(ascii_clean(r['why']))}"
+        + (f"<br><small><b>Draft:</b> {e(_trunc(r['draft'], 90))}</small>" if r.get("draft") else "")
+        + f"</td><td>{e(ascii_clean(r['owner']))}</td><td>{e(ascii_clean(r['action_id']))}</td>"
+        f"<td>{e(ascii_clean(r.get('sources', '-')))}</td><td>{e(str(r['confidence']))}</td></tr>"
         for r in d["do_today"]
-    ) or "<tr><td colspan='6'>(none)</td></tr>"
+    ) or "<tr><td colspan='7'>(none)</td></tr>"
 
     def _risk_cls(lv: str) -> str:
         if lv == "delays_activity":
@@ -553,7 +591,7 @@ def render_brief_html(rep: dict, title: str = "", work_dir: str | None = None,
         f"Confidence: <b>{e(str(d['confidence']))}</b> | <b>{e(d['verifier'])}</b></div>"
         f"<div class='verdict'>{e(d['verdict'])}</div>"
         "<h2>Do Today (Top 5)</h2>"
-        "<table><thead><tr><th>Rank</th><th>Item</th><th>Why</th><th>Owner</th><th>Action ID</th><th>Conf</th></tr></thead>"
+        "<table><thead><tr><th>Rank</th><th>Item</th><th>Why / Ready Draft</th><th>Owner</th><th>Action ID</th><th>Sources</th><th>Conf</th></tr></thead>"
         f"<tbody>{do_rows}</tbody></table>"
         "<h2>Risks</h2>"
         "<table><thead><tr><th>Severity</th><th>Item</th><th>Slack</th><th>Source</th><th>Conf</th></tr></thead>"

@@ -58,4 +58,16 @@ Amber Computer assigns deterministic confidence scores (`0.0` to `1.0`) from the
 - Pending email for a `submittal_id` uses `schedule_risk` confidence (`0.9`, `0.65`, or `0.4`; `amber/approvals.py` lines 29–31).
 - Pending clarification email for a quote vendor uses `0.5` if `witness_test_docs == "Missing"`, else `0.55` (`amber/approvals.py` lines 37–40).
 - Pending shortage email for a matched PO uses `0.95` (`amber/approvals.py` lines 42–48).
-- Unmatched fallback uses `0.65` (`amber/approvals.py` lines 55–56).
+- Matching fallback (`amber/approvals.py` lines 42–49) matches vendor email domain against `purchase_orders.csv` (`0.95`), falling back to `0.65` (`amber/approvals.py` lines 55–57).
+
+## 6. Historical Lead-Time P50/P80, Working-Days Slack & Escalation Policy
+
+- **Historical Lead-Time P50/P80 (`amber/specialists.py` `historical_lead_time`):**
+  - Aggregates `actual_days` per `(vendor, category)` from synthetic `history.csv` (see `amber/dataset.py` docstring).
+  - If `sample_size >= 3` (`MIN_HISTORY_SAMPLES = 3`): computes median (`P50`), 80th percentile (`P80`), and confidence `min(0.92, 0.70 + 0.04 * min(n, 5))` (`0.82`–`0.92`).
+  - If `sample_size < 3`: returns `p50_days = None`, `p80_days = None`, marks `"insufficient_history": True`, sets `confidence = 0.45`, and sets `needs_human = True` rather than guessing.
+- **Working-Days Slack & Holiday Calendar (`amber/config.py` `working_days_between`, `HOLIDAYS`):**
+  - `schedule_risk` reports both calendar `slack_days` (`need - arrive`) and business-day `working_slack_days` (skipping Saturdays, Sundays, and `config.HOLIDAYS`), plus `holidays_skipped` in the window. Passing `use_working_days=True` evaluates risk level directly against `working_slack_days`.
+- **Escalation Ladder & Reply Cooldown (`amber/planner.py` `build_chase_message`, `REPLY_COOLDOWN_DAYS = 3`):**
+  - **Round 1:** polite submittal status reminder. **Round 2:** firm schedule-impact follow-up. **Round 3+:** PM & account-lead escalation + `needs_human`.
+  - Vendors with an existing `eta` are never chased; vendors with any non-OOO inbox reply within the last `3` simulated days are skipped during cooldown.

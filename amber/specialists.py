@@ -1,12 +1,15 @@
 """Specialist agents Amber can call. Deterministic, source-citing, confidence-scored.
 They never guess: missing or conflicting inputs lower confidence and set needs_human."""
 import json
+import math
 import os
 import re
+import statistics
 from . import config, state
 from .dataset import read_table
 
 HUMAN_BELOW = 0.7
+MIN_HISTORY_SAMPLES = 3
 
 SPEC_FIELD_MAP = {
     "SPEC-01": ("short_circuit_kaic", "kaic_min"),
@@ -15,6 +18,50 @@ SPEC_FIELD_MAP = {
     "SPEC-04": ("trip_unit", "contains"),
     "SPEC-05": ("witness_test_docs", "exact_ci"),
 }
+
+
+def historical_lead_time(vendor: str, category: str) -> dict:
+    """Compute P50/P80 lead-time days per vendor/category from history.csv; <3 samples -> insufficient history."""
+    hist_path_csv = os.path.join(config.work(), "history.csv")
+    hist_path_xlsx = os.path.join(config.work(), "history.xlsx")
+    if not (os.path.exists(hist_path_csv) or os.path.exists(hist_path_xlsx)):
+        return {
+            "vendor": vendor, "category": category, "sample_size": 0,
+            "p50_days": None, "p80_days": None, "insufficient_history": True,
+            "confidence": 0.45, "needs_human": True,
+            "why": f"insufficient history for {vendor} / {category} (n=0 < {MIN_HISTORY_SAMPLES}); verify lead time manually",
+            "sources": [],
+        }
+    rows = read_table("history")
+    v_low = (vendor or "").strip().lower()
+    c_low = (category or "").strip().lower()
+    matched = [
+        r for r in rows
+        if (not v_low or r.get("vendor", "").strip().lower() == v_low)
+        and (not c_low or c_low in r.get("category", "").strip().lower() or r.get("category", "").strip().lower() in c_low)
+        and str(r.get("actual_days") or "").strip().isdigit()
+    ]
+    n = len(matched)
+    srcs = [f"history.csv:row {r['_row']}" for r in matched]
+    if n < MIN_HISTORY_SAMPLES:
+        return {
+            "vendor": vendor, "category": category, "sample_size": n,
+            "p50_days": None, "p80_days": None, "insufficient_history": True,
+            "confidence": 0.45, "needs_human": True,
+            "why": f"insufficient history for {vendor} / {category} (n={n} < {MIN_HISTORY_SAMPLES}); verify lead time manually",
+            "sources": srcs,
+        }
+    vals = sorted(int(r["actual_days"]) for r in matched)
+    p50 = int(round(statistics.median(vals)))
+    p80 = vals[min(n - 1, math.ceil(0.8 * n) - 1)]
+    conf = round(min(0.92, 0.70 + 0.04 * min(n, 5)), 2)
+    return {
+        "vendor": vendor, "category": category, "sample_size": n,
+        "p50_days": p50, "p80_days": p80, "insufficient_history": False,
+        "confidence": conf, "needs_human": False,
+        "why": f"historical {vendor} / {category} lead time P50={p50}d, P80={p80}d (n={n})",
+        "sources": srcs,
+    }
 
 
 def _first_number(text: str):
@@ -59,19 +106,25 @@ def schedule_risk(p):
         ret = config.day_of(s["eta"]) if has_eta else today + 7
         arrive = ret + int(s["review_days"]) + int(s["lead_time_days"])
         need = config.day_of(a["needed_on_site"])
-        slack = need - arrive
+        cal_slack = need - arrive
+        w_slack, hol_cnt = config.working_days_between(config.date_of(arrive), config.date_of(need))
+        slack = w_slack if p.get("use_working_days") else cal_slack
         flt = int(a["float_days"])
         level = "ok" if slack >= 0 else ("consumes_float" if -slack <= flt else "delays_activity")
         conf = 0.9 if has_eta else 0.65
+        hist = historical_lead_time(s["vendor"], s["package"])
         items.append({
             "submittal_id": sid, "package": s["package"], "activity": a["activity"],
             "critical_path": a["critical"] == "Y", "level": level, "slack_days": slack,
+            "working_slack_days": w_slack, "holidays_skipped": hol_cnt,
             "activity_baseline_float_days": flt,
+            "history_sample_size": hist["sample_size"], "history_p50_days": hist["p50_days"],
+            "history_p80_days": hist["p80_days"], "insufficient_history": hist["insufficient_history"],
             "assumed_return_date": None if has_eta else config.date_of(ret).isoformat(),
             "confidence": conf, "needs_human": conf < HUMAN_BELOW, "sources": src,
             "why": f"submittal back {config.date_of(ret)} (+{s['review_days']}d review, +{s['lead_time_days']}d lead)"
                    f" arrives {config.date_of(arrive)} vs needed {a['needed_on_site']}"
-                   f" (slack_days={slack}; activity_baseline_float_days={flt})"
+                   f" (slack_days={slack}; working_slack_days={w_slack}; activity_baseline_float_days={flt})"
                    + ("" if has_eta else "; no vendor ETA, assumed 7 days"),
         })
     return {"specialist": "schedule_risk", "items": items}
@@ -238,13 +291,18 @@ def bid_and_lead_time(p):
         baseline_lt = int(sub["lead_time_days"]) if sub and sub["lead_time_days"] else quoted_lt
         gap = abs(baseline_lt - quoted_lt)
         lt_conflict = gap > 14
-        low_lt = min(quoted_lt, baseline_lt)
-        high_lt = max(quoted_lt, baseline_lt) + 15
-        exp_lt = round((quoted_lt + baseline_lt) / 2)
+        hist = historical_lead_time(q["vendor"], sub["package"] if sub else pkg)
+        low_lt = min(quoted_lt, baseline_lt, hist["p50_days"] or quoted_lt)
+        high_lt = max(quoted_lt, baseline_lt, hist["p80_days"] or quoted_lt) + 15
+        exp_lt = hist["p50_days"] if hist["p50_days"] is not None else round((quoted_lt + baseline_lt) / 2)
         conf = 0.55 if lt_conflict else 0.88
         notes = []
         if lt_conflict:
             notes.append(f"quoted {quoted_lt}d lead time conflicts with submittal baseline {baseline_lt}d ({gap}d gap)")
+        if hist["insufficient_history"]:
+            notes.append(f"insufficient history (n={hist['sample_size']} < {MIN_HISTORY_SAMPLES})")
+        else:
+            notes.append(f"history P50/P80={hist['p50_days']}/{hist['p80_days']}d (n={hist['sample_size']})")
         if q["exclusions"] and q["exclusions"].lower() != "none":
             notes.append(f"exclusions: {q['exclusions']}")
         if budget and price > budget:
@@ -254,6 +312,7 @@ def bid_and_lead_time(p):
             "vendor_email": q["vendor_email"], "commercial_rank": rank, "price_usd": price,
             "quoted_lead_days": quoted_lt, "baseline_lead_days": baseline_lt,
             "lead_time_range_days": [low_lt, exp_lt, high_lt], "lead_time_conflict": lt_conflict,
+            "history_lead_time": hist,
             "exclusions": q["exclusions"], "within_budget": True if not budget else price <= budget,
             "confidence": conf, "needs_human": conf < HUMAN_BELOW,
             "why": "; ".join(notes) if notes else f"lowest/clean quote at ${price:,}, {quoted_lt}d lead",

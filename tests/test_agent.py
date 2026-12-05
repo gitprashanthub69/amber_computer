@@ -793,3 +793,48 @@ def test_reply_parser_patterns_and_inbox_integration(ws):
     events.advance(1)
     box = TOOLS["read_inbox"].fn()
     assert box["data"]["emails"][0]["parsed"]["eta"] == "2026-12-09"
+
+
+def test_escalation_ladder_cooldown_history_p50_p80_and_working_days(ws):
+    import datetime as dt
+    from amber import config, planner, render, specialists
+
+    # 1) Escalation ladder tones: Round 1 polite, Round 2 firm, Round 3+ PM escalation
+    row = {"submittal_id": "SUB-002", "package": "Chiller", "spec_section": "23 64 16",
+           "vendor": "Northwind Cooling", "due_date": "2026-11-19", "days_late": 12}
+    s1, _ = planner.build_chase_message(row, 1)
+    s2, b2 = planner.build_chase_message(row, 2)
+    s3, b3 = planner.build_chase_message(row, 3)
+    assert "Follow-Up" not in s1 and "ESCALATION" not in s1
+    assert "Firm Follow-Up" in s2 and "24 hours" in b2
+    assert "ESCALATION" in s3 and "Account Lead & PM" in b3
+
+    # 2) Working days helper skips weekends + holidays
+    wd_delta, hols = config.working_days_between(dt.date(2026, 12, 24), dt.date(2026, 12, 28))
+    assert wd_delta == 1 and hols == 1  # Dec 25 holiday + Dec 26/27 weekend skipped; only Dec 28 counts
+
+    sr = TOOLS["call_specialist"].fn(name="schedule_risk", input={"submittal_ids": ["SUB-001"]})["data"]["items"][0]
+    assert "working_slack_days" in sr and "holidays_skipped" in sr
+
+    # 3) History P50/P80 & <3 samples -> insufficient history -> human handoff
+    dataset.write_table("history", [
+        {"order_id": "H-1", "vendor": "Voltera Switchgear Co.", "category": "Switchgear", "promised_days": "150", "actual_days": "155", "completed_date": "2026-08-01", "notes": "ok"},
+        {"order_id": "H-2", "vendor": "Voltera Switchgear Co.", "category": "Switchgear", "promised_days": "150", "actual_days": "165", "completed_date": "2026-09-01", "notes": "ok"},
+        {"order_id": "H-3", "vendor": "Voltera Switchgear Co.", "category": "Switchgear", "promised_days": "150", "actual_days": "180", "completed_date": "2026-10-01", "notes": "ok"},
+        {"order_id": "H-4", "vendor": "Voltera Switchgear Co.", "category": "Switchgear", "promised_days": "150", "actual_days": "170", "completed_date": "2026-10-15", "notes": "ok"},
+        {"order_id": "H-5", "vendor": "Northwind Cooling", "category": "Chiller", "promised_days": "210", "actual_days": "225", "completed_date": "2026-09-01", "notes": "only 1"},
+    ])
+    h_ok = specialists.historical_lead_time("Voltera Switchgear Co.", "Switchgear 480V")
+    assert h_ok["sample_size"] == 4 and h_ok["p50_days"] == 168 and h_ok["p80_days"] == 180 and not h_ok["insufficient_history"]
+    h_low = specialists.historical_lead_time("Northwind Cooling", "Chiller")
+    assert h_low["sample_size"] == 1 and h_low["insufficient_history"] is True and h_low["needs_human"] is True
+
+    # 4) Cooldown skips chasing vendor within 3 days of reply & DO TODAY sorts by schedule impact + includes draft & src
+    events.advance(1)  # Day 1 inbox gets EM-1-0 (SUB-004)
+    ag = Agent(OfflinePlanner)
+    rep = ag.run(ag.start_job(GOAL))
+    sub_ids_chased = {(p.get("args") or {}).get("submittal_id") for p in rep["pending_approvals"]}
+    assert "SUB-004" not in sub_ids_chased  # already replied with ETA
+    brief = render.render_brief(rep)
+    assert "draft:" in brief and "src:" in brief
+    assert all(len(ln) < 100 for ln in brief.splitlines())
