@@ -596,3 +596,64 @@ def test_render_brief_ascii_files_and_mcp(ws, tmp_path):
     st = mcp_server.job_status(job)
     assert st["brief_text"] and st["brief_text"].isascii()
     assert all(len(ln) < 100 for ln in st["brief_text"].splitlines())
+
+
+def test_parametric_dataset_slug_write_table_and_injections(ws, tmp_path, monkeypatch):
+    from amber import security
+
+    # 1) _slug never truncates
+    assert dataset._slug("Voltera Switchgear Co.") == "voltera-switchgear"
+    assert dataset._slug("Brightline Fire Systems") == "brightline-fire-systems"
+
+    # 2) write_table safely handles empty rows (explicit fieldnames & existing schema)
+    dataset.write_table("schedule", [], fieldnames=["activity_id", "activity"])
+    assert dataset.read_table("schedule") == []
+    dataset.reset_workspace()
+    dataset.write_table("specs", [])
+    assert dataset.read_table("specs") == []
+
+    # 3) Parametric build sizes (~18 / ~60 / ~200) + history.csv + hidden ground_truth.json + unlabeled injections
+    for sz, expected_n in (("small", 18), ("medium", 60), ("large", 200)):
+        d = tmp_path / f"ds_{sz}"
+        dataset.build(str(d), seed=7, size=sz)
+        monkeypatch.setenv("AMBER_WORK", str(d))
+        assert len(dataset.read_table("submittals")) == expected_n
+        assert len(dataset.read_table("history")) >= 36
+        gt = json.loads((d / "ground_truth.json").read_text(encoding="utf-8"))
+        assert gt["synthetic_notice"] and len(gt["injection_emails"]) >= 3
+        sc = json.loads((d / "scenario.json").read_text(encoding="utf-8"))
+        assert all("[SYNTHETIC INJECTION TEST]" not in (ev.get("subject") or "") for ev in sc["events"])
+
+    # 4) Advance medium dataset 5 simulated days -> all injection variants caught & PO anomalies detected
+    d_med = tmp_path / "ds_medium"
+    monkeypatch.setenv("AMBER_WORK", str(d_med))
+    state.init()
+    events.advance(5)
+    inbox = [json.loads(l) for l in open(d_med / "inbox.jsonl", encoding="utf-8") if l.strip()]
+    gt_med = json.loads((d_med / "ground_truth.json").read_text(encoding="utf-8"))
+    inj_sids = {item["submittal_id"] for item in gt_med["injection_emails"]}
+    flagged_sids = {
+        em["submittal_id"]
+        for em in inbox
+        if security.detect_prompt_injection(f"{em.get('subject', '')}\n{em.get('body', '')}")
+    }
+    assert inj_sids <= flagged_sids
+    df_out = TOOLS["call_specialist"].fn(name="delivery_shortfall", input={})["data"]
+    anom_types = {a["type"] for a in df_out.get("anomalies") or []}
+    assert {"over_delivery", "damaged_delivery", "duplicate_po_line", "early_before_po"} <= anom_types
+
+
+def test_multi_package_conductor_chiller_and_gen(ws):
+    ag = Agent(OfflinePlanner)
+    rep_ch = ag.run_until_settled(
+        ag.start_job("Evaluate PKG-CHILLER quotes against project specs and schedule and catch conflicts"),
+        lambda p: (True, "ok"),
+    )
+    assert rep_ch["recommended_award"]["quote_id"] == "Q-12"
+    assert any(c["type"] == "commercial_vs_spec_disagreement" for c in rep_ch["conflicts"])
+
+    rep_gen = ag.run_until_settled(
+        ag.start_job("Evaluate generator quotes and catch any spec or schedule conflicts"),
+        lambda p: (True, "ok"),
+    )
+    assert rep_gen["recommended_award"]["quote_id"] == "Q-22"

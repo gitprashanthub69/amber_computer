@@ -7,7 +7,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from . import config, state, specialists
 from .agent import Agent
-from .dataset import read_table
+from .dataset import _slug, read_table
 
 
 def approval_context(action: dict) -> dict:
@@ -40,10 +40,9 @@ def approval_context(action: dict) -> dict:
                 conf = 0.5 if q.get("witness_test_docs") == "Missing" else 0.55
 
     if not sources and to and os.path.exists(os.path.join(work_dir, "purchase_orders.csv")):
-        slug = "".join(c for c in to.split("@")[0].lower() if c.isalpha())
+        dom = to.split("@")[-1].split(".")[0].lower()
         for po in read_table("purchase_orders"):
-            vslug = "".join(c for c in po["vendor"].lower() if c.isalpha())[:12]
-            if vslug == slug:
+            if _slug(po["vendor"]) == dom:
                 sources.append(f"purchase_orders.csv:row {po['_row']}")
                 conf = 0.95
 

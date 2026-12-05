@@ -3,6 +3,7 @@
 - OfflinePlanner: deterministic playbooks for 3 demo/test job types (no-API-key fallback)."""
 import json, os, re, time, types
 from . import config, security, verifier
+from .dataset import _slug
 from .tools import TOOLS
 
 ETA_RE = re.compile(r"(\d{4}-\d{2}-\d{2})")
@@ -561,7 +562,7 @@ def delivery_check(day):
         call("update_plan", {"step_key": "notify_vendors", "title": "Notify vendors of short shipments", "status": "in_progress"},
              "queue shortage notifications"),
     ]
-    sends = [call("send_email", {"to": f"orders@{''.join(c for c in v.lower() if c.isalpha())[:12]}.example",
+    sends = [call("send_email", {"to": f"orders@{_slug(v)}.example",
                                  "subject": "Short delivery against PO", "round": 1,
                                  "body": "Our receiving records show shortages:\n" + "\n".join(
                                      f"- {i['po_id']} line {i['line']} {i['item']}: ordered {i['ordered']}, received {i['received']} (short {i['short_by']})"
@@ -572,31 +573,54 @@ def delivery_check(day):
     yield [call("update_plan", {"step_key": "notify_vendors", "title": "Notify vendors of short shipments",
                                 "status": "waiting_approval" if pending else "done"}, "updated notification status")]
     needs = [f"delivery {o['delivery_id']}: {o['why']}" for o in out["unmatched_deliveries"]]
+    for a in out.get("anomalies") or []:
+        needs.append(f"{a['type']} ({a['po_id']} line {a['line']}): {a['why']}")
     return {"summary": f"{len(out['items'])} short PO lines across {len(by_vendor)} vendors; "
                        f"{len(out['unmatched_deliveries'])} unmatched delivery.",
             "shortages": out["items"], "emails": [{"vendor": v, "status": s["status"]} for v, s in zip(by_vendor, sent)],
             "needs_human": needs}
 
 
-def switchgear_conductor(day):
-    """Track 1.2 Conductor: orchestrates commercial, spec compliance, and schedule specialists and catches disagreements."""
+def _resolve_package_id(goal: str) -> str:
+    """Resolve an explicit PKG-* token or equipment keyword in goal to a package ID."""
+    m = re.search(r"\b(PKG-[A-Za-z0-9_-]+)\b", goal or "", re.I)
+    if m:
+        return m.group(1).upper()
+    g = (goal or "").lower()
+    if "chiller" in g:
+        return "PKG-CHILLER"
+    if "generator" in g or "genset" in g:
+        return "PKG-GEN"
+    if "ups" in g:
+        return "PKG-UPS"
+    return "PKG-SG480"
+
+
+def package_conductor(day, package_id: str = "PKG-SG480"):
+    """Track 1.2 Conductor: orchestrates commercial, spec compliance, and schedule specialists for any package."""
+    pkg = package_id or "PKG-SG480"
+    budget = 500000 if pkg == "PKG-SG480" else 2000000
     yield [
-        call("update_plan", {"step_key": "bid_eval", "title": "Rank commercial quotes & lead times", "status": "in_progress"}, "start package eval"),
-        call("update_plan", {"step_key": "spec_check", "title": "Verify quote compliance vs spec 26 13 00", "status": "pending"}, "plan step"),
-        call("update_plan", {"step_key": "sched_check", "title": "Check switchgear impact on schedule float", "status": "pending"}, "plan step"),
+        call("update_plan", {"step_key": "bid_eval", "title": f"Rank {pkg} commercial quotes & lead times", "status": "in_progress"}, "start package eval"),
+        call("update_plan", {"step_key": "spec_check", "title": f"Verify {pkg} quote compliance vs specs", "status": "pending"}, "plan step"),
+        call("update_plan", {"step_key": "sched_check", "title": f"Check {pkg} impact on schedule float", "status": "pending"}, "plan step"),
         call("update_plan", {"step_key": "reconcile", "title": "Catch specialist disagreements & request sign-off", "status": "pending"}, "plan step"),
     ]
     res = yield [
-        call("call_specialist", {"name": "bid_and_lead_time", "input": {"package_id": "PKG-SG480", "budget_usd": 500000}},
+        call("call_specialist", {"name": "bid_and_lead_time", "input": {"package_id": pkg, "budget_usd": budget}},
              "evaluate commercial quotes and lead-time ranges"),
-        call("call_specialist", {"name": "spec_compliance", "input": {"package_id": "PKG-SG480"}},
+        call("call_specialist", {"name": "spec_compliance", "input": {"package_id": pkg}},
              "check technical compliance against specs.csv"),
-        call("call_specialist", {"name": "schedule_risk", "input": {"submittal_ids": ["SUB-001"]}},
-             "check schedule float for SUB-001 / ACT-010"),
+        call("call_specialist", {"name": "schedule_risk", "input": {"package_id": pkg}},
+             f"check schedule float for {pkg}"),
     ]
     bids = {b["quote_id"]: b for b in res[0]["result"]["items"]}
     specs = {s["quote_id"]: s for s in res[1]["result"]["items"]}
-    sched = res[2]["result"]["items"][0]
+    sched_items = res[2]["result"].get("items") or []
+    if not bids:
+        yield [call("update_plan", {"step_key": "reconcile", "title": "Catch specialist disagreements & request sign-off", "status": "blocked"}, "no quotes found")]
+        return {"summary": f"No quotes found for package {pkg}.", "needs_human": [f"No quotes found for package {pkg}"]}
+    sched = sched_items[0] if sched_items else {"level": "ok", "slack_days": 0, "sources": []}
 
     conflicts, needs, findings = [], [], []
     low_bid = min(bids.values(), key=lambda x: x["price_usd"])
@@ -639,45 +663,51 @@ def switchgear_conductor(day):
     rec_qid = compliant[0]["quote_id"] if compliant else "none"
     if compliant:
         c0 = compliant[0]
-        needs.append(f"Award decision for PKG-SG480: {rec_qid} ({rec_vendor}) is the only compliant quote (${c0['price_usd']:,}, +${c0['price_usd']-low_bid['price_usd']:,} vs non-compliant low bid); PM sign-off required")
+        needs.append(f"Award decision for {pkg}: {rec_qid} ({rec_vendor}) is the only compliant quote (${c0['price_usd']:,}, +${c0['price_usd']-low_bid['price_usd']:,} vs non-compliant low bid); PM sign-off required")
     else:
-        needs.append("Award decision for PKG-SG480: no compliant quote found; escalate to PM")
+        needs.append(f"Award decision for {pkg}: no compliant quote found; escalate to PM")
 
     yield [
-        call("update_plan", {"step_key": "bid_eval", "title": "Rank commercial quotes & lead times", "status": "done"}, "bid ranking complete"),
-        call("update_plan", {"step_key": "spec_check", "title": "Verify quote compliance vs spec 26 13 00", "status": "done"}, "spec audit complete"),
-        call("update_plan", {"step_key": "sched_check", "title": "Check switchgear impact on schedule float", "status": "done"}, "schedule checked"),
+        call("update_plan", {"step_key": "bid_eval", "title": f"Rank {pkg} commercial quotes & lead times", "status": "done"}, "bid ranking complete"),
+        call("update_plan", {"step_key": "spec_check", "title": f"Verify {pkg} quote compliance vs specs", "status": "done"}, "spec audit complete"),
+        call("update_plan", {"step_key": "sched_check", "title": f"Check {pkg} impact on schedule float", "status": "done"}, "schedule checked"),
         call("update_plan", {"step_key": "reconcile", "title": "Catch specialist disagreements & request sign-off", "status": "in_progress"}, "sending vendor clarifications"),
     ]
-    clarifications = [
-        call("send_email", {
+    clarifications = []
+    if low_spec["overall_status"] != "compliant":
+        clarifications.append(call("send_email", {
             "to": low_bid["vendor_email"],
-            "subject": "PKG-SG480 Quote Q-01 Spec Deviations & Lead Time Clarification",
-            "body": f"Hi {low_bid['vendor']} team,\n\nYour quote Q-01 (${low_bid['price_usd']:,}) deviates from Spec 26 13 00 ({'; '.join(low_spec['deviations'])}) and states 90d vs our 150d baseline. Please confirm compliant 65kAIC / NEMA 3R pricing and true factory lead time.",
+            "subject": f"{pkg} Quote {low_bid['quote_id']} Spec Deviations & Lead Time Clarification",
+            "body": f"Hi {low_bid['vendor']} team,\n\nYour quote {low_bid['quote_id']} (${low_bid['price_usd']:,}) deviates from specs ({'; '.join(low_spec['deviations'])}) and states {low_bid['quoted_lead_days']}d vs our {low_bid['baseline_lead_days']}d baseline. Please confirm compliant pricing and true factory lead time.",
             "round": 1,
-        }, f"clarify spec deviations and lead time gap on {low_bid['quote_id']}"),
-        call("send_email", {
-            "to": bids["Q-03"]["vendor_email"],
-            "subject": "PKG-SG480 Quote Q-03 Missing Technical Submittals",
-            "body": "Hi Meridian Busway team,\n\nPlease submit the missing breaker trip unit specs (LSI + Arc Flash Maintenance Mode) and factory witness test curves for Q-03.",
-            "round": 1,
-        }, "request missing technical documents for Q-03"),
-    ]
-    sent = yield clarifications
+        }, f"clarify spec deviations and lead time gap on {low_bid['quote_id']}"))
+    for qid, sc in specs.items():
+        if sc["overall_status"] == "incomplete" and qid != low_bid["quote_id"]:
+            b_inc = bids[qid]
+            clarifications.append(call("send_email", {
+                "to": b_inc["vendor_email"],
+                "subject": f"{pkg} Quote {qid} Missing Technical Submittals",
+                "body": f"Hi {b_inc['vendor']} team,\n\nPlease submit the missing items ({', '.join(sc['missing'])}) for {qid}.",
+                "round": 1,
+            }, f"request missing technical documents for {qid}"))
+    sent = (yield clarifications) if clarifications else []
     pending = [s["action_id"] for s in sent if s["status"] == "pending_approval"]
     yield [call("update_plan", {"step_key": "reconcile", "title": "Catch specialist disagreements & request sign-off",
                                 "status": "waiting_approval" if pending else "done",
                                 "notes": f"{len(conflicts)} specialist conflict(s) caught"}, "reconciliation finished")]
     return {
-        "summary": f"Evaluated {len(bids)} switchgear quotes: caught {len(conflicts)} specialist disagreement(s); "
-                   f"rejected lowest bid Q-01 on spec non-compliance; conditional compliant pick {rec_qid} ({rec_vendor}).",
+        "summary": f"Evaluated {len(bids)} {pkg} quotes: caught {len(conflicts)} specialist disagreement(s); "
+                   f"rejected lowest bid {low_bid['quote_id']} on spec non-compliance; conditional compliant pick {rec_qid} ({rec_vendor}).",
         "recommended_award": {"quote_id": rec_qid, "vendor": rec_vendor, "requires_human_signoff": True},
         "findings": findings,
         "conflicts": conflicts,
-        "schedule_risks": [sched],
+        "schedule_risks": [sched] if sched_items else [],
         "clarification_emails": [{"to": c["args"]["to"], "status": s["status"]} for c, s in zip(clarifications, sent)],
         "needs_human": needs,
     }
+
+
+switchgear_conductor = package_conductor
 
 
 def unsupported(goal):
@@ -693,11 +723,12 @@ class OfflinePlanner:
 
     def start(self, goal, digest, day):
         g = goal.lower()
+        pkg = _resolve_package_id(goal)
         self.gen = (
-            switchgear_conductor(day) if any(k in g for k in ("quote", "bid", "award", "spec")) else
+            package_conductor(day, pkg) if any(k in g for k in ("quote", "bid", "award", "spec", "pkg-")) else
             chase_submittals(day) if "submittal" in g else
             delivery_check(day) if any(k in g for k in ("deliver", "short", "receiv")) else
-            switchgear_conductor(day) if "switchgear" in g else
+            package_conductor(day, pkg) if any(k in g for k in ("switchgear", "chiller", "generator", "ups")) else
             unsupported(goal)
         )
         self._first, self._res = True, None

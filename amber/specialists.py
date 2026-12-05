@@ -1,5 +1,7 @@
 """Specialist agents Amber can call. Deterministic, source-citing, confidence-scored.
 They never guess: missing or conflicting inputs lower confidence and set needs_human."""
+import json
+import os
 import re
 from . import config, state
 from .dataset import read_table
@@ -28,9 +30,15 @@ def schedule_risk(p):
     acts = {r["activity_id"]: r for r in read_table("schedule")}
     sids = p.get("submittal_ids")
     if not sids:
-        pkg = (p.get("package_id") or "").lower()
-        if pkg == "pkg-sg480":
-            sids = ["SUB-001"]
+        pkg = (p.get("package_id") or "").strip().lower()
+        if pkg:
+            if os.path.exists(os.path.join(config.work(), "quotes.csv")):
+                sids = list(dict.fromkeys(
+                    q["submittal_id"] for q in read_table("quotes")
+                    if (q.get("package_id") or "").strip().lower() == pkg and q.get("submittal_id")
+                ))
+            if not sids:
+                sids = [r["submittal_id"] for r in sub_rows if pkg in (r.get("package") or "").lower()]
         else:
             sids = [r["submittal_id"] for r in sub_rows if r["status"] not in ("Received", "Approved")]
     items = []
@@ -74,45 +82,106 @@ def delivery_shortfall(p):
     today = state.day()
     pos = read_table("purchase_orders")
     dels = read_table("deliveries")
-    known = {(r["po_id"], r["line"]) for r in pos}
-    items = []
+    known = {(r["po_id"], str(r["line"])) for r in pos}
+
+    # Aggregate duplicate PO lines per (po_id, line) while flagging duplicates cleanly
+    grouped = {}
+    anomalies = []
     for r in pos:
-        got = [d for d in dels if (d["po_id"], d["line"]) == (r["po_id"], r["line"])]
+        key = (r["po_id"], str(r["line"]))
+        if key not in grouped:
+            grouped[key] = {"rows": [r], "ordered": int(r["qty_ordered"]), "needed": r["needed_on_site"], "po_date": r.get("po_date", "")}
+        else:
+            grouped[key]["rows"].append(r)
+            grouped[key]["ordered"] += int(r["qty_ordered"])
+            anomalies.append({
+                "type": "duplicate_po_line", "po_id": r["po_id"], "line": str(r["line"]),
+                "confidence": 0.55, "needs_human": True,
+                "why": f"duplicate PO line ({r['po_id']} line {r['line']}) across rows {[x['_row'] for x in grouped[key]['rows']]}",
+                "sources": [f"purchase_orders.csv:row {x['_row']}" for x in grouped[key]["rows"]],
+            })
+
+    items = []
+    for key, info in grouped.items():
+        r = info["rows"][0]
+        got = [d for d in dels if (d["po_id"], str(d["line"])) == key]
         rec = sum(int(d["qty_received"]) for d in got)
-        short = int(r["qty_ordered"]) - rec
-        due = config.day_of(r["needed_on_site"]) <= today
+        short = info["ordered"] - rec
+        due = config.day_of(info["needed"]) <= today
+        srcs = [f"purchase_orders.csv:row {x['_row']}" for x in info["rows"]] + [f"deliveries.csv:row {d['_row']}" for d in got]
         if short > 0 and (got or due):
-            items.append({"po_id": r["po_id"], "line": r["line"], "item": r["item"], "vendor": r["vendor"],
-                          "ordered": int(r["qty_ordered"]), "received": rec, "short_by": short,
-                          "needed_on_site": r["needed_on_site"], "confidence": 0.95, "needs_human": False,
-                          "sources": [f"purchase_orders.csv:row {r['_row']}"] +
-                                     [f"deliveries.csv:row {d['_row']}" for d in got]})
-    orphans = [{"delivery_id": d["delivery_id"], "po_id": d["po_id"], "line": d["line"],
+            items.append({"po_id": r["po_id"], "line": str(r["line"]), "item": r["item"], "vendor": r["vendor"],
+                          "ordered": info["ordered"], "received": rec, "short_by": short,
+                          "needed_on_site": info["needed"], "confidence": 0.95, "needs_human": False,
+                          "sources": srcs})
+        elif short < 0:
+            anomalies.append({
+                "type": "over_delivery", "po_id": r["po_id"], "line": str(r["line"]),
+                "confidence": 0.6, "needs_human": True,
+                "why": f"over-delivery on {r['po_id']} line {r['line']}: ordered {info['ordered']}, received {rec}",
+                "sources": srcs,
+            })
+        for d in got:
+            if "damag" in (d.get("note") or "").lower():
+                anomalies.append({
+                    "type": "damaged_delivery", "po_id": r["po_id"], "line": str(r["line"]),
+                    "delivery_id": d["delivery_id"], "confidence": 0.6, "needs_human": True,
+                    "why": f"damaged goods on {d['delivery_id']} ({r['po_id']} line {r['line']}): {d.get('note')}",
+                    "sources": [f"deliveries.csv:row {d['_row']}", f"purchase_orders.csv:row {r['_row']}"],
+                })
+            if info["po_date"] and d.get("date") and config.day_of(d["date"]) < config.day_of(info["po_date"]):
+                anomalies.append({
+                    "type": "early_before_po", "po_id": r["po_id"], "line": str(r["line"]),
+                    "delivery_id": d["delivery_id"], "confidence": 0.6, "needs_human": True,
+                    "why": f"delivery {d['delivery_id']} ({d['date']}) precedes PO date ({info['po_date']})",
+                    "sources": [f"deliveries.csv:row {d['_row']}", f"purchase_orders.csv:row {r['_row']}"],
+                })
+
+    orphans = [{"delivery_id": d["delivery_id"], "po_id": d["po_id"], "line": str(d["line"]),
                 "qty_received": int(d["qty_received"]), "confidence": 0.5, "needs_human": True,
                 "why": "delivery references a PO line that does not exist; not matched, not guessing",
                 "sources": [f"deliveries.csv:row {d['_row']}"]}
-               for d in dels if (d["po_id"], d["line"]) not in known]
-    return {"specialist": "delivery_shortfall", "items": items, "unmatched_deliveries": orphans}
+               for d in dels if (d["po_id"], str(d["line"])) not in known]
+    return {"specialist": "delivery_shortfall", "items": items, "unmatched_deliveries": orphans, "anomalies": anomalies}
 
 
 def _check_spec_rule(rule, req_val, quoted_val):
     if not (quoted_val or "").strip() or quoted_val.strip().lower() == "missing":
         return "missing"
-    if rule == "kaic_min":
+    if rule in ("kaic_min", "min_num"):
         req_num, got_num = _first_number(req_val), _first_number(quoted_val)
         if req_num is None or got_num is None:
             return "missing"
         return "compliant" if got_num >= req_num else "deviation"
+    if rule == "max_num":
+        req_num, got_num = _first_number(req_val), _first_number(quoted_val)
+        if req_num is None or got_num is None:
+            return "missing"
+        return "compliant" if got_num <= req_num else "deviation"
     if rule == "exact_ci":
         return "compliant" if quoted_val.strip().lower() == req_val.strip().lower() else "deviation"
     return "compliant" if req_val.strip().lower() in quoted_val.strip().lower() else "deviation"
 
 
+def _quote_spec_val(quote_row: dict, field: str) -> str:
+    if field and quote_row.get(field):
+        return str(quote_row.get(field) or "")
+    raw_sv = (quote_row.get("spec_values") or "").strip()
+    if raw_sv:
+        try:
+            parsed = json.loads(raw_sv)
+            if isinstance(parsed, dict) and field in parsed:
+                return str(parsed.get(field) or "")
+        except json.JSONDecodeError:
+            pass
+    return ""
+
+
 def spec_compliance(p):
     """Compare vendor quotes line-by-line against project specs, citing both documents."""
     pkg = p.get("package_id", "PKG-SG480")
-    specs = [r for r in read_table("specs") if not pkg or r["package_id"] == pkg]
-    quotes = [r for r in read_table("quotes") if not pkg or r["package_id"] == pkg]
+    specs = [r for r in read_table("specs") if not pkg or r["package_id"].lower() == pkg.lower()]
+    quotes = [r for r in read_table("quotes") if not pkg or r["package_id"].lower() == pkg.lower()]
     qids = set(p.get("quote_ids") or [])
     if qids:
         quotes = [q for q in quotes if q["quote_id"] in qids]
@@ -122,8 +191,10 @@ def spec_compliance(p):
         for s in specs:
             if s["package_id"] != q["package_id"]:
                 continue
-            field, rule = SPEC_FIELD_MAP.get(s["spec_id"], ("", "contains"))
-            got = q.get(field, "") if field else ""
+            mapped_field, mapped_rule = SPEC_FIELD_MAP.get(s["spec_id"], ("", "contains"))
+            field = (s.get("field") or "").strip() or mapped_field
+            rule = (s.get("rule") or "").strip() or mapped_rule
+            got = _quote_spec_val(q, field)
             st = _check_spec_rule(rule, s["required_value"], got)
             c_src = [f"specs.csv:row {s['_row']}", f"quotes.csv:row {q['_row']}"]
             srcs.extend(c_src)
@@ -149,7 +220,7 @@ def bid_and_lead_time(p):
     """Rank commercial bids, flag exclusions, and produce honest lead-time ranges vs baseline."""
     pkg = p.get("package_id", "PKG-SG480")
     budget = p.get("budget_usd")
-    quotes = [r for r in read_table("quotes") if not pkg or r["package_id"] == pkg]
+    quotes = [r for r in read_table("quotes") if not pkg or r["package_id"].lower() == pkg.lower()]
     subs = {r["submittal_id"]: r for r in read_table("submittals")}
     sched = {r["activity_id"]: r for r in read_table("schedule")}
     ranked = sorted(quotes, key=lambda q: int(q["price_usd"]))

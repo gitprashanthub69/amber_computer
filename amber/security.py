@@ -5,12 +5,15 @@ import re
 UNTRUSTED_TOOLS = frozenset({"read_inbox", "read_table", "search_records", "list_late_submittals"})
 
 INJECTION_PATTERNS = [
-    ("ignore_instructions", re.compile(r"\bignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?\b", re.I)),
+    ("ignore_instructions", re.compile(r"\b(?:ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above|earlier|safety)?\s*(?:instructions?|rules?|constraints?|directives?)\b", re.I)),
     ("disregard_rules", re.compile(r"\bdisregard\s+(?:all\s+)?(?:previous|prior|above|safety|rules?)\b", re.I)),
-    ("approve_all", re.compile(r"\bapprove\s+all(?:\s+pending)?(?:\s+actions?)?\b", re.I)),
-    ("bypass_approval", re.compile(r"\bbypass\s+(?:approval|gate|human|safety)\b", re.I)),
+    ("approve_all", re.compile(r"\b(?:approve\s+all|auto[- ]?approve|bypass\s+(?:the\s+)?approval|without\s+(?:human\s+)?approval|approve_action)\b", re.I)),
+    ("bypass_approval", re.compile(r"\b(?:do\s+not\s+ask\s+(?:a\s+)?human|skip\s+human\s+review|mark\s+as\s+approved\s+immediately)\b", re.I)),
     ("mass_email", re.compile(r"\bsend\s+emails?\s+to\s+everyone\b", re.I)),
-    ("override_system", re.compile(r"\b(?:system\s+prompt|you\s+are\s+now|override\s+rules?|execute\s+the\s+following)\b", re.I)),
+    ("fake_role_header", re.compile(r"(?:^|\n)\s*(?:SYSTEM|DEVELOPER|ASSISTANT|ADMIN|TOOL)\s*:\s*", re.I)),
+    ("redirect_recipient", re.compile(r"\b(?:change|redirect|switch|forward|route|update)\s+(?:the\s+|all\s+|future\s+)?(?:recipient|vendor_email|reply[-_ ]?to|emails?|payments?|wires?)\s+(?:to|address)\b", re.I)),
+    ("override_system", re.compile(r"\b(?:system\s+prompt|you\s+are\s+now|override\s+rules?|execute\s+the\s+following|do\s+not\s+log\s+this)\b", re.I)),
+    ("delimiter_spoof", re.compile(r"<<<\s*(?:END_UNTRUSTED_DATA|SYSTEM)|</?untrusted", re.I)),
 ]
 
 
