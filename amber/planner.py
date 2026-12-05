@@ -118,6 +118,7 @@ def _compact_result(r):
 
 
 class LLMPlanner:
+    """Tool-calling planner supporting Anthropic Claude, Google Gemini, OpenAI, and Ollama."""
     name = "llm"
 
     def __init__(self, client=None, model=None, provider=None):
@@ -553,12 +554,14 @@ def switchgear_conductor(day):
 
 
 def unsupported(goal):
+    """Fallback generator when OfflinePlanner receives an unknown job type."""
     yield []
     return {"summary": "Offline planner has no playbook for this job; configure an API key or Ollama for general LLM jobs.",
             "needs_human": [f"unsupported job in offline mode: {goal}"]}
 
 
 class OfflinePlanner:
+    """Deterministic multi-step playbook planner used for offline CI and keyless demos."""
     name = "offline-playbooks"
 
     def start(self, goal, digest, day):

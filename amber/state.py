@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS plan_steps(id INTEGER PRIMARY KEY AUTOINCREMENT, job_
 
 
 def conn():
+    """Open SQLite connection to the workspace state database."""
     os.makedirs(config.work(), exist_ok=True)
     c = sqlite3.connect(config.db_path())
     c.row_factory = sqlite3.Row
@@ -27,27 +28,32 @@ def conn():
 
 
 def init():
+    """Initialize SQLite tables and default simulated day=0 metadata."""
     with conn() as c:
         c.executescript(SCHEMA)
         c.execute("INSERT OR IGNORE INTO meta VALUES('day','0')")
 
 
-def get_meta(k, default=None):
+def get_meta(k: str, default=None):
+    """Fetch a metadata string value by key."""
     with conn() as c:
         r = c.execute("SELECT v FROM meta WHERE k=?", (k,)).fetchone()
     return r["v"] if r else default
 
 
-def set_meta(k, v):
+def set_meta(k: str, v):
+    """Persist a metadata key/value pair."""
     with conn() as c:
         c.execute("INSERT OR REPLACE INTO meta VALUES(?,?)", (k, str(v)))
 
 
 def day() -> int:
+    """Return current simulated day offset."""
     return int(get_meta("day", "0"))
 
 
 def set_day(d: int):
+    """Persist current simulated day offset."""
     set_meta("day", d)
 
 
@@ -61,24 +67,28 @@ def _dec(r):
     return d
 
 
-def create_job(goal, planner) -> int:
+def create_job(goal: str, planner: str) -> int:
+    """Create a new job record and return its integer ID."""
     with conn() as c:
         cur = c.execute("INSERT INTO jobs(goal,status,planner,created_day) VALUES(?,?,?,?)",
                         (goal, "created", planner, day()))
         return cur.lastrowid
 
 
-def get_job(job_id):
+def get_job(job_id: int):
+    """Return decoded job row dict, or None if not found."""
     with conn() as c:
         return _dec(c.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone())
 
 
-def list_jobs():
+def list_jobs() -> list[dict]:
+    """Return all job rows ordered by ID."""
     with conn() as c:
         return [_dec(r) for r in c.execute("SELECT * FROM jobs ORDER BY id")]
 
 
-def update_job(job_id, **kw):
+def update_job(job_id: int, **kw):
+    """Update columns on a job row (JSON-encoding report payloads)."""
     if "report" in kw:
         kw["report"] = json.dumps(kw["report"])
     sets = ",".join(f"{k}=?" for k in kw)
@@ -86,7 +96,8 @@ def update_job(job_id, **kw):
         c.execute(f"UPDATE jobs SET {sets} WHERE id=?", (*kw.values(), job_id))
 
 
-def upsert_plan_step(job_id, step_key, title, status, notes=""):
+def upsert_plan_step(job_id: int, step_key: str, title: str, status: str, notes: str = "") -> dict:
+    """Insert or update a persisted plan step for a job."""
     if status not in PLAN_STATUSES:
         raise ValueError(f"invalid plan status {status!r}; expected one of {PLAN_STATUSES}")
     with conn() as c:
@@ -102,12 +113,14 @@ def upsert_plan_step(job_id, step_key, title, status, notes=""):
         return dict(r)
 
 
-def get_plan(job_id):
+def get_plan(job_id: int) -> list[dict]:
+    """Return persisted plan steps for a job ordered by creation."""
     with conn() as c:
         return [dict(r) for r in c.execute("SELECT step_key,title,status,notes,updated_day FROM plan_steps WHERE job_id=? ORDER BY id", (job_id,))]
 
 
-def idem_key(tool, args, nonce=""):
+def idem_key(tool: str, args: dict, nonce: str = "") -> str:
+    """Compute stable deterministic hash key for side-effect deduplication."""
     return hashlib.sha1((tool + json.dumps(args, sort_keys=True) + nonce).encode()).hexdigest()[:16]
 
 
@@ -125,12 +138,14 @@ def new_action(job_id, tool, args, reason, key_args=None):
         return _dec(c.execute("SELECT * FROM actions WHERE id=?", (cur.lastrowid,)).fetchone()), False
 
 
-def get_action(aid):
+def get_action(aid: int):
+    """Fetch a decoded action row by action ID."""
     with conn() as c:
         return _dec(c.execute("SELECT * FROM actions WHERE id=?", (aid,)).fetchone())
 
 
-def update_action(aid, **kw):
+def update_action(aid: int, **kw):
+    """Update fields on an action row."""
     for k in ("result", "sources"):
         if k in kw:
             kw[k] = json.dumps(kw[k])
@@ -139,12 +154,14 @@ def update_action(aid, **kw):
         c.execute(f"UPDATE actions SET {sets} WHERE id=?", (*kw.values(), aid))
 
 
-def list_actions(job_id):
+def list_actions(job_id: int) -> list[dict]:
+    """Return all actions for a job ordered by action ID."""
     with conn() as c:
         return [_dec(r) for r in c.execute("SELECT * FROM actions WHERE job_id=? ORDER BY id", (job_id,))]
 
 
-def pending(job_id=None):
+def pending(job_id: int | None = None) -> list[dict]:
+    """Return pending_approval actions globally or for a specific job."""
     q, a = "SELECT * FROM actions WHERE status='pending_approval'", ()
     if job_id is not None:
         q, a = q + " AND job_id=?", (job_id,)
@@ -152,6 +169,7 @@ def pending(job_id=None):
         return [_dec(r) for r in c.execute(q + " ORDER BY id", a)]
 
 
-def add_note(aid, text):
+def add_note(aid: int, text: str):
+    """Append a note entry onto an action row."""
     with conn() as c:
         c.execute("UPDATE actions SET notes = notes || ? WHERE id=?", (text + "; ", aid))

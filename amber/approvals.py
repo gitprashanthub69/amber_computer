@@ -86,6 +86,7 @@ def format_pending_card(ctx: dict) -> str:
 
 
 def default_approver() -> str:
+    """Return default human reviewer identity from AMBER_APPROVER or OS user."""
     return os.environ.get("AMBER_APPROVER") or getpass.getuser() or "cli-pm"
 
 

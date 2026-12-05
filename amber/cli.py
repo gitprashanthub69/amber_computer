@@ -6,6 +6,7 @@ from .agent import Agent, export_log, make_planner
 
 
 def main():
+    """CLI entrypoint for running jobs, reviewing pending approvals, and inspecting logs."""
     ap = argparse.ArgumentParser(prog="amber")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("reset")

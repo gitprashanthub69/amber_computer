@@ -6,13 +6,15 @@ from amber import dataset, state, events, diff
 from amber.agent import Agent, SimulatedCrash, make_planner, export_log
 
 
-def human(p):  # simulated project manager
+def human(p: dict) -> tuple[bool, str]:
+    """Simulated project manager deciding pending irreversible actions."""
     if "brightline" in p["args"].get("to", ""):
         return False, "PM will phone the fire-protection vendor directly"
     return True, "ok"
 
 
-def show(title, rep):
+def show(title: str, rep: dict):
+    """Print concise human-readable job summary, risks, conflicts, security alerts, and diffs."""
     print(f"\n=== {title} (day {rep['as_of_day']}, planner={rep['planner']}, conf={rep.get('confidence')}) ===")
     print(rep.get("summary", ""))
     if rep.get("plan"):
@@ -32,6 +34,7 @@ def show(title, rep):
 
 
 def main():
+    """Run the 3-job multi-day demonstration with crash/restart, approvals, outage recovery, and specialist conflict catching."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--planner", default="auto", choices=["auto", "offline", "llm"])
     args = ap.parse_args()

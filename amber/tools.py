@@ -10,11 +10,13 @@ TABLES = ["submittals", "schedule", "purchase_orders", "deliveries", "specs", "q
 
 
 class TransientToolError(Exception):
+    """Error eligible for automatic retry by Agent._run."""
     pass
 
 
 @dataclass
 class Tool:
+    """Registered tool metadata and callable handler."""
     name: str
     fn: Callable
     description: str
@@ -28,6 +30,7 @@ TOOLS: dict[str, Tool] = {}
 
 
 def register(name, description, props=None, required=(), irreversible=False, side_effects=False, identity=None):
+    """Decorator to register a tool schema and optional side-effect identity key."""
     props = {**(props or {}), "reason": {"type": "string", "description": "why you call this (audit log)"}}
 
     def deco(fn):
@@ -94,7 +97,11 @@ def list_late(min_days_late=7):
 @register("read_inbox", "Read the project mailbox (vendor replies received so far).")
 def read_inbox():
     path = os.path.join(config.work(), "inbox.jsonl")
-    emails = [json.loads(l) for l in open(path) if l.strip()] if os.path.exists(path) else []
+    if os.path.exists(path):
+        with open(path) as f:
+            emails = [json.loads(l) for l in f if l.strip()]
+    else:
+        emails = []
     emails = [e for e in emails if e["day"] <= state.day()]
     alerts = []
     safe_emails = []

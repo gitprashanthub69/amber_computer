@@ -1,11 +1,15 @@
 """Simulated time: advances the clock and injects events (vendor replies, schedule slips, outages)."""
-import json, os, datetime as dt
+import datetime as dt
+import json
+import os
 from . import config, state
 from .dataset import read_table, write_table
 
 
-def advance(n=1) -> int:
-    sc = json.load(open(os.path.join(config.work(), "scenario.json")))
+def advance(n: int = 1) -> int:
+    """Advance simulated clock by n days and apply scheduled events from scenario.json."""
+    with open(os.path.join(config.work(), "scenario.json")) as f:
+        sc = json.load(f)
     d0 = state.day()
     for d in range(d0 + 1, d0 + n + 1):
         for k, e in enumerate(x for x in sc["events"] if x["day"] == d):

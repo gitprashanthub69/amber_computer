@@ -73,16 +73,20 @@ def estimate_cost(provider: str, model: str, input_tokens: int, output_tokens: i
 
 
 def work() -> str:
+    """Return active workspace directory path."""
     return os.environ.get("AMBER_WORK", os.path.join(ROOT, "workspace"))
 
 
 def db_path() -> str:
+    """Return SQLite state database path inside the active workspace."""
     return os.path.join(work(), "amber_state.db")
 
 
 def date_of(day: int) -> dt.date:
+    """Convert simulated day offset to calendar date."""
     return START + dt.timedelta(days=day)
 
 
 def day_of(date_str: str) -> int:
+    """Convert ISO YYYY-MM-DD date string to simulated day offset."""
     return (dt.date.fromisoformat(date_str) - START).days

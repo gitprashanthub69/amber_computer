@@ -1,15 +1,17 @@
-"""Agent loop: plan -> execute (guarded) -> observe -> repeat. State lives in SQLite, so any run can resume."""
-import json, os
+"""Agent loop: plan -> execute (guarded) -> observe -> verify -> repeat. State lives in SQLite, so any run can resume."""
+import json
 from . import config, state, verifier, diff
 from .tools import TOOLS, TransientToolError
 from .planner import LLMPlanner, OfflinePlanner
 
 
 class SimulatedCrash(Exception):
+    """Injected crash used to demonstrate restart-safe resumption from SQLite state."""
     pass
 
 
-def make_planner(kind="auto"):
+def make_planner(kind: str = "auto"):
+    """Instantiate LLMPlanner (for configured provider) or OfflinePlanner fallback."""
     if kind == "auto":
         prov = config.resolve_provider()
         return LLMPlanner(provider=prov) if prov else OfflinePlanner()
@@ -19,6 +21,8 @@ def make_planner(kind="auto"):
 
 
 class Agent:
+    """Long-horizon procurement agent with idempotent side effects, human approval gate, and verification."""
+
     def __init__(self, planner_factory=make_planner, crash_after=None, max_steps=30):
         self.factory, self.crash_after, self.max_steps = planner_factory, crash_after, max_steps
         self.planner = None
@@ -295,7 +299,8 @@ class Agent:
         return rep
 
 
-def export_log(job_id):
+def export_log(job_id: int) -> list[dict]:
+    """Return full audit trail for a job ordered by action id."""
     return [{"id": a["id"], "day": a["sim_day"], "tool": a["tool"], "args": a["args"], "status": a["status"],
              "reason": a["reason"], "approved_by": a["approved_by"], "comment": a["comment"], "notes": a["notes"],
              "sources": a["sources"]}

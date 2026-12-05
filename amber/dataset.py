@@ -99,7 +99,8 @@ def _write(dest, name, header, rows):
         w = csv.writer(f); w.writerow(header); w.writerows(rows)
 
 
-def build(dest):
+def build(dest: str):
+    """Generate synthetic Project Alpha CSVs, scenario.json, and empty inbox.jsonl in dest."""
     os.makedirs(dest, exist_ok=True)
     _write(dest, "submittals.csv",
            ["submittal_id","package","spec_section","vendor","vendor_email","due_date","status",
@@ -119,22 +120,27 @@ def build(dest):
             "short_circuit_kaic","enclosure","main_bus","trip_unit","witness_test_docs","exclusions"],
            [(qid,pkg,sid,v,f"quotes@{_slug(v)}.example",pr,ld,ka,enc,bus,tr,wt,ex)
             for qid,pkg,sid,v,pr,ld,ka,enc,bus,tr,wt,ex in QUOTES])
-    json.dump(SCENARIO, open(os.path.join(dest, "scenario.json"), "w"), indent=1)
-    open(os.path.join(dest, "inbox.jsonl"), "w").close()
+    with open(os.path.join(dest, "scenario.json"), "w") as f:
+        json.dump(SCENARIO, f, indent=1)
+    with open(os.path.join(dest, "inbox.jsonl"), "w"):
+        pass
 
 
-def read_table(name):
+def read_table(name: str) -> list[dict]:
+    """Read a CSV table from active workspace, attaching 1-based CSV row index `_row`."""
     with open(os.path.join(config.work(), f"{name}.csv")) as f:
         return [{**r, "_row": i + 2} for i, r in enumerate(csv.DictReader(f))]
 
 
-def write_table(name, rows):
+def write_table(name: str, rows: list[dict]):
+    """Write rows back to a CSV table in active workspace."""
     rows = [{k: v for k, v in r.items() if k != "_row"} for r in rows]
     with open(os.path.join(config.work(), f"{name}.csv"), "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
 
 
 def reset_workspace():
+    """Delete and rebuild the active workspace from synthetic seed data."""
     shutil.rmtree(config.work(), ignore_errors=True)
     build(config.work())
 

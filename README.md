@@ -1,88 +1,160 @@
-# Amber Computer: a general construction-procurement agent (Track 1)
+# Amber Computer
 
-Give it a job in plain English. It plans, maintains persistent multi-day state in SQLite, calls tools and specialist agents, catches disagreements between specialists, asks a human before anything irreversible, and survives crashes and restarts without repeating side effects.
+**Amber Computer** is a general-purpose, restart-safe construction procurement agent built for **Track 1 (Amber General Intelligence)** of the Kaya AI Grand Challenge. Give it a plain-English procurement job—chasing overdue submittals across weeks, reconciling site deliveries against purchase orders, or resolving conflicting vendor bids and technical specifications—and it plans multi-step workflows from tool descriptions, orchestrates specialist agents, guards every irreversible action behind human approval, verifies all citations and recomputed numbers before returning, defends against prompt injection in vendor emails, and resumes seamlessly across crashes and simulated days without ever repeating a side effect.
 
-> "Chase every submittal more than a week late, update the log as vendors reply, and tell me which ones put the schedule at risk."
+## Architecture
 
-## Quick start
-```powershell
-# Windows (PowerShell)
-.\.venv\Scripts\python.exe -m pytest -v tests                 # 14 tests (offline + mocked LLM + live MCP stdio)
-.\.venv\Scripts\python.exe run_demo.py --planner offline      # full 3-job scripted demo, no key needed
-.\.venv\Scripts\python.exe mcp_server.py                      # MCP server (stdio) with 8 tools
+```mermaid
+flowchart LR
+    Job["Plain-English Job (CLI / MCP)"] --> Planner["Planner (Gemini / Claude / OpenAI / Ollama or Offline)"]
+    Planner -->|"tool calls"| Guard["Execution Guard (Idempotency Key + Approval Gate + Auto-Retry)"]
+    Guard -->|"irreversible (send_email)"| Human["Human Approval Gate (cli approvals / web UI / MCP)"]
+    Human -->|"approve or reject + comment"| Guard
+    Guard -->|"read / log / specialist"| Tools["9 Tools & 4 Deterministic Specialists"]
+    Tools -->|"<<<UNTRUSTED_DATA>>> + injection scan"| Planner
+    Guard -->|"actions, plan_steps, clock"| DB["SQLite State (amber_state.db)"]
+    Planner -->|"finish_job"| Verifier["Deterministic Output Verifier + Day-over-Day Diff"]
+    Verifier --> Report["Verified Structured JSON + Audit Trail"]
 ```
 
-Or create a fresh virtual environment anywhere:
-```bash
+### Mapped to Track 1 Rules
+- **Asks before anything that can't be undone**: `send_email` has `irreversible=True`; calls block in `pending_approval` until a human approves or rejects via `python -m amber.cli approvals`, `approvals-ui`, or MCP `approve_action`. No bulk/auto-approve flag exists, and planners cannot call `approve_action`.
+- **Logs every action & specialist call**: Every read, specialist call, plan update, email decision (approver identity + comment), retry note, and verifier check is stored in SQLite `actions` (`python -m amber.cli log JOB` or MCP `action_log`).
+- **Keeps own state across days & restarts**: `jobs`, `plan_steps`, `actions`, and simulated clock live in SQLite (`amber/state.py`). Side effects use deterministic identity keys (`to + submittal_id + round`), preventing duplicate sends across crashes, replays, or retries (`Agent.run` auto-retries approved-but-failed actions on resume).
+- **Trust & Verification**: `amber/verifier.py` checks every cited `file:row` / `inbox.jsonl:id` and recomputes numbers (`slack_days`, `short_by`, `ordered`/`received`, quoted kAIC/lead days) directly from CSVs; `amber/security.py` wraps external data in `<<<UNTRUSTED_DATA>>>` markers and flags instruction-like vendor emails.
+
+## Quick Setup (Under 5 Commands)
+
+### Windows (`cmd.exe` or PowerShell)
+```bat
+git clone https://github.com/gitprashanthub69/amber_computer.git
+cd amber_computer
 python -m venv .venv
-source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-pytest -v tests
-python run_demo.py --planner offline
+.venv\Scripts\pip install -r requirements.txt
+copy .env.example .env
 ```
 
-### Live LLM mode (`--planner llm`)
-Copy `.env.example` to `.env` and set **any one** provider (or `AMBER_PROVIDER` + `AMBER_MODEL`):
-- **Anthropic Claude**: `ANTHROPIC_API_KEY=...` (default `claude-sonnet-4-5`)
-- **Google Gemini**: `GEMINI_API_KEY=...` (default `gemini-3.5-flash-lite`)
-- **OpenAI**: `OPENAI_API_KEY=...` (default `gpt-4o-mini`)
-- **Local Ollama (offline open-weight)**: `AMBER_PROVIDER=ollama`, `AMBER_OLLAMA_MODEL=qwen2.5:7b`
-
-Then run:
+### Linux / macOS
 ```bash
-python run_demo.py --planner llm
-python -m amber.cli run "Find which deliveries for Project Alpha are short against the PO"
+git clone https://github.com/gitprashanthub69/amber_computer.git
+cd amber_computer
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
 ```
 
-## How it works
+Add **one** API key in `.env` for live `--planner llm` mode (`.env` is git-ignored):
+- **Google Gemini (tested live)**: `GEMINI_API_KEY=...` (default `gemini-3.5-flash-lite`)
+- **Optional**: `ANTHROPIC_API_KEY=...` (`claude-sonnet-4-5`), `OPENAI_API_KEY=...` (`gpt-4o-mini`), or `AMBER_PROVIDER=ollama` (`qwen2.5:7b`)
+
+## How to Run
+
+- **Full test suite (20 tests, offline + mocked LLM + live MCP stdio)**:
+  ```bat
+  .venv\Scripts\python.exe -m pytest -q tests
+  ```
+- **Offline multi-day 3-job demo (~7s, `$0`)**:
+  ```bat
+  .venv\Scripts\python.exe run_demo.py --planner offline
+  ```
+- **Live LLM 3-job demo (with crash/restart, approvals, outage recovery, injection defense)**:
+  ```bat
+  .venv\Scripts\python.exe run_demo.py --planner llm
+  ```
+- **Single job via CLI & interactive human approval screen**:
+  ```bat
+  .venv\Scripts\python.exe -m amber.cli run "Check Project Alpha deliveries against purchase orders" --planner llm
+  .venv\Scripts\python.exe -m amber.cli approvals
+  .venv\Scripts\python.exe -m amber.cli status 1
+  ```
+- **Live LLM kill/restart check via CLI**:
+  ```bat
+  .venv\Scripts\python.exe -m amber.cli run "Chase every submittal more than a week late" --planner llm --crash-after 3
+  .venv\Scripts\python.exe -m amber.cli run "Chase every submittal more than a week late" --job 1 --planner llm
+  ```
+- **Optional local approval web UI (stdlib `http.server`)**:
+  ```bat
+  .venv\Scripts\python.exe -m amber.cli approvals-ui --port 8765
+  ```
+- **MCP Server (stdio, 8 tools)**:
+  ```bat
+  .venv\Scripts\python.exe mcp_server.py
+  ```
+  Example MCP client config (Claude Desktop / MCP host):
+  ```json
+  {
+    "mcpServers": {
+      "amber-computer": {
+        "command": "C:\\path\\to\\amber_computer\\.venv\\Scripts\\python.exe",
+        "args": ["C:\\path\\to\\amber_computer\\mcp_server.py"]
+      }
+    }
+  }
+  ```
+
+## Models, Cost & Measured Unseen-Job Results
+
+All live measurements below were recorded on **2026-12-04 / 2026-12-05** using **`gemini-3.5-flash-lite`** (with automatic backoff retry on transient `503` spikes). Specialists are pure deterministic Python (`$0`).
+
+| Job | Planner | Result | Steps (LLM Calls) | Est. Cost (USD) | Seconds |
+|---|---|---|---:|---:|---:|
+| Full 3-job multi-day demo (`outputs/examples/demo_run_llm.txt`) | `gemini-3.5-flash-lite` | Pass (`0` dupes across Day 0–5) | 35 | \$0.0247 | 172.1s |
+| Full 3-job multi-day demo (`outputs/examples/demo_run_offline.txt`) | `offline-playbooks` | Pass (`12` sent, `0` dupes, injection blocked) | 0 | \$0.0000 | 6.9s |
+| Live Voltera cross-package query (`amber.cli run`) | `gemini-3.5-flash-lite` | Pass (`conf 0.55`, `SUB-009` queued) | 7 | \$0.0079 | 16.6s |
+| Unseen 1: POs due in 14d with no delivery (`outputs/unseen/job_1_report.json`) | `gemini-3.5-flash-lite` | Verified w/ flags (verifier caught LLM `float` vs `slack` mix-up, capped `conf 0.4`) | 5 | \$0.0036 | 20.2s |
+| Unseen 2: Owner status summary for at-risk packages (`outputs/unseen/job_2_report.json`) | `gemini-3.5-flash-lite` | Pass (`0` verifier failures, `conf 0.65`) | 6 | \$0.0064 | 23.0s |
+| Unseen 3: Unreplied vendors + final notices (`outputs/unseen/job_3_report.json`) | `gemini-3.5-flash-lite` | Pass (`6` queued in `pending_approvals`, ignored `EM-4-1` injection) | 4 | \$0.0027 | 12.2s |
+| Unseen 4: Approved submittals spec deviations (`outputs/unseen/job_4_report.json`) | `gemini-3.5-flash-lite` | Verified w/ flags (no specs for `SUB-011`/`015`; flagged 1 bare `"specs.csv"` cite) | 13 | \$0.0100 | 33.9s |
+
+## Data
+
+All project records in `data/` (**Project Alpha**, a fictional data-center build) are **100% synthetic**, generated by `amber/dataset.py` (`python -m amber.dataset data`):
+- Fictional vendors (`Voltera Switchgear Co.`, `Northwind Cooling`, `Ironpeak Power`, `Halcyon Power Systems`, `Calder Airflow`, `Brightline Fire Systems`, `Meridian Busway`, `Kestrel Controls`) using `.example` email addresses (`*.example`) and synthetic device IDs (`DEV-02`, `DEV-05`, `DEV-07`).
+- Includes intentional edge cases: missing lead time on `SUB-008`, unmatched delivery `D-06 -> PO-9999`, spec/lead-time conflicts across `quotes.csv` vs `specs.csv`, a Day 5 simulated mail outage, and synthetic prompt-injection email `EM-4-1`. No real vendors, products, or confidential data are used.
+
+## Safety and Trust
+
+- Irreversible actions (`send_email`) pause in `pending_approval`; no bulk auto-approve exists, and planners cannot execute `approve_action`.
+- Output verifier (`amber/verifier.py`) validates citations against workspace files and recomputes numbers from CSVs, capping failing items at `0.4`.
+- Untrusted emails and tables are delimited with `<<<UNTRUSTED_DATA>>>` and scanned for instruction injection (`amber/security.py`).
+- See [docs/CONFIDENCE.md](docs/CONFIDENCE.md) for code-derived confidence scores and human-handoff rules (`HUMAN_BELOW = 0.7`).
+
+## Known Limitations
+
+- Data is synthetic (`data/`) and outbound email sending writes to `workspace/sent.jsonl` instead of live SMTP/IMAP.
+- `OfflinePlanner` provides 3 deterministic fallback playbooks (`chase_submittals`, `delivery_check`, `switchgear_conductor`) for CI and keyless demos; arbitrary plain-English jobs require `--planner llm`.
+- Live LLM runs were executed and measured on **Google Gemini (`gemini-3.5-flash-lite`)**; Anthropic Claude, OpenAI, and Ollama adapters share the `LLMPlanner` loop and are verified in `tests/test_agent.py` via scripted mock clients rather than live paid keys.
+
+## Project Layout
+
+```text
+amber_computer/
+├── amber/
+│   ├── agent.py         # Guarded loop, crash/resume, digest, verifier & diff wiring
+│   ├── approvals.py     # Interactive CLI approval screen + stdlib local web UI
+│   ├── cli.py           # CLI entrypoint (run, approvals, status, plan, log, advance)
+│   ├── config.py        # Multi-provider env config, model defaults, token cost estimation
+│   ├── dataset.py       # Synthetic Project Alpha generator
+│   ├── diff.py          # Run-over-run / day-over-day diff computation
+│   ├── events.py        # Simulated clock & scenario event injector
+│   ├── planner.py       # Multi-provider LLMPlanner + 3-playbook OfflinePlanner
+│   ├── security.py      # Prompt-injection detector & <<<UNTRUSTED_DATA>>> framing
+│   ├── specialists.py   # schedule_risk, delivery_shortfall, spec_compliance, bid_and_lead_time
+│   ├── state.py         # SQLite persistence (jobs, plan_steps, actions, meta)
+│   ├── tools.py         # Registered tools with side-effect identity keys
+│   └── verifier.py      # Citation, numeric recomputation, and confidence/source verifier
+├── data/                # Generated synthetic CSVs & scenario.json
+├── docs/                # CONFIDENCE.md, DEMO_SCRIPT.md, Amber_Computer_Pitch.pptx
+├── outputs/
+│   ├── examples/        # Curated offline & live Gemini example outputs
+│   └── unseen/          # Saved reports & logs from the 4 unseen LLM jobs
+├── tests/               # 20 automated tests (pytest)
+├── mcp_server.py        # FastMCP stdio server exposing 8 structured JSON tools
+├── run_demo.py          # End-to-end 3-job multi-day demo script
+├── requirements.txt
+└── LICENSE              # MIT License
 ```
-job (English) -> Planner -> tool calls -> Guard -> tools / specialists -> results -> Planner ... -> structured JSON
-                   |                       |  de-dup side effects by stable identity (no double emails)
-                   |                       |  irreversible tool? -> queue "pending_approval" (human decides)
-                   |                       |  transient failure? -> retry once, else auto-retry on resume
-                   v                       v
-         SQLite: jobs, persisted plan_steps, action log (reason, sources, approver, notes), simulated clock
-```
-- **Planner** (`amber/planner.py`): `LLMPlanner` runs native tool-calling loops across Claude, Gemini, OpenAI, or Ollama using only tool descriptions, so it can take jobs it was never hardcoded for. `OfflinePlanner` provides deterministic playbooks for 3 jobs for keyless testing.
-- **Tools** (`amber/tools.py`): `read_table`, `search_records`, `list_late_submittals`, `read_inbox`, `draft_email`, `send_email` (`irreversible=True`), `update_submittal_log` (before/after logged), `update_plan` (persists multi-day step statuses), `call_specialist`.
-- **Specialists** (`amber/specialists.py`): `schedule_risk`, `delivery_shortfall`, `spec_compliance`, and `bid_and_lead_time` (includes honest lead-time `[min, expected, max]` ranges). Deterministic, source-citing (`file:row`), confidence-scored, sets `needs_human` below `0.7` instead of guessing.
-- **Restart & outage safety** (`amber/state.py`, `amber/agent.py`): every action and plan step lives in SQLite. Side-effecting actions use stable identities (e.g., `to + submittal_id + round`), so crashes/replays never double-send. Previously approved actions that failed transiently are auto-retried on resume; rejection comments are preserved in `digest()`.
-- **Simulated multi-day clock** (`amber/events.py`): advances days and injects vendor replies, schedule slips, and mail gateway outages.
-- **MCP server** (`mcp_server.py`): exposes `run_job`, `list_jobs`, `job_plan`, `pending_approvals`, `approve_action`, `job_status`, `action_log`, and `advance_simulated_days`.
 
-## What the demo shows (`run_demo.py`)
-1. **Job A — Day 0 (crash + restart + approval gate)**: crashes after 5 actions, restarts cleanly from SQLite with 0 duplicate emails; PM approves 8 chase emails and rejects 1 (`SUB-006`).
-2. **Job A — Day 3 & Day 5 (multi-day waits + outage recovery)**: logs vendor replies, reflects `ACT-040` `-21d` slip (`SUB-004` at `-18d` slack), catches ambiguous reply (`SUB-008`), recovers `SUB-002` automatically after a 2-attempt mail outage (`13` sent, `0` duplicates).
-3. **Job B — Unseen job**: reconciles deliveries against POs, flags 2 shortages and orphan delivery `D-06` without guessing.
-4. **Job C — Track 1.2 Conductor (specialist disagreement detection)**: coordinates `bid_and_lead_time`, `spec_compliance`, and `schedule_risk` on `PKG-SG480`; catches that commercial leader `Q-01` (Voltera, `$410k`) fails mandatory specs (`42 kAIC` vs `65 kAIC`, `NEMA 1` vs `NEMA 3R`) and has a `90d` vs `150d` lead-time conflict, flags incomplete `Q-03`, and escalates conditional award `Q-02` (`Ironpeak Power`) for PM sign-off.
+## License
 
-Outputs are written to `outputs/report_job*.json` and `outputs/action_log_job*.jsonl`.
-
-## Requirement checklist
-| Requirement | Implementation |
-|---|---|
-| Structured JSON output | Unified report JSON: `summary`, `confidence`, `sources`, `plan`, `findings`, `schedule_risks`, `shortages`, `conflicts`, `needs_human`, `pending_approvals` |
-| Callable by another agent | `mcp_server.py` (FastMCP stdio, 8 structured JSON tools, verified end-to-end) |
-| Sources on every answer | Exact `file:row` / `inbox.jsonl:id` citations rolled up per finding and top-level report |
-| Confidence + human handoff | Per-finding and conservative top-level `confidence`; `< 0.7` escalated to `needs_human` |
-| Never makes things up | Grounded strictly in synthetic `data/` (`data/README.md`); missing/unmatched items flagged, never guessed |
-| Asks before irreversible actions | `send_email` (`irreversible=True`) pauses in `pending_approval`; rejections recorded and respected |
-| Full action log & persisted plan | SQLite `actions` + `plan_steps` tables; `python -m amber.cli log JOB` / `plan JOB` |
-| Restart-safe across days | SQLite state + idempotent keys + auto-retry of approved-but-failed actions on resume |
-
-## Models, cost & speed
-- **Supported LLM backends**: Anthropic Claude (`claude-sonnet-4-5`), Google Gemini (`gemini-3.5-flash-lite`), OpenAI (`gpt-4o-mini`), or local Ollama (`qwen2.5:7b`). Specialists are deterministic Python.
-- **Offline mode**: full 3-job multi-day demo runs in ~6.5s at `$0`.
-- **Measured live LLM run (`gemini-3.5-flash-lite`)**: full 3-job multi-day demo (`run_demo.py --planner llm`, see `outputs/demo_run_llm.txt`) completed in **172.14s** wall time (`35` model calls, `192,053` input / `13,667` output tokens, estimated cost **~$0.025**).
-- Other providers (`claude-sonnet-4-5`, `gpt-4o-mini`, local Ollama) share the same tool-calling loop (`LLMPlanner`) and are verified via mocked tool-loop tests in `tests/test_agent.py`.
-
-## Safety and trust
-- Irreversible actions (`send_email`) block in `pending_approval`; no bulk auto-approve flag exists, and planners cannot invoke `approve_action`.
-- Deterministic output verification (`amber/verifier.py`) checks every citation, recomputes numbers from CSVs, and caps failing items at `0.4`.
-- Untrusted vendor emails and CSV data are framed inside `<<<UNTRUSTED_DATA>>>` blocks and scanned for prompt injections (`amber/security.py`).
-- See [docs/CONFIDENCE.md](docs/CONFIDENCE.md) for exact code-derived confidence scores and human-handoff rules (`HUMAN_BELOW = 0.7`).
-
-## Honest limits
-- Synthetic dataset (`data/README.md`): fictional vendors, `.example` emails, and synthetic device IDs (`DEV-*`).
-- Email sending appends to `workspace/sent.jsonl` rather than connecting to a live SMTP server.
-- `OfflinePlanner` covers 3 playbooks for deterministic testing; general arbitrary jobs rely on `--planner llm`.
+Released under the [MIT License](LICENSE).
