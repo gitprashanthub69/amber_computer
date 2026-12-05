@@ -358,19 +358,32 @@ class Agent:
             else:
                 oos_conflicts += 1
 
-        # Deduplicate needs_human while filtering out-of-scope vendor escalations when scoped.
+        # Scope-filter summary sentences when job is scoped.
+        raw_summary = str(report.get("summary") or "").strip()
+        if scoped and raw_summary:
+            clean_summary, dropped_sum = scope_mod.filter_text_by_scope(raw_summary, job_scope, idx)
+            if dropped_sum:
+                oos_findings += dropped_sum
+            if not clean_summary:
+                clean_summary = f"Completed scoped review for {scope_mod.scope_label(job_scope)}."
+        else:
+            clean_summary = raw_summary
+
+        # Deduplicate needs_human while stripping out-of-scope sentences/vendors when scoped.
         raw_human = report.get("needs_human") or []
         if isinstance(raw_human, str):
             raw_human = [raw_human]
-        needs_human = []
+        llm_human = []
         for x in raw_human:
             sx = str(x or "").strip()
-            if not sx or sx in needs_human:
+            if not sx:
                 continue
-            if scoped and not scope_mod.item_in_scope(sx, job_scope, idx):
-                oos_escalations += 1
-            else:
-                needs_human.append(sx)
+            if scoped:
+                sx, dropped_h = scope_mod.filter_text_by_scope(sx, job_scope, idx)
+                oos_escalations += dropped_h
+            if sx and sx not in llm_human:
+                llm_human.append(sx)
+        needs_human = []
 
         # Surface prompt-injection alerts detected in read_inbox calls even if a planner omitted them.
         security_alerts = []
@@ -503,7 +516,7 @@ class Agent:
             else:
                 extra_risks.append(r)
 
-        if assumed_sids and not any("assumed" in h.lower() or "no vendor date" in h.lower() or "firm" in h.lower() for h in needs_human):
+        if assumed_sids and not any("assumed" in h.lower() or "no vendor date" in h.lower() or "firm" in h.lower() for h in needs_human + llm_human):
             needs_human.append(
                 f"No vendor date yet for {', '.join(sorted(assumed_sids))}: "
                 "risk figures assume a 7-day return (confidence 0.65), confirm before acting"
@@ -587,6 +600,45 @@ class Agent:
                 elif esc not in needs_human:
                     needs_human.append(esc)
 
+        # De-duplicate LLM-written needs_human items that only restate an already-structured finding/risk/shortage/conflict.
+        structured_ids = set()
+        for r in merged_risks:
+            if isinstance(r, dict) and r.get("submittal_id"):
+                structured_ids.add(str(r["submittal_id"]).upper())
+        for s in merged_shortages:
+            if isinstance(s, dict) and s.get("po_id"):
+                structured_ids.add(str(s["po_id"]).upper())
+        for c in in_conflicts:
+            if isinstance(c, dict):
+                for k in ("quote_id", "submittal_id", "po_id"):
+                    if c.get(k):
+                        structured_ids.add(str(c[k]).upper())
+        for f in in_findings:
+            if isinstance(f, dict):
+                st = str(f.get("status") or "").lower()
+                det = str(f.get("detail") or "").lower()
+                if st in ("non_compliant", "non-compliant", "fail", "failed", "deviation", "incomplete", "shortage") or "deviation" in det or "non-compliant" in det:
+                    blob = " ".join(str(f.get(k) or "") for k in ("item", "quote_id", "po_id", "submittal_id", "detail"))
+                    for rx in (scope_mod.SUB_RE, scope_mod.PO_RE, scope_mod.QUOTE_RE):
+                        structured_ids.update(m.upper() for m in rx.findall(blob))
+
+        _escalation_triggers = (
+            "waiver", "sign-off", "signoff", "award", "reject", "approve", "approval",
+            "verify", "confirm", "assume", "missing", "unmatched", "orphan", "injection",
+            "ambigu", "reply", "no firm", "escalat", "handle manually", "manual review",
+            "insufficient history", "cooldown", "outage", "failed", "not found", "cannot verify",
+        )
+        for sx in llm_human:
+            low = sx.lower()
+            sx_ids = set()
+            for rx in (scope_mod.SUB_RE, scope_mod.PO_RE, scope_mod.QUOTE_RE):
+                sx_ids.update(m.upper() for m in rx.findall(sx))
+            is_restatement = bool(sx_ids and (sx_ids & structured_ids)) and not any(t in low for t in _escalation_triggers)
+            if is_restatement:
+                continue
+            if sx not in needs_human:
+                needs_human.append(sx)
+
         # Collect and deduplicate sources across kept report items + executed actions.
         sources = list(report.get("sources") or [])
         for item in in_findings + merged_risks + merged_shortages + in_conflicts:
@@ -616,7 +668,7 @@ class Agent:
             "as_of_day": state.day(),
             "as_of_date": config.date_of(state.day()).isoformat(),
             "planner": self.planner.name,
-            "summary": report.get("summary", ""),
+            "summary": clean_summary,
             "confidence": conf,
             "sources": unique_sources,
             "plan": state.get_plan(job_id),

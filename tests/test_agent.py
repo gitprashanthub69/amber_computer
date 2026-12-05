@@ -1357,6 +1357,53 @@ def test_coverage_check_runs_skipped_specialist_with_scope(ws):
     assert any(c.get("quote_id") == "Q-01" for c in rep["conflicts"])
 
 
+def test_scope_hygiene_strips_oos_summary_needs_human_and_restatements(ws):
+    events.advance(5)
+    T = types.SimpleNamespace
+    use = lambda i, n, a: T(type="tool_use", id=i, name=n, input=a)
+
+    class LeakyTextLLM:
+        def __init__(self):
+            self.turns = [
+                [use("s1", "call_specialist", {"name": "schedule_risk", "input": {"submittal_ids": ["SUB-001"]}, "reason": "check SUB-001"})],
+                [use("f1", "finish_job", {
+                    "summary": "Voltera Switchgear Co. (SUB-001) is late. Halcyon SUB-004 and Northwind SUB-002 are also delayed.",
+                    "confidence": 0.9,
+                    "scope": {"vendors": ["Voltera Switchgear Co."]},
+                    "findings": [
+                        {"item": "Q-01 Voltera Switchgear Co.", "quote_id": "Q-01", "status": "non_compliant",
+                         "detail": "42 kAIC vs >=65 kAIC", "confidence": 0.95, "sources": ["quotes.csv:row 2"]},
+                    ],
+                    "needs_human": [
+                        "Schedule risk: SUB-001 (Switchgear 480V) is late (slack_days=-6). SUB-002, SUB-004, and SUB-017 are also significantly delayed.",
+                        "Voltera Switchgear Co. record SUB-001/Q-01 is non-compliant for package PKG-SG480.",
+                        "Brightline PO-1004 also missing controller.",
+                        "Q-01 (Voltera Switchgear Co.): reject or issue spec waiver",
+                    ],
+                })],
+            ]
+            self.messages = T(create=self._create)
+
+        def _create(self, **kw):
+            return T(content=self.turns.pop(0), usage=T(input_tokens=10, output_tokens=5))
+
+    ag = Agent(lambda: LLMPlanner(client=LeakyTextLLM()))
+    rep = ag.run(ag.start_job("Check Voltera Switchgear Co. submittals and quotes"))
+    assert "Halcyon" not in rep["summary"] and "Northwind" not in rep["summary"] and "SUB-002" not in rep["summary"]
+    assert "Voltera Switchgear Co." in rep["summary"]
+
+    nh_joined = " | ".join(rep["needs_human"])
+    for leaked in ("Halcyon", "Northwind", "Brightline", "SUB-002", "SUB-004", "SUB-017", "PO-1004"):
+        assert leaked not in nh_joined
+
+    # Pure restatements dropped, genuine waiver decision + missing ETA warning kept
+    assert not any(h.startswith("Schedule risk: SUB-001") for h in rep["needs_human"])
+    assert not any("is non-compliant for package PKG-SG480" in h for h in rep["needs_human"])
+    assert any("waiver" in h for h in rep["needs_human"])
+    assert rep["other_project_risks_out_of_scope"]["count"] >= 2
+
+
+
 
 
 

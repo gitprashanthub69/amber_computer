@@ -331,3 +331,38 @@ def item_in_scope(item, scope: dict, index: dict, allow_unreferenced: bool = Fal
         if _vendor_matches(index["quote_vendor"].get(qid, ""), sc_v) or index["quote_pkg"].get(qid, "") in sc_pkg:
             return True
     return False
+
+
+_SENT_SPLIT_RE = re.compile(r"(?<!Co)(?<!Inc)(?<!Ltd)(?<!vs)(?<!e\.g)(?<!i\.e)(?<!\d)(?<=[.!?])\s+")
+
+
+def filter_text_by_scope(text: str, scope: dict, index: dict) -> tuple[str, int]:
+    """Strip lines/sentences/clauses naming out-of-scope entities; return (clean_text, dropped_count)."""
+    raw = str(text or "").strip()
+    if not raw or not is_scoped(scope):
+        return raw, 0
+    kept = []
+    dropped = 0
+    for chunk in raw.splitlines():
+        for sent in _SENT_SPLIT_RE.split(chunk.strip()):
+            s = sent.strip()
+            if not s:
+                continue
+            if ";" in s:
+                subparts = [p.strip() for p in s.split(";") if p.strip()]
+                in_parts = []
+                had_drop = False
+                for sp in subparts:
+                    if item_in_scope(sp, scope, index):
+                        in_parts.append(sp)
+                    else:
+                        dropped += 1
+                        had_drop = True
+                if in_parts:
+                    kept.append("; ".join(in_parts) + ("." if had_drop and not in_parts[-1].endswith((".", "!", "?")) else ""))
+            elif item_in_scope(s, scope, index):
+                kept.append(s)
+            else:
+                dropped += 1
+    return " ".join(kept).strip(), dropped
+
