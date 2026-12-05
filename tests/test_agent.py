@@ -402,6 +402,68 @@ def test_cli_approvals_screen_and_no_bulk_flag(ws, monkeypatch):
         srv.server_close()
 
 
+def test_llm_kill_and_restart_no_duplicates(ws):
+    T = types.SimpleNamespace
+    use = lambda i, n, a: T(type="tool_use", id=i, name=n, input=a)
+
+    class PreCrashLLM:
+        def __init__(self):
+            self.turns = [
+                [use("p1", "update_plan", {"step_key": "chase", "title": "Chase late submittals", "status": "in_progress", "reason": "plan"}),
+                 use("p2", "list_late_submittals", {"min_days_late": 7, "reason": "find late"}),
+                 use("p3", "send_email", {"to": "submittals@volteraswitc.example", "subject": "Late SUB-001", "body": "Please reply",
+                                          "submittal_id": "SUB-001", "round": 1, "reason": "chase 1"}),
+                 use("p4", "send_email", {"to": "submittals@northwindcoo.example", "subject": "Late SUB-002", "body": "Please reply",
+                                          "submittal_id": "SUB-002", "round": 1, "reason": "chase 2"})],
+            ]
+            self.messages = T(create=self._create)
+
+        def _create(self, **kw):
+            return T(content=self.turns.pop(0), usage=T(input_tokens=20, output_tokens=10))
+
+    class PostCrashLLM:
+        def __init__(self):
+            self.seen_prompt = None
+            self.turns = [
+                # Even if LLM attempts SUB-001 again, idempotency key blocks duplicate; SUB-002 queues cleanly
+                [use("r1", "send_email", {"to": "submittals@volteraswitc.example", "subject": "Late SUB-001", "body": "Please reply",
+                                          "submittal_id": "SUB-001", "round": 1, "reason": "re-try 1"}),
+                 use("r2", "send_email", {"to": "submittals@northwindcoo.example", "subject": "Late SUB-002", "body": "Please reply",
+                                          "submittal_id": "SUB-002", "round": 1, "reason": "chase 2"}),
+                 use("r3", "update_plan", {"step_key": "chase", "title": "Chase late submittals", "status": "done", "reason": "done"})],
+                [use("r4", "finish_job", {"summary": "Resumed cleanly after LLM crash", "confidence": 0.9,
+                                          "findings": [{"item": "SUB-001", "detail": "chased", "confidence": 0.9, "sources": ["submittals.csv:row 2"]}],
+                                          "needs_human": []})],
+            ]
+            self.messages = T(create=self._create)
+
+        def _create(self, **kw):
+            if self.seen_prompt is None:
+                self.seen_prompt = kw["messages"][0]["content"]
+            return T(content=self.turns.pop(0), usage=T(input_tokens=25, output_tokens=12))
+
+    ag1 = Agent(lambda: LLMPlanner(client=PreCrashLLM()), crash_after=3)
+    job = ag1.start_job(GOAL)
+    with pytest.raises(SimulatedCrash):
+        ag1.run(job)
+    assert sent(ws) == [] and len(state.pending(job)) == 1
+
+    post = PostCrashLLM()
+    ag2 = Agent(lambda: LLMPlanner(client=post))
+    rep = ag2.run(job)
+    assert "Saved plan steps:" in post.seen_prompt and "chase [in_progress]" in post.seen_prompt
+    assert "SUB-001" in post.seen_prompt and "pending_approval" in post.seen_prompt
+    assert len(rep["pending_approvals"]) == 2
+    for p in rep["pending_approvals"]:
+        ag2.decide(p["action_id"], True, who="pm", comment="ok")
+    # Re-run with a third fresh LLM planner after approval -> still 0 duplicates
+    ag3 = Agent(lambda: LLMPlanner(client=PostCrashLLM()))
+    ag3.run(job)
+    emails = sent(ws)
+    assert len(emails) == 2 and {e["submittal_id"] for e in emails} == {"SUB-001", "SUB-002"}
+    assert state.get_plan(job)[0]["status"] == "done"
+
+
 def test_mcp_server_stdio_end_to_end(ws):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client

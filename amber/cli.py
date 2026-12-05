@@ -14,6 +14,7 @@ def main():
     r.add_argument("goal")
     r.add_argument("--job", type=int)
     r.add_argument("--planner", default="auto", choices=["auto", "offline", "llm"])
+    r.add_argument("--crash-after", type=int, default=None)
     sub.add_parser("plan").add_argument("job", type=int)
     sub.add_parser("status").add_argument("job", type=int)
     ap_rev = sub.add_parser("approvals")
@@ -38,7 +39,7 @@ def main():
         print(json.dumps([{"id": j["id"], "status": j["status"], "planner": j["planner"], "goal": j["goal"]}
                           for j in state.list_jobs()], indent=1))
     elif a.cmd == "run":
-        ag = Agent(partial(make_planner, a.planner))
+        ag = Agent(partial(make_planner, a.planner), crash_after=a.crash_after)
         job = a.job or ag.start_job(a.goal)
         rep = ag.run(job)
         print(json.dumps(rep, indent=1))
