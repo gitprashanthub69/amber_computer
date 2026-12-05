@@ -1,5 +1,6 @@
 """Human-readable, ASCII-safe brief renderer for CLI, demo, MCP, Markdown, and self-contained HTML.
 Uses `rich` when installed, with a pure-Python <100-col ASCII fallback and UTF-8 stdio guard."""
+import csv
 import html
 import json
 import os
@@ -7,6 +8,7 @@ import re
 import sys
 import textwrap
 from . import approvals, config, diff, scope as scope_mod
+from .dataset import _slug
 
 try:
     from rich.console import Console as _RichConsole
@@ -170,14 +172,85 @@ def _plain_verdict(rep: dict) -> str:
     return ", ".join(parts) + "."
 
 
-def _owner_from_email(to: str) -> str:
+def _build_vendor_lookup(work_dir: str | None = None) -> dict:
+    """Resolve vendor display names from submittals, purchase_orders, and quotes in workspace."""
+    wd = work_dir or config.work()
+    by_sub, by_po, by_quote, by_email, by_slug = {}, {}, {}, {}, {}
+
+    def _rows(stem: str) -> list[dict]:
+        p = os.path.join(wd, f"{stem}.csv")
+        if not os.path.exists(p):
+            return []
+        try:
+            with open(p, newline="", encoding="utf-8", errors="replace") as f:
+                return list(csv.DictReader(f))
+        except Exception:
+            return []
+
+    def _reg(v: str):
+        vs = (v or "").strip()
+        if vs:
+            by_slug[_slug(vs)] = vs
+
+    for r in _rows("submittals"):
+        v = (r.get("vendor") or "").strip()
+        _reg(v)
+        if r.get("submittal_id") and v:
+            by_sub[r["submittal_id"].strip().upper()] = v
+    for r in _rows("purchase_orders"):
+        v = (r.get("vendor") or "").strip()
+        _reg(v)
+        if r.get("po_id") and v:
+            by_po[r["po_id"].strip().upper()] = v
+    for r in _rows("quotes"):
+        v = (r.get("vendor") or "").strip()
+        _reg(v)
+        if r.get("quote_id") and v:
+            by_quote[r["quote_id"].strip().upper()] = v
+        if r.get("vendor_email") and v:
+            by_email[r["vendor_email"].strip().lower()] = v
+    return {"sub": by_sub, "po": by_po, "quote": by_quote, "email": by_email, "slug": by_slug}
+
+
+def _vendor_display_name(to: str = "", sub_id: str = "", po_id: str = "", quote_id: str = "",
+                         lookup: dict | None = None, default: str = "PM / team") -> str:
+    lk = lookup or {}
+    if sub_id and sub_id.upper() in (lk.get("sub") or {}):
+        return lk["sub"][sub_id.upper()]
+    if quote_id and quote_id.upper() in (lk.get("quote") or {}):
+        return lk["quote"][quote_id.upper()]
+    if po_id and po_id.upper() in (lk.get("po") or {}):
+        return lk["po"][po_id.upper()]
     if not to:
-        return "PM / team"
-    dom = to.split("@")[-1].split(".")[0] if "@" in to else to
-    return _trunc(dom, 15)
+        return default
+    t_low = to.strip().lower()
+    if t_low in (lk.get("email") or {}):
+        return lk["email"][t_low]
+    if "@" in t_low:
+        dom = t_low.split("@")[-1].split(".")[0]
+        if dom in (lk.get("slug") or {}):
+            return lk["slug"][dom]
+        return dom.replace("-", " ").title()
+    return to.strip()
 
 
-def _build_do_today(rep: dict, limit: int = 5) -> list[dict]:
+def _owner_from_email(to: str, work_dir: str | None = None) -> str:
+    return _vendor_display_name(to=to, lookup=_build_vendor_lookup(work_dir))
+
+
+def _float_left_days(r: dict):
+    if r.get("float_left_days") is not None:
+        return int(r["float_left_days"])
+    slack = r.get("slack_days")
+    flt = r.get("activity_baseline_float_days")
+    if isinstance(slack, (int, float)) and isinstance(flt, (int, float)):
+        s_int, f_int = int(slack), int(flt)
+        return f_int if s_int >= 0 else (f_int + s_int)
+    return None
+
+
+def _build_do_today(rep: dict, limit: int = 5, work_dir: str | None = None) -> list[dict]:
+    v_lookup = _build_vendor_lookup(work_dir)
     risk_by_sid = {r.get("submittal_id"): r for r in (rep.get("schedule_risks") or []) if r.get("submittal_id")}
 
     def _sev_rank(level: str, slack) -> tuple[int, int]:
@@ -218,7 +291,7 @@ def _build_do_today(rep: dict, limit: int = 5) -> list[dict]:
             {
                 "item": item,
                 "why": why,
-                "owner": _owner_from_email(to),
+                "owner": _vendor_display_name(to=to, sub_id=sid, lookup=v_lookup),
                 "action_id": f"#{aid}",
                 "confidence": conf,
                 "lateness_status": lateness_status,
@@ -236,12 +309,15 @@ def _build_do_today(rep: dict, limit: int = 5) -> list[dict]:
         item = r.get("submittal_id") or r.get("package") or "RISK"
         if item in seen:
             continue
+        owner_name = r.get("vendor") or _vendor_display_name(
+            sub_id=str(r.get("submittal_id") or ""), lookup=v_lookup, default="PM / sched",
+        )
         candidates.append((
             _sev_rank(r.get("level", ""), r.get("slack_days")),
             {
                 "item": f"{item} {r.get('package', '')}".strip(),
-                "why": f"{r.get('level')} slack {r.get('slack_days')}d",
-                "owner": "PM / sched",
+                "why": f"{r.get('level')} ({r.get('slack_days')}d vs needed)",
+                "owner": owner_name,
                 "action_id": "review",
                 "confidence": r.get("confidence", "-"),
                 "draft": "",
@@ -433,7 +509,7 @@ def build_brief_data(rep: dict, title: str = "", work_dir: str | None = None,
         "confidence": rep.get("confidence"),
         "verifier": _verifier_badge(rep),
         "verdict": _plain_verdict(rep),
-        "do_today": _build_do_today(rep, limit=5),
+        "do_today": _build_do_today(rep, limit=5, work_dir=work_dir),
         "risks": risks,
         "scope": rep.get("scope"),
         "other_project_risks_out_of_scope": rep.get("other_project_risks_out_of_scope"),
@@ -480,16 +556,16 @@ def render_brief(rep: dict, title: str = "", work_dir: str | None = None,
     # 3. DO TODAY
     out.append("")
     out.append("DO TODAY (max 5):")
-    out.append(f"{'Rank':<4}  {'Item':<15}  {'Why':<30}  {'Owner':<14}  {'ActID':<6}  {'Risk conf':<9}")
+    out.append(f"{'Rank':<4} {'Item':<18} {'Why':<37} {'Owner':<17} {'ActID':<6} {'Risk conf':<9}")
     out.append("-" * 96)
     if d["do_today"]:
         for r in d["do_today"]:
             line = (
-                f"{str(r['rank']):<4}  "
-                f"{_trunc(r['item'], 15):<15}  "
-                f"{_trunc(r['why'], 30):<30}  "
-                f"{_trunc(r['owner'], 14):<14}  "
-                f"{_trunc(r['action_id'], 6):<6}  "
+                f"{str(r['rank']):<4} "
+                f"{_trunc(r['item'], 18):<18} "
+                f"{_trunc(r['why'], 37):<37} "
+                f"{_trunc(r['owner'], 17):<17} "
+                f"{_trunc(r['action_id'], 6):<6} "
                 f"{str(r['confidence']):<9}"
             )
             out.append(line[:MAX_LINE])
@@ -509,20 +585,23 @@ def render_brief(rep: dict, title: str = "", work_dir: str | None = None,
     # 4. RISKS
     out.append("")
     out.append("RISKS:")
-    out.append(f"{'Severity':<12}  {'Item':<26}  {'Slack':<6}  {'Source':<24}  {'Conf':<4}")
+    out.append(f"{'Severity':<11} {'Item':<26} {'Days vs needed':<14} {'Float left':<10} {'Source':<21} {'Risk conf':<9}")
     out.append("-" * 96)
     if d["risks"]:
         for r in d["risks"]:
             sev = _severity_label(r.get("level", ""))
             item = f"{r.get('submittal_id', '')} {r.get('package', '')}".strip()
-            slk = f"{r.get('slack_days', '')}d" if r.get("slack_days") is not None else "n/a"
+            dvn = f"{r.get('slack_days')}d" if r.get("slack_days") is not None else "n/a"
+            fl_val = _float_left_days(r)
+            fl_str = f"{fl_val}d" if fl_val is not None else "n/a"
             src = ", ".join((r.get("sources") or [])[:1]) or "-"
             line = (
-                f"{_trunc(sev, 12):<12}  "
-                f"{_trunc(item, 26):<26}  "
-                f"{_trunc(slk, 6):<6}  "
-                f"{_trunc(src, 24):<24}  "
-                f"{str(r.get('confidence', '-')):<4}"
+                f"{_trunc(sev, 11):<11} "
+                f"{_trunc(item, 26):<26} "
+                f"{_trunc(dvn, 14):<14} "
+                f"{_trunc(fl_str, 10):<10} "
+                f"{_trunc(src, 21):<21} "
+                f"{str(r.get('confidence', '-')):<9}"
             )
             out.append(_colorize(line[:MAX_LINE], r.get("level", ""), use_color))
     else:
@@ -647,11 +726,12 @@ def render_brief_html(rep: dict, title: str = "", work_dir: str | None = None,
     risk_rows = "".join(
         f"<tr class='{_risk_cls(r.get('level', ''))}'><td><b>{e(_severity_label(r.get('level', '')))}</b></td>"
         f"<td>{e(ascii_clean(str(r.get('submittal_id', '')) + ' ' + str(r.get('package', ''))))}</td>"
-        f"<td>{e(str(r.get('slack_days', 'n/a')))}d</td>"
+        f"<td>{e(str(r.get('slack_days')) + 'd' if r.get('slack_days') is not None else 'n/a')}</td>"
+        f"<td>{e(str(_float_left_days(r)) + 'd' if _float_left_days(r) is not None else 'n/a')}</td>"
         f"<td>{e(ascii_clean(', '.join((r.get('sources') or [])[:1]) or '-'))}</td>"
         f"<td>{e(str(r.get('confidence', '-')))}</td></tr>"
         for r in d["risks"]
-    ) or "<tr><td colspan='5'>(no schedule risk items)</td></tr>"
+    ) or "<tr><td colspan='6'>(no schedule risk items)</td></tr>"
 
     dec_items = "".join(
         f"<li><b>[{e(ascii_clean(dec['action_id']))}] {e(ascii_clean(dec['what']))}</b> -- "
@@ -690,7 +770,7 @@ def render_brief_html(rep: dict, title: str = "", work_dir: str | None = None,
         "<table><thead><tr><th>Rank</th><th>Item</th><th>Why / Ready Draft</th><th>Owner</th><th>Action ID</th><th>Sources</th><th>Risk conf</th></tr></thead>"
         f"<tbody>{do_rows}</tbody></table>"
         "<h2>Risks</h2>"
-        "<table><thead><tr><th>Severity</th><th>Item</th><th>Slack</th><th>Source</th><th>Risk conf</th></tr></thead>"
+        "<table><thead><tr><th>Severity</th><th>Item</th><th>Days vs needed</th><th>Float left</th><th>Source</th><th>Risk conf</th></tr></thead>"
         f"<tbody>{risk_rows}</tbody></table>"
         + (
             f"<p class='meta'><b>Other project risks (out of scope):</b> "

@@ -1271,6 +1271,36 @@ def test_lateness_certainty_vs_risk_confidence_labels(ws):
     assert all(len(ln) < 100 for ln in brief.splitlines())
 
 
+def test_risk_table_days_vs_needed_float_left_and_vendor_display_names(ws):
+    from amber import render, specialists
+    events.advance(5)
+    sr = specialists.schedule_risk({})["items"]
+    assert sr
+    for it in sr:
+        lv = it.get("level")
+        if lv == "delays_activity":
+            assert it["float_left_days"] < 0 and it["slack_days"] < 0
+        elif lv == "consumes_float":
+            assert it["slack_days"] < 0 and it["float_left_days"] >= 0
+        elif lv == "ok":
+            assert it["slack_days"] >= 0 and it["float_left_days"] >= 0
+
+    ag = Agent(OfflinePlanner)
+    rep = ag.run(ag.start_job(GOAL))
+    data = render.build_brief_data(rep, work_dir=str(ws))
+    owners = [r["owner"] for r in data["do_today"]]
+    # Vendor display names used instead of hyphenated email slugs
+    assert any("Northwind Cooling" in o or "Calder Airflow" in o or "Voltera Switchgear" in o or "Halcyon" in o for o in owners)
+    assert all("-" not in o or "PM" in o for o in owners)
+
+    brief = render.render_brief(rep, work_dir=str(ws))
+    assert "Days vs needed" in brief and "Float left" in brief and "Slack" not in brief
+    assert all(len(ln) < 100 for ln in brief.splitlines())
+    html_txt = render.render_brief_html(rep, work_dir=str(ws))
+    assert "<th>Days vs needed</th>" in html_txt and "<th>Float left</th>" in html_txt
+
+
+
 
 
 

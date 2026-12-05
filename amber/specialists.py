@@ -121,6 +121,7 @@ def schedule_risk(p):
             "critical_path": a["critical"] == "Y", "level": level, "slack_days": slack,
             "working_slack_days": w_slack, "holidays_skipped": hol_cnt,
             "activity_baseline_float_days": flt,
+            "float_left_days": flt if slack >= 0 else (flt + slack),
             "history_sample_size": hist["sample_size"], "history_p50_days": hist["p50_days"],
             "history_p80_days": hist["p80_days"], "insufficient_history": hist["insufficient_history"],
             "assumed_return_date": None if has_eta else config.date_of(ret).isoformat(),
