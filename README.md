@@ -9,7 +9,7 @@
 - **Pitch Deck (master):** [docs/Amber_Computer_Pitch.pptx](docs/Amber_Computer_Pitch.pptx) (identical root copy: [Amber_Computer_Pitch.pptx](Amber_Computer_Pitch.pptx))
 - **Confidence Calibration:** [docs/CONFIDENCE.md](docs/CONFIDENCE.md)
 - **Video Script & Pre-Flight Guide:** [submission/VIDEO_SCRIPT.md](submission/VIDEO_SCRIPT.md)
-- **Verified Outputs & Benchmarks:** [outputs/examples/](outputs/examples/) · [outputs/unseen/](outputs/unseen/) · [submission/STATUS.md](submission/STATUS.md)
+- **Verified Outputs & Benchmarks:** [outputs/examples/](outputs/examples/) · [outputs/unseen/](outputs/unseen/) · [docs/EVAL.md](docs/EVAL.md) · [submission/STATUS.md](submission/STATUS.md)
 
 ## Architecture
 
@@ -153,7 +153,7 @@ amber_computer/
 │   ├── tools.py         # Registered tools with side-effect identity keys
 │   └── verifier.py      # Citation, numeric recomputation, and confidence/source verifier
 ├── data/                # Generated synthetic CSVs & scenario.json
-├── docs/                # CONFIDENCE.md, DEMO_SCRIPT.md, Amber_Computer_Pitch.pptx (master pitch deck)
+├── docs/                # CONFIDENCE.md, EVAL.md, DEMO_SCRIPT.md, Amber_Computer_Pitch.pptx (master pitch deck)
 ├── outputs/
 │   ├── examples/        # Curated offline & live Gemini example outputs
 │   └── unseen/          # Saved reports & logs from the 4 unseen LLM jobs

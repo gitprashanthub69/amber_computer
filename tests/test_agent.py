@@ -737,3 +737,18 @@ def test_messy_ingestion_xlsx_equivalence_and_llm_fallback(ws, tmp_path, monkeyp
     ]
     assert (ws_alt / "ingestion_log.json").exists()
     assert any("cost_code" in h for h in rep_alt_a["needs_human"])
+
+
+def test_eval_harness_clean_and_messy(ws):
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from scripts import eval as eval_mod
+
+    r_clean = eval_mod.evaluate_scenario(seed=0, size="small", messy=False, planner="offline")
+    r_messy = eval_mod.evaluate_scenario(seed=1, size="small", messy=True, planner="offline")
+    for row in (r_clean, r_messy):
+        assert row["late_p"] == 1.0 and row["late_r"] == 1.0
+        assert row["risk_p"] == 1.0 and row["risk_r"] == 1.0
+        assert row["short_p"] == 1.0 and row["short_r"] == 1.0
+        assert row["inj_r"] == 1.0
+        assert row["fabricated_citations"] == 0

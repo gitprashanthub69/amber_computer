@@ -528,11 +528,13 @@ def chase_submittals(day):
         call("update_plan", {"step_key": "risk_check", "title": "Assess schedule float & escalate uncertainties", "status": "in_progress"},
              "calling schedule_risk specialist"),
     ]
-    r = yield [call("call_specialist", {"name": "schedule_risk", "input": {"submittal_ids": [s["submittal_id"] for s in late]}},
-                    "rank which late submittals threaten the schedule")]
+    r = yield [call("call_specialist", {"name": "schedule_risk", "input": {}},
+                    "assess schedule float across all open submittals")]
     items = r[0]["result"]["items"]
     risks = sorted([i for i in items if i["level"] in ("consumes_float", "delays_activity")], key=lambda i: i["slack_days"])
-    noeta = [i["submittal_id"] for i in items if i["needs_human"] and i["confidence"] >= 0.5]
+    late_ids = {s["submittal_id"] for s in late}
+    noeta = [i["submittal_id"] for i in items
+             if i["needs_human"] and i["confidence"] >= 0.5 and (i["submittal_id"] in late_ids or i["level"] != "ok")]
     if noeta:
         needs.append(f"No vendor date yet for {', '.join(noeta)}: risk figures assume a 7-day return (confidence 0.65), confirm before acting")
     needs += [f"{i['submittal_id']}: {i['why']} (confidence {i['confidence']}); not estimated" for i in items if i["confidence"] < 0.5]
