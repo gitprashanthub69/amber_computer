@@ -513,7 +513,7 @@ def chase_submittals(day):
              "record step in plan"),
     ]
     r = yield [call("read_inbox", {}, "check vendor replies before chasing anyone")]
-    inbox_info = workflows.analyze_inbox_replies(r[0]["result"]["emails"])
+    inbox_info = workflows.analyze_inbox_replies((r[0].get("result") or {}).get("emails") or [])
     replies = inbox_info["replies_logged"]
     upd = [
         call("update_submittal_log", {k: u[k] for k in ("submittal_id", "status", "eta", "note")}, u["reason"])
@@ -528,7 +528,7 @@ def chase_submittals(day):
              "starting overdue scan"),
     ]
     r = yield [call("list_late_submittals", {"min_days_late": 7}, "find submittals more than a week late")]
-    late = r[0]["result"]["items"]
+    late = (r[0].get("result") or {}).get("items") or []
     plan_info = workflows.plan_late_chase(late, inbox_info, day)
     rnd = plan_info["round"]
     todo = plan_info["todo"]
@@ -553,7 +553,7 @@ def chase_submittals(day):
     ]
     r = yield [call("call_specialist", {"name": "schedule_risk", "input": {}},
                     "assess schedule float across all open submittals")]
-    items = r[0]["result"]["items"]
+    items = (r[0].get("result") or {}).get("items") or []
     risks = sorted([i for i in items if i["level"] in ("consumes_float", "delays_activity")], key=lambda i: i["slack_days"])
     late_ids = {s["submittal_id"] for s in late}
     noeta = [i["submittal_id"] for i in items
@@ -577,13 +577,15 @@ def delivery_check(day):
              "record step in plan"),
     ]
     r = yield [call("call_specialist", {"name": "delivery_shortfall", "input": {}}, "reconcile deliveries against POs")]
-    out = r[0]["result"]
+    out = r[0].get("result") or {}
+    short_items = out.get("items") or []
+    unmatched_del = out.get("unmatched_deliveries") or []
     by_vendor = {}
-    for it in out["items"]:
+    for it in short_items:
         by_vendor.setdefault(it["vendor"], []).append(it)
     yield [
         call("update_plan", {"step_key": "reconcile_pos", "title": "Reconcile deliveries against purchase orders", "status": "done",
-                             "notes": f"{len(out['items'])} shortages, {len(out['unmatched_deliveries'])} unmatched"}, "reconciled"),
+                             "notes": f"{len(short_items)} shortages, {len(unmatched_del)} unmatched"}, "reconciled"),
         call("update_plan", {"step_key": "notify_vendors", "title": "Notify vendors of short shipments", "status": "in_progress"},
              "queue shortage notifications"),
     ]
@@ -597,12 +599,12 @@ def delivery_check(day):
     pending = [s["action_id"] for s in sent if s["status"] == "pending_approval"]
     yield [call("update_plan", {"step_key": "notify_vendors", "title": "Notify vendors of short shipments",
                                 "status": "waiting_approval" if pending else "done"}, "updated notification status")]
-    needs = [f"delivery {o['delivery_id']}: {o['why']}" for o in out["unmatched_deliveries"]]
+    needs = [f"delivery {o['delivery_id']}: {o['why']}" for o in unmatched_del]
     for a in out.get("anomalies") or []:
         needs.append(f"{a['type']} ({a['po_id']} line {a['line']}): {a['why']}")
-    return {"summary": f"{len(out['items'])} short PO lines across {len(by_vendor)} vendors; "
-                       f"{len(out['unmatched_deliveries'])} unmatched delivery.",
-            "shortages": out["items"], "emails": [{"vendor": v, "status": s["status"]} for v, s in zip(by_vendor, sent)],
+    return {"summary": f"{len(short_items)} short PO lines across {len(by_vendor)} vendors; "
+                       f"{len(unmatched_del)} unmatched delivery.",
+            "shortages": short_items, "emails": [{"vendor": v, "status": s["status"]} for v, s in zip(by_vendor, sent)],
             "needs_human": needs}
 
 

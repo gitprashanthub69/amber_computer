@@ -61,12 +61,11 @@ def _has_nonempty_data(stem: str, work_dir: str) -> bool:
     if stem == "inbox.jsonl":
         p = os.path.join(work_dir, "inbox.jsonl")
         return os.path.exists(p) and os.path.getsize(p) > 0
-    for ext in ("csv", "xlsx"):
-        if os.path.exists(os.path.join(work_dir, f"{stem}.{ext}")):
-            try:
-                return len(read_table(stem)) > 0
-            except Exception:
-                return False
+    if ingest.has_table(stem, work_dir):
+        try:
+            return len(read_table(stem)) > 0
+        except Exception:
+            return False
     return False
 
 
@@ -498,13 +497,13 @@ class Agent:
                     risk_by_sid[sid] = dict(sp)
                     if sp.get("assumed_return_date"):
                         assumed_sids.append(sid)
-                elif lvl == "unknown" and sp.get("needs_human"):
-                    if not any(sid in h and ("missing" in h.lower() or "lead time" in h.lower() or "not estimating" in h.lower()) for h in needs_human):
+                elif lvl in ("unknown", "float_unknown") and sp.get("needs_human"):
+                    if not any(sid in h and ("missing" in h.lower() or "lead time" in h.lower() or "float_days" in h.lower() or "not estimating" in h.lower()) for h in needs_human):
                         needs_human.append(f"{sid}: {sp.get('why', 'missing data')} (confidence {sp.get('confidence', 0.4)}); not estimated")
             else:
                 if lvl in ("consumes_float", "delays_activity"):
                     oos_risks += 1
-                elif lvl == "unknown" and sp.get("needs_human"):
+                elif lvl in ("unknown", "float_unknown") and sp.get("needs_human"):
                     oos_escalations += 1
 
         for r in raw_risks:
@@ -627,8 +626,9 @@ class Agent:
             is_restatement = bool(sx_ids and (sx_ids & structured_ids)) and not any(t in low for t in _escalation_triggers)
             if is_restatement:
                 continue
-            if sx not in needs_human:
-                needs_human.append(sx)
+            if any(ex == sx or (len(ex) > 20 and (ex in sx or sx in ex)) for ex in needs_human):
+                continue
+            needs_human.append(sx)
 
         # Collect and deduplicate sources across kept report items + executed actions.
         sources = list(report.get("sources") or [])

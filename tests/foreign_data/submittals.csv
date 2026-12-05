@@ -1,0 +1,12 @@
+Sub No.,Description,Supplier,Email,Date Req'd,Status (A/B/C/D),Rev,Date Rec'd,Task ID,Review Days,Lead Days,CSI Section,Ball-In-Court
+S-101,Main 13.8kV Switchgear,Voltera SWGR Co.,submittals@voltera-switchgear.example,16-Nov-26,C,1,20/11/2026,MEP-SWGR-01,10,70,26 11 00,Vendor
+,,,,,,,,,,,,
+S-102,Roof-Mounted Chiller Unit,Northwind Cooling Corp,orders@northwind-cooling.example,2026-11-22,D,0,TBD,HVAC-CHLR-02,10,45,23 64 00,Vendor
+,(includes factory witness test sheets),Northwind Cooling Corp,,,,,,,,,,
+S-103,500kVA Standby Generator,Ironpeak Power LLC,bids@ironpeak-power.example,11/19/2026,Open,0,,EL-GEN-03,7,55,26 32 13,Vendor
+S-103,500kVA Standby Generator,Ironpeak Power LLC,bids@ironpeak-power.example,11/19/2026,Open,0,,EL-GEN-03,7,55,26 32 13,Vendor
+S-104,Rotary UPS Modules,Halcyon Power Systems,pm@halcyon-power.example,05-Dec,A,2,02-Dec-26,EL-UPS-05,7,35,26 33 53,Closed
+S-105,Fire Pump Assembly,Brightline Fire Systems,sales@brightline-fire.example,46345,B,1,25-Nov-26,FP-PUMP-04,7,30,21 31 00,Engineer
+S-106,Automatic Transfer Switch,Kestrel Controls,support@kestrel-controls.example,12/01/2026,Open,0,,EL-ATS-06,10,25,26 36 23,Vendor
+TOTAL,6 submittals tracked,,,,,,,,,,,
+NOTES:,Status A=Approved B=Approved as Noted C=Revise & Resubmit D=Rejected,,,,,,,,,,,

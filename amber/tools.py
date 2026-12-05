@@ -1,8 +1,8 @@
 """Tool registry. `irreversible` tools need human approval. `side_effects` tools are de-duplicated."""
-import json, os, datetime as dt
+import csv, json, os, datetime as dt
 from dataclasses import dataclass
 from typing import Callable
-from . import config, state, security, replies
+from . import config, ingest, state, security, replies
 from .dataset import read_table, write_table
 from .specialists import SPECIALISTS
 
@@ -51,7 +51,8 @@ def _append(name, rec):
           {"table": {"type": "string", "enum": TABLES}}, ["table"])
 def read_table_tool(table):
     rows = read_table(table)
-    return {"data": {"rows": rows}, "sources": [f"{table}.csv:row {r['_row']}" for r in rows]}
+    fname = ingest.table_filename(table, config.work())
+    return {"data": {"rows": rows}, "sources": [f"{fname}:row {r['_row']}" for r in rows]}
 
 
 @register("search_records", "Search across all project tables and inbox emails for a keyword or ID (case-insensitive).",
@@ -59,12 +60,14 @@ def read_table_tool(table):
 def search_records(query):
     q = (query or "").strip().lower()
     hits, srcs = [], []
+    wd = config.work()
     for t in TABLES:
-        if not any(os.path.exists(os.path.join(config.work(), f"{t}.{ext}")) for ext in ("csv", "xlsx")):
+        if not ingest.has_table(t, wd):
             continue
+        fname = ingest.table_filename(t, wd)
         for r in read_table(t):
             if any(q in str(v).lower() for k, v in r.items() if k != "_row"):
-                src = f"{t}.csv:row {r['_row']}"
+                src = f"{fname}:row {r['_row']}"
                 hits.append({"table": t, "source": src, "row": {k: v for k, v in r.items() if k != "_row"}})
                 srcs.append(src)
     inbox_path = os.path.join(config.work(), "inbox.jsonl")
@@ -83,14 +86,21 @@ def search_records(query):
           {"min_days_late": {"type": "integer"}})
 def list_late(min_days_late=7):
     today = config.date_of(state.day())
+    sub_file = ingest.table_filename("submittals", config.work())
     items = []
     for r in read_table("submittals"):
-        late = (today - dt.date.fromisoformat(r["due_date"])).days
-        if late > min_days_late and r["status"] not in ("Received", "Approved"):
+        if not r.get("due_date"):
+            continue
+        try:
+            due = dt.date.fromisoformat(r["due_date"])
+        except ValueError:
+            continue
+        late = (today - due).days
+        if late > min_days_late and not ingest.is_closed_submittal_status(r.get("status", "")):
             items.append({"submittal_id": r["submittal_id"], "package": r["package"], "spec_section": r["spec_section"],
                           "vendor": r["vendor"], "vendor_email": r["vendor_email"], "due_date": r["due_date"],
                           "days_late": late, "status": r["status"], "eta": r["eta"], "activity_id": r["activity_id"],
-                          "source": f"submittals.csv:row {r['_row']}"})
+                          "source": f"{sub_file}:row {r['_row']}"})
     return {"data": {"as_of": today.isoformat(), "items": items}, "sources": [i["source"] for i in items]}
 
 
@@ -106,7 +116,7 @@ def read_inbox():
     alerts = []
     safe_emails = []
     expected_emails = {}
-    if os.path.exists(os.path.join(config.work(), "submittals.csv")) or os.path.exists(os.path.join(config.work(), "submittals.xlsx")):
+    if ingest.has_table("submittals", config.work()):
         for sr in read_table("submittals"):
             expected_emails[sr.get("submittal_id", "")] = sr.get("vendor_email", "")
 
@@ -154,25 +164,74 @@ def send_email(to, subject, body, submittal_id="", round=1):
     return {"data": {"sent": True, "to": to}, "sources": []}
 
 
+def _update_csv_rows_in_place(csv_path: str, sid: str, new_status: str, new_eta: str, new_notes: str) -> bool:
+    if not os.path.exists(csv_path):
+        return False
+    with open(csv_path, encoding="utf-8", errors="replace", newline="") as f:
+        raw_rows = list(csv.reader(f))
+    if not raw_rows:
+        return False
+    headers = list(raw_rows[0])
+    h_map, _, _ = ingest.map_headers(headers, "submittals")
+    rev = {v: i for i, h in enumerate(headers) if (v := h_map.get(h))}
+    sid_col = rev.get("submittal_id")
+    if sid_col is None:
+        return False
+    for col in ("status", "eta", "notes"):
+        if col not in rev:
+            if (col == "eta" and not new_eta) or (col == "notes" and not new_notes):
+                continue
+            headers.append(col)
+            rev[col] = len(headers) - 1
+    body = []
+    updated = False
+    for row in raw_rows[1:]:
+        vals = list(row)
+        is_blank = not any(str(v or "").strip() for v in vals)
+        if not is_blank and len(vals) < len(headers):
+            vals.extend([""] * (len(headers) - len(vals)))
+        if not is_blank and len(vals) > sid_col and vals[sid_col].strip() == sid:
+            if "status" in rev:
+                vals[rev["status"]] = new_status
+            if new_eta and "eta" in rev:
+                vals[rev["eta"]] = new_eta
+            if new_notes and "notes" in rev:
+                vals[rev["notes"]] = new_notes
+            updated = True
+        body.append(vals)
+    if not updated:
+        return False
+    with open(csv_path, "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(headers)
+        w.writerows(body)
+    return True
+
+
 @register("update_submittal_log", "Update a submittal row (status, eta, note). Previous values are logged so it can be undone.",
           {"submittal_id": {"type": "string"}, "status": {"type": "string"},
            "eta": {"type": "string", "description": "Firm YYYY-MM-DD date ONLY if explicitly stated by vendor; leave empty if no firm date"},
            "note": {"type": "string"}},
           ["submittal_id", "status"], side_effects=True)
 def update_log(submittal_id, status, eta="", note=""):
+    wd = config.work()
+    sub_file = ingest.table_filename("submittals", wd)
     rows = read_table("submittals")
     for r in rows:
         if r["submittal_id"] == submittal_id:
             before = {k: r[k] for k in ("status", "eta", "notes")}
+            new_notes = (r["notes"] + " | " if r["notes"] else "") + note if note else r["notes"]
             r["status"] = status
             if eta:
                 r["eta"] = eta
-            if note:
-                r["notes"] = (r["notes"] + " | " if r["notes"] else "") + note
-            write_table("submittals", rows)
+            r["notes"] = new_notes
+            csv_path = os.path.join(wd, "submittals.csv")
+            if not _update_csv_rows_in_place(csv_path, submittal_id, r["status"], r["eta"], r["notes"]):
+                write_table("submittals", rows)
+                sub_file = "submittals.csv"
             return {"data": {"submittal_id": submittal_id, "before": before,
                              "after": {k: r[k] for k in ("status", "eta", "notes")}},
-                    "sources": [f"submittals.csv:row {r['_row']}"]}
+                    "sources": [f"{sub_file}:row {r['_row']}"]}
     raise ValueError(f"unknown submittal {submittal_id}")
 
 

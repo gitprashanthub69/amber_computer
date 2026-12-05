@@ -1544,6 +1544,41 @@ def test_shortages_built_exclusively_from_delivery_shortfall_ignoring_llm_extras
     }
 
 
+def test_foreign_data_registers_end_to_end(tmp_path, monkeypatch):
+    foreign_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "foreign_data")
+    work = tmp_path / "foreign_ws"
+    monkeypatch.setenv("AMBER_WORK", str(work))
+    dataset.reset_workspace(data_dir=foreign_dir)
+    state.init()
+    state.set_day(5)
+
+    subs = {r["submittal_id"]: r for r in dataset.read_table("submittals")}
+    assert set(subs) == {"S-101", "S-102", "S-103", "S-104", "S-105", "S-106"}
+    assert subs["S-101"]["package"] == "Main 13.8kV Switchgear"
+    assert subs["S-101"]["due_date"] == "2026-11-16"
+    assert subs["S-105"]["due_date"] == "2026-11-19"
+    assert "factory witness" in subs["S-102"]["notes"].lower()
+
+    sched = {r["activity_id"]: r for r in dataset.read_table("schedule")}
+    assert sched["MEP-SWGR-01"]["float_days"] == "3"
+    assert sched["HVAC-CHLR-02"]["float_days"] == "10"
+    assert sched["EL-ATS-06"]["float_days"] == ""
+
+    ag = Agent(OfflinePlanner)
+    rep_a = ag.run(ag.start_job(GOAL))
+    assert rep_a["verification"]["failed"] == []
+    assert "S-104" not in {c.get("submittal_id") if isinstance(c, dict) else c for c in rep_a["chased"]}
+    assert any("Ball-In-Court" in h for h in rep_a["needs_human"])
+    assert any("12/01/2026" in h for h in rep_a["needs_human"])
+    assert any("S-106" in h and "float_days" in h for h in rep_a["needs_human"])
+
+    rep_b = ag.run(ag.start_job("Check site deliveries against POs and flag shortages"))
+    assert rep_b["verification"]["failed"] == []
+    assert [(s["po_id"], s["line"], s["short_by"]) for s in rep_b["shortages"]] == [("PO-9001", "2", 4)]
+    assert any("PO-9003" in h and ("box" in h.lower() or "unit" in h.lower()) for h in rep_b["needs_human"])
+
+
+
 
 
 

@@ -7,8 +7,8 @@ from . import config, ingest, state, specialists
 from .dataset import read_table
 
 VERIFIER_VERSION = "1"
-ROW_RE = re.compile(r"^([A-Za-z0-9_.-]+\.csv):rows?\s+(\d+(?:\s*,\s*(?:row\s+)?\d+)*)$")
-ROWS_RE = re.compile(r"^([A-Za-z0-9_.-]+\.csv):rows?\s+(\d+)-(\d+)$")
+ROW_RE = re.compile(r"^([A-Za-z0-9_.-]+\.(?:csv|xlsx)):rows?\s+(\d+(?:\s*,\s*(?:row\s+)?\d+)*)$")
+ROWS_RE = re.compile(r"^([A-Za-z0-9_.-]+\.(?:csv|xlsx)):rows?\s+(\d+)-(\d+)$")
 INBOX_RE = re.compile(r"^inbox\.jsonl:([A-Za-z0-9_-]+)$")
 SUB_ID_RE = re.compile(r"\b(SUB-\d+)\b")
 PO_ID_RE = re.compile(r"\b(PO-\d+)\b")
@@ -21,8 +21,7 @@ QUOTED_LEAD_RE = re.compile(r"quoted\s+(\d+)\s*d(?:ay)?s?\s+lead", re.I)
 
 
 def _csv_row_count(filename: str, work_dir: str) -> int | None:
-    stem, _ = os.path.splitext(filename)
-    return ingest.count_table_rows(stem, work_dir)
+    return ingest.count_table_rows(filename, work_dir)
 
 
 def _inbox_ids(work_dir: str) -> set[str]:
@@ -82,7 +81,7 @@ def verify_citation(cite: str, work_dir: str | None = None) -> tuple[bool, str]:
 
 
 def _has_table(work_dir: str, stem: str) -> bool:
-    return any(os.path.exists(os.path.join(work_dir, f"{stem}.{ext}")) for ext in ("csv", "xlsx"))
+    return ingest.has_table(stem, work_dir)
 
 
 def _build_baselines(work_dir: str) -> dict:

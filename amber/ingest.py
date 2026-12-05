@@ -21,9 +21,12 @@ CANONICAL_HEADERS = {
         "activity_id", "review_days", "lead_time_days", "eta", "notes",
         "revision", "date_submitted", "date_returned", "reviewer", "contact_name", "vendor_phone",
     ],
-    "schedule": ["activity_id", "activity", "needed_on_site", "float_days", "critical"],
+    "schedule": [
+        "activity_id", "activity", "needed_on_site", "float_days", "critical",
+        "early_finish", "late_finish", "early_start", "late_start",
+    ],
     "purchase_orders": ["po_id", "line", "item", "vendor", "qty_ordered", "uom", "needed_on_site", "po_date"],
-    "deliveries": ["delivery_id", "po_id", "line", "qty_received", "date", "signed_by", "note"],
+    "deliveries": ["delivery_id", "po_id", "line", "qty_received", "uom", "date", "signed_by", "note"],
     "specs": ["spec_id", "package_id", "spec_section", "requirement", "required_value", "mandatory", "field", "rule"],
     "quotes": [
         "quote_id", "package_id", "submittal_id", "vendor", "vendor_email", "price_usd", "quoted_lead_days",
@@ -34,7 +37,68 @@ CANONICAL_HEADERS = {
 
 DATE_FIELDS = frozenset({
     "due_date", "eta", "date_submitted", "date_returned", "needed_on_site", "po_date", "date", "completed_date",
+    "early_finish", "late_finish", "early_start", "late_start",
 })
+
+PRIMARY_KEY_FIELDS = {
+    "submittals": "submittal_id",
+    "schedule": "activity_id",
+    "purchase_orders": "po_id",
+    "deliveries": "delivery_id",
+    "specs": "spec_id",
+    "quotes": "quote_id",
+    "history": "order_id",
+}
+
+CLOSED_SUBMITTAL_STATUSES = frozenset({"received", "approved", "a", "closed"})
+
+UOM_ALIASES = {
+    "ea": "ea", "each": "ea", "pc": "ea", "pcs": "ea", "piece": "ea", "pieces": "ea", "unit": "ea", "units": "ea",
+    "box": "box", "boxes": "box", "bx": "box",
+    "lot": "lot", "lots": "lot",
+    "set": "set", "sets": "set",
+    "ft": "ft", "foot": "ft", "feet": "ft",
+    "m": "m", "meter": "m", "meters": "m",
+}
+
+SHEET_SYNONYMS = {
+    "submittals": {"submittals", "submittal", "submittal_log", "submittal_register"},
+    "schedule": {"schedule", "master_schedule", "cpm", "activities"},
+    "purchase_orders": {"purchase_orders", "po", "pos", "po_log", "purchase_order_log", "orders"},
+    "deliveries": {"deliveries", "delivery", "site_deliveries", "receipts", "receiving", "grn"},
+    "specs": {"specs", "specifications"},
+    "quotes": {"quotes", "bids"},
+    "history": {"history", "lead_history"},
+}
+
+TABLE_HEADER_SYNONYMS = {
+    "submittals": {
+        "sub_no": "submittal_id",
+        "sub_num": "submittal_id",
+        "description": "package",
+        "date_req_d": "due_date",
+        "date_reqd": "due_date",
+        "date_required": "due_date",
+        "req_date": "due_date",
+        "date_rec_d": "date_returned",
+        "date_recd": "date_returned",
+        "received_date": "date_returned",
+        "status_a_b_c_d": "status",
+        "status_code": "status",
+        "fab_lead": "lead_time_days",
+        "lead_time": "lead_time_days",
+        "lead_days": "lead_time_days",
+    },
+    "schedule": {
+        "ef": "early_finish",
+        "lf": "late_finish",
+        "es": "early_start",
+        "ls": "late_start",
+        "activity_description": "activity",
+    },
+}
+
+_SUMMARY_ROW_RE = re.compile(r"^(?:total|subtotal|grand\s+total|notes?|legend|summary|\*+)\b[:\s-]*", re.I)
 
 CANONICAL_VENDORS = [
     "Voltera Switchgear Co.",
@@ -110,6 +174,20 @@ BLANK_TOKENS = frozenset({"", "n/a", "na", "none", "null", "-", "--", "tbd"})
 
 def _norm_header(h: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", (h or "").strip().lower()).strip("_")
+
+
+def is_closed_submittal_status(val: str) -> bool:
+    """Return True if a submittal status represents an approved/closed submittal (canonical or A/B)."""
+    s = re.sub(r"\s+", " ", (val or "").strip().lower())
+    return s in CLOSED_SUBMITTAL_STATUSES
+
+
+def normalize_uom(val: str) -> str:
+    """Normalize common unit-of-measure tokens (EA, ea., pcs -> ea) without inventing conversions."""
+    s = re.sub(r"[^a-z0-9]+", "", (val or "").strip().lower())
+    if not s:
+        return ""
+    return UOM_ALIASES.get(s, s)
 
 
 def normalize_date(val, default_year: int | None = None) -> str:
@@ -202,8 +280,9 @@ def normalize_vendor(raw_name: str, candidates: list[str] | None = None) -> tupl
 
 
 def map_headers(raw_headers: list[str], table_name: str, llm_mapper=None) -> tuple[dict[str, str], list[dict], list[str]]:
-    """Map raw column names to canonical table headers via exact match, synonyms, then optional LLM fallback."""
+    """Map raw column names to canonical table headers via exact match, table/global synonyms, then optional LLM fallback."""
     canon = set(CANONICAL_HEADERS.get(table_name, []))
+    table_syn = TABLE_HEADER_SYNONYMS.get(table_name, {})
     mapping = {}
     logs = []
     unmapped = []
@@ -211,6 +290,7 @@ def map_headers(raw_headers: list[str], table_name: str, llm_mapper=None) -> tup
 
     for raw in raw_headers:
         nr = _norm_header(raw)
+        stripped_parens = _norm_header(re.sub(r"\([^)]*\)", "", raw or ""))
         if raw in canon and raw not in used_canon:
             mapping[raw] = raw
             used_canon.add(raw)
@@ -219,11 +299,28 @@ def map_headers(raw_headers: list[str], table_name: str, llm_mapper=None) -> tup
             mapping[raw] = nr
             used_canon.add(nr)
             logs.append({"raw": raw, "canonical": nr, "confidence": 0.98, "method": "normalized_exact"})
+        elif nr in table_syn and table_syn[nr] in canon and table_syn[nr] not in used_canon:
+            target = table_syn[nr]
+            mapping[raw] = target
+            used_canon.add(target)
+            logs.append({"raw": raw, "canonical": target, "confidence": 0.95, "method": "table_synonym"})
         elif nr in HEADER_SYNONYMS and HEADER_SYNONYMS[nr] in canon and HEADER_SYNONYMS[nr] not in used_canon:
             target = HEADER_SYNONYMS[nr]
             mapping[raw] = target
             used_canon.add(target)
             logs.append({"raw": raw, "canonical": target, "confidence": 0.95, "method": "synonym"})
+        elif stripped_parens and stripped_parens in canon and stripped_parens not in used_canon:
+            mapping[raw] = stripped_parens
+            used_canon.add(stripped_parens)
+            logs.append({"raw": raw, "canonical": stripped_parens, "confidence": 0.92, "method": "paren_stripped"})
+        elif stripped_parens and (stripped_parens in table_syn or stripped_parens in HEADER_SYNONYMS):
+            target = table_syn.get(stripped_parens) or HEADER_SYNONYMS.get(stripped_parens)
+            if target in canon and target not in used_canon:
+                mapping[raw] = target
+                used_canon.add(target)
+                logs.append({"raw": raw, "canonical": target, "confidence": 0.9, "method": "paren_synonym"})
+            else:
+                unmapped.append(raw)
         else:
             unmapped.append(raw)
 
@@ -250,12 +347,73 @@ def map_headers(raw_headers: list[str], table_name: str, llm_mapper=None) -> tup
     return mapping, logs, unmapped
 
 
-def _read_xlsx_rows(path: str) -> tuple[list[str], list[list[str]]]:
+def _list_xlsx_sheets(path: str) -> list[str]:
     if openpyxl is not None:
         try:
             wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
-            ws = wb.active
-            all_rows = [["" if v is None else str(v) for v in row] for row in ws.iter_rows(values_only=True)]
+            names = list(wb.sheetnames)
+            wb.close()
+            return names
+        except Exception:
+            pass
+    try:
+        with zipfile.ZipFile(path) as zf:
+            if "xl/workbook.xml" in zf.namelist():
+                root = ET.fromstring(zf.read("xl/workbook.xml"))
+                names = [el.attrib.get("name", "") for el in root.iter()
+                         if (el.tag.endswith("}sheet") or el.tag == "sheet") and el.attrib.get("name")]
+                if names:
+                    return names
+    except Exception:
+        pass
+    return []
+
+
+def _resolve_xlsx_sheet_xml(zf: zipfile.ZipFile, sheet_name: str | None) -> str | None:
+    sheet_paths = sorted(n for n in zf.namelist() if n.startswith("xl/worksheets/sheet") and n.endswith(".xml"))
+    if not sheet_paths:
+        return None
+    if not sheet_name or "xl/workbook.xml" not in zf.namelist():
+        return sheet_paths[0]
+    try:
+        wb_root = ET.fromstring(zf.read("xl/workbook.xml"))
+        rel_map = {}
+        if "xl/_rels/workbook.xml.rels" in zf.namelist():
+            rels_root = ET.fromstring(zf.read("xl/_rels/workbook.xml.rels"))
+            for rel in rels_root.iter():
+                rid = rel.attrib.get("Id")
+                tgt = rel.attrib.get("Target", "")
+                if rid and tgt:
+                    tgt = tgt.lstrip("/")
+                    if not tgt.startswith("xl/"):
+                        tgt = f"xl/{tgt}"
+                    rel_map[rid] = tgt
+        for el in wb_root.iter():
+            if (el.tag.endswith("}sheet") or el.tag == "sheet") and el.attrib.get("name") == sheet_name:
+                rid = next((v for k, v in el.attrib.items() if k == "r:id" or k.endswith("}id")), "")
+                if rid in rel_map and rel_map[rid] in zf.namelist():
+                    return rel_map[rid]
+    except Exception:
+        pass
+    return sheet_paths[0]
+
+
+def _cell_str(v) -> str:
+    if v is None:
+        return ""
+    if isinstance(v, dt.datetime):
+        return v.date().isoformat()
+    if isinstance(v, dt.date):
+        return v.isoformat()
+    return str(v)
+
+
+def _read_xlsx_rows(path: str, sheet_name: str | None = None) -> tuple[list[str], list[list[str]]]:
+    if openpyxl is not None:
+        try:
+            wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+            ws = wb[sheet_name] if (sheet_name and sheet_name in wb.sheetnames) else wb.active
+            all_rows = [[_cell_str(v) for v in row] for row in ws.iter_rows(values_only=True)]
             wb.close()
             return (all_rows[0], all_rows[1:]) if all_rows else ([], [])
         except Exception:
@@ -269,10 +427,10 @@ def _read_xlsx_rows(path: str) -> tuple[list[str], list[list[str]]]:
             for si in root.iter():
                 if si.tag.endswith("}si") or si.tag == "si":
                     shared.append("".join(t.text or "" for t in si.iter() if t.tag.endswith("}t") or t.tag == "t"))
-        sheet_names = sorted(n for n in zf.namelist() if n.startswith("xl/worksheets/sheet") and n.endswith(".xml"))
-        if not sheet_names:
+        target_xml = _resolve_xlsx_sheet_xml(zf, sheet_name)
+        if not target_xml:
             return [], []
-        sroot = ET.fromstring(zf.read(sheet_names[0]))
+        sroot = ET.fromstring(zf.read(target_xml))
 
         def _col_idx(ref: str) -> int:
             letters = "".join(ch for ch in ref if ch.isalpha()).upper()
@@ -305,45 +463,104 @@ def _read_xlsx_rows(path: str) -> tuple[list[str], list[list[str]]]:
         return (parsed_rows[0], parsed_rows[1:]) if parsed_rows else ([], [])
 
 
+def find_table_source(name: str, work_dir: str | None = None) -> tuple[str, str, str | None] | None:
+    """Resolve CSV, single-sheet XLSX, or matching sheet inside any multi-sheet XLSX in work_dir."""
+    wd = work_dir or config.work()
+    if not os.path.isdir(wd):
+        return None
+    csv_p = os.path.join(wd, f"{name}.csv")
+    if os.path.exists(csv_p):
+        return ("csv", csv_p, None)
+    aliases = SHEET_SYNONYMS.get(name, {_norm_header(name)})
+    xlsx_p = os.path.join(wd, f"{name}.xlsx")
+    if os.path.exists(xlsx_p):
+        sheets = _list_xlsx_sheets(xlsx_p)
+        matched = next((s for s in sheets if _norm_header(s) in aliases), None)
+        return ("xlsx", xlsx_p, matched)
+    for fname in sorted(os.listdir(wd)):
+        if fname.lower().endswith(".xlsx"):
+            fpath = os.path.join(wd, fname)
+            for s in _list_xlsx_sheets(fpath):
+                if _norm_header(s) in aliases:
+                    return ("xlsx", fpath, s)
+    return None
+
+
+def has_table(name: str, work_dir: str | None = None) -> bool:
+    """Return True if a logical table exists as CSV or XLSX (including multi-sheet workbooks)."""
+    return find_table_source(name, work_dir) is not None
+
+
+def table_filename(name: str, work_dir: str | None = None) -> str:
+    """Return actual workspace filename backing a logical table (e.g. 'submittals.csv' or 'procurement_log.xlsx')."""
+    src = find_table_source(name, work_dir)
+    return os.path.basename(src[1]) if src else f"{name}.csv"
+
+
 def count_table_rows(name: str, work_dir: str) -> int | None:
-    """Count total data rows in CSV or XLSX file for verifier bounds checking."""
+    """Count total data rows in CSV or XLSX file/sheet for verifier bounds checking."""
+    stem, ext = os.path.splitext(name)
+    if ext.lower() == ".csv":
+        name = stem
+    elif ext.lower() == ".xlsx":
+        xlsx_direct = os.path.join(work_dir, name)
+        if os.path.exists(xlsx_direct):
+            sheets = _list_xlsx_sheets(xlsx_direct) or [None]
+            return max((len(_read_xlsx_rows(xlsx_direct, s)[1]) for s in sheets), default=0)
+        name = stem
+
     csv_p = os.path.join(work_dir, f"{name}.csv")
     if os.path.exists(csv_p):
-        with open(csv_p, encoding="utf-8", errors="replace") as f:
-            return sum(1 for _ in csv.DictReader(f))
+        with open(csv_p, encoding="utf-8", errors="replace", newline="") as f:
+            total = sum(1 for _ in csv.reader(f))
+        return max(0, total - 1)
     xlsx_p = os.path.join(work_dir, f"{name}.xlsx")
     if os.path.exists(xlsx_p):
-        _, body = _read_xlsx_rows(xlsx_p)
+        sheets = _list_xlsx_sheets(xlsx_p) or [None]
+        return max((len(_read_xlsx_rows(xlsx_p, s)[1]) for s in sheets), default=0)
+    src = find_table_source(name, work_dir)
+    if src and src[0] == "xlsx":
+        _, body = _read_xlsx_rows(src[1], src[2])
         return len(body)
     return None
 
 
-def load_table(name: str, work_dir: str | None = None, llm_mapper=None) -> list[dict]:
-    """Load CSV or XLSX table with header mapping, date normalization, fuzzy vendor cleanup, and dedup."""
-    wd = work_dir or config.work()
-    csv_p = os.path.join(wd, f"{name}.csv")
-    xlsx_p = os.path.join(wd, f"{name}.xlsx")
+_SLASH_DATE_RE = re.compile(r"^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$")
 
-    if os.path.exists(csv_p):
-        with open(csv_p, encoding="utf-8", errors="replace", newline="") as f:
+
+def load_table(name: str, work_dir: str | None = None, llm_mapper=None) -> list[dict]:
+    """Load CSV or XLSX table with header mapping, date/unit normalization, continuation cleanup, and audit logging."""
+    wd = work_dir or config.work()
+    src = find_table_source(name, wd)
+    if src is None:
+        raise FileNotFoundError(f"missing table {name}.csv or {name}.xlsx in {wd}")
+    kind, src_path, sheet_name = src
+    if kind == "csv":
+        with open(src_path, encoding="utf-8", errors="replace", newline="") as f:
             raw_rows_list = list(csv.reader(f))
         raw_headers = raw_rows_list[0] if raw_rows_list else []
         body_rows = raw_rows_list[1:] if len(raw_rows_list) > 1 else []
-    elif os.path.exists(xlsx_p):
-        raw_headers, body_rows = _read_xlsx_rows(xlsx_p)
     else:
-        raise FileNotFoundError(f"missing table {name}.csv or {name}.xlsx in {wd}")
+        raw_headers, body_rows = _read_xlsx_rows(src_path, sheet_name=sheet_name)
 
     h_map, h_logs, unmapped = map_headers(raw_headers, name, llm_mapper=llm_mapper)
     canon_defaults = CANONICAL_HEADERS.get(name, [])
+    pk_field = PRIMARY_KEY_FIELDS.get(name, "")
 
     out = []
     seen_exact = set()
     vendor_logs = []
     dup_count = 0
+    skipped_notes = 0
+    merged_continuations = 0
+    invalid_dates = []
+    ambig_slash_cells = []
+    saw_dmy = False
+    saw_mdy = False
+    derived_float_rows = []
+    missing_key_rows = []
 
     for row_idx, raw_vals in enumerate(body_rows, start=2):
-        # Pad/align row values safely
         if not any(str(v or "").strip() for v in raw_vals):
             continue
         rec = {c: "" for c in canon_defaults}
@@ -355,9 +572,65 @@ def load_table(name: str, work_dir: str | None = None, llm_mapper=None) -> list[
             if canon_col:
                 rec[canon_col] = val
 
+        # Filter trailing notes/totals rows cleanly without treating them as entities
+        pk_val = rec.get(pk_field, "") if pk_field else ""
+        first_txt = next((str(v or "").strip() for v in raw_vals if str(v or "").strip()), "")
+        if (pk_val and _SUMMARY_ROW_RE.match(pk_val)) or (not pk_val and _SUMMARY_ROW_RE.match(first_txt)):
+            skipped_notes += 1
+            continue
+
+        # Handle merged-cell style continuation rows (blank PK following an entity row)
+        if pk_field and not pk_val:
+            cont_text = " ".join(
+                str(rec.get(k) or "").strip()
+                for k in ("package", "item", "activity", "notes", "note")
+                if str(rec.get(k) or "").strip()
+            )
+            has_struct_vals = any(
+                str(rec.get(k) or "").strip()
+                for k in ("due_date", "status", "needed_on_site", "qty_ordered", "qty_received", "line")
+            )
+            if out and cont_text and not has_struct_vals:
+                target_field = "notes" if "notes" in out[-1] else ("note" if "note" in out[-1] else None)
+                if target_field:
+                    prev_txt = out[-1].get(target_field, "")
+                    out[-1][target_field] = (f"{prev_txt} | {cont_text}" if prev_txt else cont_text)
+                merged_continuations += 1
+                continue
+            missing_key_rows.append(row_idx)
+            continue
+
         for df in DATE_FIELDS:
             if df in rec and rec[df]:
-                rec[df] = normalize_date(rec[df])
+                raw_d = rec[df]
+                msl = _SLASH_DATE_RE.match(raw_d)
+                if msl:
+                    a, b = int(msl.group(1)), int(msl.group(2))
+                    if a > 12 and b <= 12:
+                        saw_dmy = True
+                    elif b > 12 and a <= 12:
+                        saw_mdy = True
+                    elif 1 <= a <= 12 and 1 <= b <= 12:
+                        ambig_slash_cells.append({"row": row_idx, "field": df, "raw": raw_d})
+                norm_d = normalize_date(raw_d)
+                if not re.match(r"^\d{4}-\d{2}-\d{2}$", norm_d):
+                    invalid_dates.append({"row": row_idx, "field": df, "raw": raw_d})
+                    rec[df] = ""
+                else:
+                    rec[df] = norm_d
+
+        if "uom" in rec and rec["uom"]:
+            rec["uom"] = normalize_uom(rec["uom"])
+
+        if name == "schedule" and not str(rec.get("float_days") or "").strip():
+            ef, lf = rec.get("early_finish", ""), rec.get("late_finish", "")
+            es, ls = rec.get("early_start", ""), rec.get("late_start", "")
+            if ef and lf:
+                rec["float_days"] = str((dt.date.fromisoformat(lf) - dt.date.fromisoformat(ef)).days)
+                derived_float_rows.append(row_idx)
+            elif es and ls:
+                rec["float_days"] = str((dt.date.fromisoformat(ls) - dt.date.fromisoformat(es)).days)
+                derived_float_rows.append(row_idx)
 
         if "vendor" in rec and rec["vendor"]:
             raw_v = rec["vendor"]
@@ -375,15 +648,30 @@ def load_table(name: str, work_dir: str | None = None, llm_mapper=None) -> list[
         rec["_row"] = row_idx
         out.append(rec)
 
-    # Persist non-trivial mapping/fuzzy/unmapped events cleanly for audit & needs_human
+    ambiguous_dates = ambig_slash_cells if (saw_mdy and ambig_slash_cells) else []
+
     non_exact = [l for l in h_logs if l["method"] not in ("exact", "normalized_exact")]
-    if non_exact or vendor_logs or dup_count:
-        _record_ingest_event(wd, name, h_logs=non_exact, unmapped=unmapped, vendor_logs=vendor_logs, dup_count=dup_count)
+    if (non_exact or vendor_logs or dup_count or skipped_notes or merged_continuations
+            or invalid_dates or ambiguous_dates or derived_float_rows or missing_key_rows or sheet_name):
+        _record_ingest_event(
+            wd, name, h_logs=non_exact, unmapped=unmapped, vendor_logs=vendor_logs, dup_count=dup_count,
+            extra={
+                "source_file": os.path.basename(src_path),
+                "sheet_name": sheet_name,
+                "skipped_note_rows": skipped_notes,
+                "merged_continuation_rows": merged_continuations,
+                "invalid_dates": invalid_dates[:20],
+                "ambiguous_dates": ambiguous_dates[:20],
+                "mixed_slash_date_formats": bool(saw_dmy and saw_mdy),
+                "derived_float_rows": derived_float_rows[:50],
+                "missing_key_rows": missing_key_rows[:20],
+            },
+        )
 
     return out
 
 
-def _record_ingest_event(work_dir: str, table: str, h_logs: list, unmapped: list, vendor_logs: list, dup_count: int):
+def _record_ingest_event(work_dir: str, table: str, h_logs: list, unmapped: list, vendor_logs: list, dup_count: int, extra: dict | None = None):
     path = os.path.join(work_dir, "ingestion_log.json")
     data = {}
     if os.path.exists(path):
@@ -392,18 +680,21 @@ def _record_ingest_event(work_dir: str, table: str, h_logs: list, unmapped: list
                 data = json.load(f)
         except Exception:
             data = {}
-    data[table] = {
+    entry = {
         "header_mappings": h_logs,
         "unmapped_columns": unmapped,
         "vendor_matches": vendor_logs[:30],
         "duplicates_removed": dup_count,
     }
+    if extra:
+        entry.update({k: v for k, v in extra.items() if v})
+    data[table] = entry
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
 
 
 def get_human_warnings(work_dir: str | None = None) -> list[str]:
-    """Return human-attention alerts for unmapped columns or low-confidence vendor/header matches."""
+    """Return human-attention alerts for unmapped columns, ambiguous dates, or low-confidence matches."""
     wd = work_dir or config.work()
     path = os.path.join(wd, "ingestion_log.json")
     if not os.path.exists(path):
@@ -417,6 +708,17 @@ def get_human_warnings(work_dir: str | None = None) -> list[str]:
     for table, info in sorted(data.items()):
         for col in info.get("unmapped_columns") or []:
             alerts.append(f"Ingestion: unmapped column {col!r} in {table}; verify manually")
+        for ad in info.get("ambiguous_dates") or []:
+            kind = "mixed DD/MM and MM/DD formats" if info.get("mixed_slash_date_formats") else "MM/DD present in sheet"
+            alerts.append(
+                f"Ingestion: ambiguous slash date {ad.get('raw')!r} in {table} row {ad.get('row')} ({kind}); confirm month/day order"
+            )
+        for iv in info.get("invalid_dates") or []:
+            alerts.append(
+                f"Ingestion: unparseable date {iv.get('raw')!r} in {table} row {iv.get('row')} ({iv.get('field')}); left blank"
+            )
+        for mr in info.get("missing_key_rows") or []:
+            alerts.append(f"Ingestion: row {mr} in {table} missing primary identifier; skipped")
         for vm in info.get("vendor_matches") or []:
             if vm.get("confidence", 1.0) < 0.75:
                 alerts.append(
