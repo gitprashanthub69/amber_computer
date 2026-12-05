@@ -582,7 +582,7 @@ def test_render_brief_ascii_files_and_mcp(ws, tmp_path):
     txt = render.render_brief(rep_u)
     assert txt.isascii()
     lines = txt.splitlines()
-    assert all(len(ln) < 100 for ln in lines)
+    assert all(len(ln) <= 100 for ln in lines)
     for hdr in ("AMBER BRIEF", "VERDICT:", "DO TODAY", "RISKS:", "NEEDS YOUR DECISION:", "WHAT CHANGED:", "SECURITY / TRUST:", "Emails sent this job:"):
         assert hdr in txt
 
@@ -595,7 +595,7 @@ def test_render_brief_ascii_files_and_mcp(ws, tmp_path):
 
     st = mcp_server.job_status(job)
     assert st["brief_text"] and st["brief_text"].isascii()
-    assert all(len(ln) < 100 for ln in st["brief_text"].splitlines())
+    assert all(len(ln) <= 100 for ln in st["brief_text"].splitlines())
 
 
 def test_parametric_dataset_slug_write_table_and_injections(ws, tmp_path, monkeypatch):
@@ -837,7 +837,7 @@ def test_escalation_ladder_cooldown_history_p50_p80_and_working_days(ws):
     assert "SUB-004" not in sub_ids_chased  # already replied with ETA
     brief = render.render_brief(rep)
     assert "draft:" in brief and "src:" in brief
-    assert all(len(ln) < 100 for ln in brief.splitlines())
+    assert all(len(ln) <= 100 for ln in brief.splitlines())
 
 
 def test_schema_contract_and_package_entrypoints(ws, tmp_path, monkeypatch):
@@ -1108,7 +1108,7 @@ def test_vendor_scoped_job_filters_other_vendors_and_summarizes_out_of_scope(ws)
     brief = render.render_brief(rep, work_dir=str(ws))
     oos_lines = [ln for ln in brief.splitlines() if ln.startswith("Other project risks (out of scope):")]
     assert len(oos_lines) == 1
-    assert all(len(ln) < 100 for ln in brief.splitlines())
+    assert all(len(ln) <= 100 for ln in brief.splitlines())
 
 
 def test_arbitrary_synthetic_vendor_scope_and_project_wide_unscoped(ws):
@@ -1270,7 +1270,7 @@ def test_lateness_certainty_vs_risk_confidence_labels(ws):
     # DO TODAY brief shows both Risk conf header and Late: certain (date-based)
     brief = render.render_brief(rep, work_dir=str(ws))
     assert "Risk conf" in brief and "Late: certain (date-based)" in brief
-    assert all(len(ln) < 100 for ln in brief.splitlines())
+    assert all(len(ln) <= 100 for ln in brief.splitlines())
 
 
 def test_risk_table_days_vs_needed_float_left_and_vendor_display_names(ws):
@@ -1297,7 +1297,7 @@ def test_risk_table_days_vs_needed_float_left_and_vendor_display_names(ws):
 
     brief = render.render_brief(rep, work_dir=str(ws))
     assert "Days vs needed" in brief and "Float left" in brief and "Slack" not in brief
-    assert all(len(ln) < 100 for ln in brief.splitlines())
+    assert all(len(ln) <= 100 for ln in brief.splitlines())
     html_txt = render.render_brief_html(rep, work_dir=str(ws))
     assert "<th>Days vs needed</th>" in html_txt and "<th>Float left</th>" in html_txt
 
@@ -1309,7 +1309,7 @@ def test_cli_day_flag_and_no_events_applied_header(ws, monkeypatch, capsys):
     out0 = capsys.readouterr().out
     assert "no events applied yet" in out0
     assert "Day 0 (2026-12-01)" in out0
-    assert all(len(ln) < 100 for ln in out0.splitlines())
+    assert all(len(ln) <= 100 for ln in out0.splitlines())
 
     # 2) Passing --day 5 advances workspace before running and removes the warning
     monkeypatch.setattr(sys, "argv", ["amber", "run", "Reconcile deliveries against POs", "--planner", "offline", "--day", "5"])
@@ -1438,6 +1438,23 @@ def test_do_today_skips_redundant_human_rows_and_caps_at_one(ws):
     assert len(human_rows) == 1
     assert "D-06" in human_rows[0]["why"] and "SUB-008" in human_rows[0]["why"]
     assert "SUB-001" not in human_rows[0]["why"] and "Q-01" not in human_rows[0]["why"]
+
+
+def test_word_boundary_truncation_and_full_100_col_vendor_item_names(ws):
+    from amber import render
+    assert render._trunc("SUB-001 Switchgear 480V", 21) == "SUB-001 Switchgear..."
+    assert render._trunc("Northwind Cooling", 16) == "Northwind..."
+    assert render._trunc("Voltera Switchgear Co.", 22) == "Voltera Switchgear Co."
+
+    events.advance(5)
+    ag = Agent(OfflinePlanner)
+    rep = ag.run(ag.start_job("Evaluate 480V switchgear vendor quotes against project specs and schedule and catch conflicts"))
+    brief = render.render_brief(rep, work_dir=str(ws))
+    assert "Voltera Switchgear Co." in brief
+    assert "SUB-001 Switchgear 480V" in brief
+    assert any(len(ln) == 100 for ln in brief.splitlines())
+    assert all(len(ln) <= 100 for ln in brief.splitlines())
+
 
 
 

@@ -15,7 +15,7 @@ try:
 except ImportError:
     _RichConsole = None
 
-MAX_LINE = 96
+MAX_LINE = 100
 
 
 def ensure_utf8_stdio() -> None:
@@ -58,7 +58,37 @@ def _trunc(text, width: int) -> str:
         return s
     if width <= 3:
         return s[:width]
-    return s[: width - 3] + "..."
+    limit = width - 3
+    cut = s[:limit]
+    if len(s) > limit and s[limit] != " ":
+        sp = cut.rfind(" ")
+        if sp > 0 and sp >= max(4, limit // 3):
+            cut = cut[:sp]
+    cut = cut.rstrip(" ,;:-/")
+    return (cut or s[:limit]) + "..."
+
+
+def _shorten_why(why: str, item: str = "", owner: str = "") -> str:
+    """Compact common verbose DO TODAY Why phrasing while keeping key metrics intact."""
+    s = ascii_clean(why)
+    s = s.replace("delays_activity (", "delays activity (")
+    s = s.replace("consumes_float (", "consumes float (")
+    s = re.sub(r"^Round\s+(\d+)\s+chase:\s+submittal\s+[A-Z0-9-]+\s+is\s+", r"R\1 chase: ", s, flags=re.I)
+    s = re.sub(r"\s*\(no vendor reply yet\)", " (no reply)", s, flags=re.I)
+    s = re.sub(r"^Spec\s+non_compliant:\s*", "Spec fail: ", s, flags=re.I)
+    s = re.sub(r"^Spec\s+incomplete:\s*", "Incomplete: ", s, flags=re.I)
+    if owner and len(owner) > 4:
+        s = re.sub(rf"\b{re.escape(ascii_clean(owner))}\b\s*(?:\([^)]*\))?\s*", "", s)
+    s = re.sub(r"\bis non-compliant for package\s+[A-Z0-9_-]+\s+due to\s+", "", s, flags=re.I)
+    s = re.sub(r"\bShort-circuit withstand rating:\s*", "", s, flags=re.I)
+    s = re.sub(r"\bEnclosure rating:\s*", "", s, flags=re.I)
+    s = re.sub(r"\bquoted\s+'([^']+)'\s+vs required\s+'([^']+)'", r"\1 vs \2", s, flags=re.I)
+    s = re.sub(r"quoted\s+(\d+d)\s+lead time conflicts with submittal baseline\s+(\d+d)\s*\((\d+d gap)\)", r"\1 vs \2 lead (\3)", s, flags=re.I)
+    s = re.sub(r";\s*insufficient history[^;]*", "", s, flags=re.I)
+    s = re.sub(r"\s*\(([^)]+)\)\s*$", r": \1", s) if s.startswith("short by ") else s
+    s = s.replace("lead time or schedule activity missing; not estimating (confidence 0.4); not estimated", "missing lead time/sched")
+    s = s.replace("chase email rejected by approver, handle manually", "chase rejected")
+    return " ".join(s.split())
 
 
 def _wrap_lines(text: str, prefix: str = "", subsequent: str = "  ", width: int = MAX_LINE) -> list[str]:
@@ -594,11 +624,12 @@ def _colorize(text: str, level: str, use_color: bool) -> str:
 def render_brief(rep: dict, title: str = "", work_dir: str | None = None,
                  emails_sent: int | None = None, duplicates: int | None = None,
                  elapsed_seconds: float | None = None, use_color: bool = False) -> str:
-    """Render an 8-section ASCII brief with every line strictly under 100 characters."""
+    """Render an 8-section ASCII brief using up to 100 columns per line."""
     d = build_brief_data(rep, title=title, work_dir=work_dir, emails_sent=emails_sent,
                          duplicates=duplicates, elapsed_seconds=elapsed_seconds)
     out = []
-    bar = "=" * 96
+    bar = "=" * MAX_LINE
+    sep = "-" * MAX_LINE
     out.append(bar)
     out.append(_trunc(f"AMBER BRIEF | Job #{d['job_id']}: {d['title']}", MAX_LINE))
     out.append(_trunc(
@@ -607,21 +638,22 @@ def render_brief(rep: dict, title: str = "", work_dir: str | None = None,
     ))
     if not d["events_applied"]:
         out.append("Events: no events applied yet (day 0 baseline; pass --day N or advance)")
-    out.append("-" * 96)
+    out.append(sep)
     out.extend(_wrap_lines(d["verdict"], prefix="VERDICT: ", subsequent="         "))
 
     # 3. DO TODAY
     out.append("")
     out.append("DO TODAY (max 5):")
-    out.append(f"{'Rank':<4} {'Item':<18} {'Why':<37} {'Owner':<17} {'ActID':<6} {'Risk conf':<9}")
-    out.append("-" * 96)
+    out.append(f"{'#':<2} {'Item':<23} {'Why':<33} {'Owner':<22} {'ActID':<6} {'Risk conf':<9}")
+    out.append(sep)
     if d["do_today"]:
         for r in d["do_today"]:
+            short_why = _shorten_why(r["why"], item=r["item"], owner=r["owner"])
             line = (
-                f"{str(r['rank']):<4} "
-                f"{_trunc(r['item'], 18):<18} "
-                f"{_trunc(r['why'], 37):<37} "
-                f"{_trunc(r['owner'], 17):<17} "
+                f"{str(r['rank']):<2} "
+                f"{_trunc(r['item'], 23):<23} "
+                f"{_trunc(short_why, 33):<33} "
+                f"{_trunc(r['owner'], 22):<22} "
                 f"{_trunc(r['action_id'], 6):<6} "
                 f"{str(r['confidence']):<9}"
             )
@@ -642,8 +674,8 @@ def render_brief(rep: dict, title: str = "", work_dir: str | None = None,
     # 4. RISKS
     out.append("")
     out.append("RISKS:")
-    out.append(f"{'Severity':<11} {'Item':<26} {'Days vs needed':<14} {'Float left':<10} {'Source':<21} {'Risk conf':<9}")
-    out.append("-" * 96)
+    out.append(f"{'Severity':<11} {'Item':<30} {'Days vs needed':<14} {'Float left':<10} {'Source':<21} {'Risk conf':<9}")
+    out.append(sep)
     if d["risks"]:
         for r in d["risks"]:
             sev = _severity_label(r.get("level", ""))
@@ -654,7 +686,7 @@ def render_brief(rep: dict, title: str = "", work_dir: str | None = None,
             src = ", ".join((r.get("sources") or [])[:1]) or "-"
             line = (
                 f"{_trunc(sev, 11):<11} "
-                f"{_trunc(item, 26):<26} "
+                f"{_trunc(item, 30):<30} "
                 f"{_trunc(dvn, 14):<14} "
                 f"{_trunc(fl_str, 10):<10} "
                 f"{_trunc(src, 21):<21} "
@@ -692,7 +724,7 @@ def render_brief(rep: dict, title: str = "", work_dir: str | None = None,
 
     # 8. FOOTER
     out.append("")
-    out.append("-" * 96)
+    out.append(sep)
     ac = d["action_counts"]
     act_str = f"done={ac.get('done', 0)} pending={ac.get('pending_approval', 0)} rejected={ac.get('rejected', 0)}"
     out.append(_trunc(
@@ -864,8 +896,8 @@ def write_brief_files(rep: dict, out_dir: str = "outputs", title: str = "", work
 
 
 def render_approval_card(ctx: dict) -> str:
-    """Format a pending irreversible action card in clean ASCII under 100 chars per line."""
-    sep = "-" * 96
+    """Format a pending irreversible action card in clean ASCII up to 100 cols per line."""
+    sep = "-" * MAX_LINE
     srcs = ascii_clean(", ".join(ctx.get("sources") or []) or "(none)")
     lines = [
         sep,
