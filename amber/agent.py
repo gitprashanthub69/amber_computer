@@ -172,8 +172,11 @@ class Agent:
         actions = state.list_actions(job_id)
         pend = state.pending(job_id)
         counts = {}
+        emails_sent_job = 0
         for a in actions:
             counts[a["status"]] = counts.get(a["status"], 0) + 1
+            if a["tool"] == "send_email" and a["status"] == "done":
+                emails_sent_job += 1
 
         idx = scope_mod.build_entity_index(config.work())
         raw_scope = report.get("scope") if isinstance(report.get("scope"), dict) else None
@@ -415,11 +418,13 @@ class Agent:
             "security_alerts": security_alerts,
             **{k: v for k, v in report.items()
                if k not in ("schema_version", "summary", "confidence", "sources", "findings", "schedule_risks",
-                            "shortages", "conflicts", "needs_human", "scope", "other_project_risks_out_of_scope")},
+                            "shortages", "conflicts", "needs_human", "scope", "other_project_risks_out_of_scope",
+                            "emails_sent_job")},
             "needs_human": needs_human,
             "pending_approvals": [{"action_id": a["id"], "tool": a["tool"], "args": a["args"], "reason": a["reason"]}
                                   for a in pend],
             "action_counts": counts,
+            "emails_sent_job": emails_sent_job,
         }
         if scoped:
             oos_total = oos_risks + oos_shortages + oos_conflicts + oos_findings + oos_escalations

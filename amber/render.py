@@ -408,12 +408,14 @@ def build_brief_data(rep: dict, title: str = "", work_dir: str | None = None,
     planner_str = str(rep.get("planner") or "offline")
     if u.get("model"):
         planner_str = f"{planner_str}/{u['model']}"
-    if emails_sent is None or duplicates is None:
-        s_cnt, d_cnt = _sent_stats(work_dir)
-        if emails_sent is None:
-            emails_sent = s_cnt
-        if duplicates is None:
-            duplicates = d_cnt
+    s_cnt, d_cnt = _sent_stats(work_dir)
+    if emails_sent is None:
+        emails_sent = s_cnt
+    if duplicates is None:
+        duplicates = d_cnt
+    emails_sent_job = rep.get("emails_sent_job")
+    if emails_sent_job is None:
+        emails_sent_job = 0
     sec = elapsed_seconds if elapsed_seconds is not None else u.get("wall_seconds", 0.0)
     risks = sorted(
         list(rep.get("schedule_risks") or []),
@@ -438,6 +440,8 @@ def build_brief_data(rep: dict, title: str = "", work_dir: str | None = None,
         "what_changed_raw": rep.get("changes_since_last_run"),
         "trust": _build_security_trust(rep),
         "emails_sent": emails_sent,
+        "emails_sent_job": int(emails_sent_job),
+        "workspace_emails_sent": int(emails_sent),
         "duplicates": duplicates,
         "action_counts": rep.get("action_counts") or {},
         "llm_usage": u,
@@ -546,7 +550,11 @@ def render_brief(rep: dict, title: str = "", work_dir: str | None = None,
     out.append("-" * 96)
     ac = d["action_counts"]
     act_str = f"done={ac.get('done', 0)} pending={ac.get('pending_approval', 0)} rejected={ac.get('rejected', 0)}"
-    out.append(_trunc(f"Emails: {d['emails_sent']} sent, {d['duplicates']} dupes | Actions: {act_str}", MAX_LINE))
+    out.append(_trunc(
+        f"Emails sent this job: {d['emails_sent_job']} | workspace total: {d['workspace_emails_sent']} | duplicates: {d['duplicates']}",
+        MAX_LINE,
+    ))
+    out.append(_trunc(f"Actions: {act_str}", MAX_LINE))
     u = d["llm_usage"]
     if u and u.get("calls"):
         out.append(_trunc(
@@ -682,7 +690,7 @@ def render_brief_html(rep: dict, title: str = "", work_dir: str | None = None,
         + f"<h2>Needs Your Decision</h2><ol>{dec_items}</ol>"
         f"<h2>What Changed</h2><ul>{chg_items}</ul>"
         f"<h2>Security / Trust</h2><ul>{trust_items}</ul>"
-        f"<div class='footer'>Emails: {d['emails_sent']} sent, {d['duplicates']} dupes | "
+        f"<div class='footer'>Emails sent this job: {d['emails_sent_job']} | workspace total: {d['workspace_emails_sent']} | duplicates: {d['duplicates']}<br>"
         f"Actions: done={ac.get('done', 0)} pending={ac.get('pending_approval', 0)} rejected={ac.get('rejected', 0)}<br>"
         f"{e(llm_line)}</div></body></html>"
     )

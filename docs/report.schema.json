@@ -220,6 +220,10 @@
       },
       "additionalProperties": true
     },
+    "emails_sent_job": {
+      "type": "integer",
+      "minimum": 0
+    },
     "scope": {
       "type": "object",
       "properties": {

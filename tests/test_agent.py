@@ -583,7 +583,7 @@ def test_render_brief_ascii_files_and_mcp(ws, tmp_path):
     assert txt.isascii()
     lines = txt.splitlines()
     assert all(len(ln) < 100 for ln in lines)
-    for hdr in ("AMBER BRIEF", "VERDICT:", "DO TODAY", "RISKS:", "NEEDS YOUR DECISION:", "WHAT CHANGED:", "SECURITY / TRUST:", "Emails:"):
+    for hdr in ("AMBER BRIEF", "VERDICT:", "DO TODAY", "RISKS:", "NEEDS YOUR DECISION:", "WHAT CHANGED:", "SECURITY / TRUST:", "Emails sent this job:"):
         assert hdr in txt
 
     md_p, html_p = render.write_brief_files(rep_u, out_dir=str(tmp_path / "out"))
@@ -1216,6 +1216,40 @@ def test_verdict_and_do_today_include_spec_non_compliance_and_conflicts(ws):
     assert "decide" in do_items and do_items["decide"]["item"] == "Q-01"
     assert "chase" in do_items and "PO-101" in do_items["chase"]["item"]
     assert "review" in do_items and "SUB-001" in do_items["review"]["item"]
+
+
+def test_footer_distinguishes_job_emails_vs_workspace_total(ws):
+    from amber import render
+    # Seed workspace with prior chase job sending emails
+    ag1 = Agent(OfflinePlanner)
+    j1 = ag1.start_job(GOAL)
+    ag1.run_until_settled(j1, lambda p: (True, "ok"))
+    prior_total = len(sent(ws))
+    assert prior_total >= 8
+
+    # Now run a read-only job with zero send_email actions
+    T = types.SimpleNamespace
+    use = lambda i, n, a: T(type="tool_use", id=i, name=n, input=a)
+
+    class ReadOnlyLLM:
+        def __init__(self):
+            self.turns = [
+                [use("s1", "call_specialist", {"name": "schedule_risk", "input": {}, "reason": "read risks"})],
+                [use("f1", "finish_job", {"summary": "Read-only risk check completed.", "confidence": 0.9})],
+            ]
+            self.messages = T(create=self._create)
+
+        def _create(self, **kw):
+            return T(content=self.turns.pop(0), usage=T(input_tokens=10, output_tokens=5))
+
+    ag2 = Agent(lambda: LLMPlanner(client=ReadOnlyLLM()))
+    rep_ro = ag2.run(ag2.start_job("Inspect all schedule risks read-only"))
+    assert rep_ro["emails_sent_job"] == 0
+    brief_ro = render.render_brief(rep_ro, work_dir=str(ws))
+    assert f"Emails sent this job: 0 | workspace total: {prior_total} | duplicates: 0" in brief_ro
+    html_ro = render.render_brief_html(rep_ro, work_dir=str(ws))
+    assert f"Emails sent this job: 0 | workspace total: {prior_total} | duplicates: 0" in html_ro
+
 
 
 
