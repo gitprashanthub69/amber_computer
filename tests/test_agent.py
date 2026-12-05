@@ -1,6 +1,6 @@
 import asyncio, json, os, sys, types
 import pytest
-from amber import dataset, state, events, verifier, diff
+from amber import dataset, state, events, verifier, diff, approvals, cli
 from amber.agent import Agent, SimulatedCrash, export_log
 from amber.planner import OfflinePlanner, LLMPlanner
 from amber.tools import TOOLS
@@ -352,6 +352,54 @@ def test_day_over_day_diff_in_reports_and_mcp(ws):
         [],
     )
     assert len(sdiff["shortages_changed"]) == 2
+
+
+def test_cli_approvals_screen_and_no_bulk_flag(ws, monkeypatch):
+    # Ensure --approve-all-safe is strictly absent from CLI
+    assert "--approve-all-safe" not in open(cli.__file__).read()
+
+    ag = Agent(OfflinePlanner); job = ag.start_job(GOAL)
+    ag.run(job)
+    assert len(state.pending(job)) == 9
+
+    # Approve 1st, reject 2nd with comment, skip the rest
+    inputs = iter(["a", "r", "PM will phone vendor", "s", "s", "s", "s", "s", "s", "s"])
+    out = []
+    res = approvals.run_interactive_approvals(
+        job_id=job,
+        approver="sagar-pm",
+        input_fn=lambda _p: next(inputs),
+        output_fn=out.append,
+    )
+    rendered = "\n".join(out)
+    assert "Draft Body:" in rendered and "Sources:" in rendered and "Confidence:" in rendered
+    assert res[0]["decision"] == "approved" and res[1]["decision"] == "rejected"
+    assert len(state.pending(job)) == 7
+    log = {a["id"]: a for a in export_log(job)}
+    a1 = log[res[0]["action_id"]]
+    a2 = log[res[1]["action_id"]]
+    assert a1["approved_by"] == "sagar-pm" and a1["status"] == "done"
+    assert a2["approved_by"] == "sagar-pm" and a2["comment"] == "PM will phone vendor" and a2["status"] == "rejected"
+
+    # Also smoke-test the stdlib HTTP approval UI GET & POST
+    import threading, urllib.request, urllib.parse
+    from http.server import HTTPServer
+    srv = HTTPServer(("127.0.0.1", 0), approvals.make_approval_handler("web-pm"))
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        port = srv.server_address[1]
+        html_page = urllib.request.urlopen(f"http://127.0.0.1:{port}/").read().decode("utf-8")
+        assert "Amber Computer" in html_page and "Approve" in html_page
+        first_rem = state.pending(job)[0]["id"]
+        data = urllib.parse.urlencode({"action_id": first_rem, "decision": "reject", "comment": "defer"}).encode()
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/decide", data=data, method="POST")
+        urllib.request.urlopen(req).read()
+        assert state.get_action(first_rem)["approved_by"] == "web-pm"
+        assert state.get_action(first_rem)["comment"] == "defer"
+    finally:
+        srv.shutdown()
+        srv.server_close()
 
 
 def test_mcp_server_stdio_end_to_end(ws):

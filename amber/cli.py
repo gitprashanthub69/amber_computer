@@ -1,7 +1,7 @@
-"""CLI: python -m amber.cli reset | jobs | run "goal" | plan JOB | pending | approve ID | reject ID | advance N | log JOB"""
+"""CLI: python -m amber.cli reset | jobs | run "goal" | status JOB | plan JOB | approvals | approvals-ui | pending | approve ID | reject ID | advance N | log JOB"""
 import argparse, json
 from functools import partial
-from . import dataset, state, events, diff
+from . import dataset, state, events, diff, approvals
 from .agent import Agent, export_log, make_planner
 
 
@@ -16,11 +16,18 @@ def main():
     r.add_argument("--planner", default="auto", choices=["auto", "offline", "llm"])
     sub.add_parser("plan").add_argument("job", type=int)
     sub.add_parser("status").add_argument("job", type=int)
+    ap_rev = sub.add_parser("approvals")
+    ap_rev.add_argument("--job", type=int)
+    ap_rev.add_argument("--approver", default=None)
+    ap_ui = sub.add_parser("approvals-ui")
+    ap_ui.add_argument("--port", type=int, default=8765)
+    ap_ui.add_argument("--approver", default=None)
     sub.add_parser("pending")
     for n in ("approve", "reject"):
         p = sub.add_parser(n)
         p.add_argument("action_id", type=int)
         p.add_argument("--comment", default="")
+        p.add_argument("--approver", default="cli")
     sub.add_parser("advance").add_argument("days", type=int)
     sub.add_parser("log").add_argument("job", type=int)
     a = ap.parse_args()
@@ -47,11 +54,14 @@ def main():
             print(diff.format_what_changed(rep.get("changes_since_last_run")))
     elif a.cmd == "plan":
         print(json.dumps(state.get_plan(a.job), indent=1))
+    elif a.cmd == "approvals":
+        approvals.run_interactive_approvals(job_id=a.job, approver=a.approver)
+    elif a.cmd == "approvals-ui":
+        approvals.serve_approvals_ui(port=a.port, approver=a.approver)
     elif a.cmd == "pending":
-        print(json.dumps([{"id": p["id"], "job_id": p["job_id"], "tool": p["tool"], "args": p["args"], "reason": p["reason"]}
-                          for p in state.pending()], indent=1))
+        print(json.dumps([approvals.approval_context(p) for p in state.pending()], indent=1))
     elif a.cmd in ("approve", "reject"):
-        print(json.dumps(Agent().decide(a.action_id, a.cmd == "approve", who="cli", comment=a.comment), indent=1, default=str))
+        print(json.dumps(Agent().decide(a.action_id, a.cmd == "approve", who=a.approver, comment=a.comment), indent=1, default=str))
     elif a.cmd == "advance":
         print("day", events.advance(a.days))
     elif a.cmd == "log":
