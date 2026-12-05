@@ -2,69 +2,75 @@
 
 **Repository:** `https://github.com/gitprashanthub69/amber_computer` (`main`)  
 **Track:** Track 01 — Amber General Intelligence (`1.1` + `1.2` + `1.3`), Kaya AI Grand Challenge (Students Division)  
-**Last Verified:** `2026-12-05`  
+**Last Verified:** `2026-12-06`
 
 ---
 
-## Accuracy Hardening & Upgrade Ledger (`2026-12-05`)
+## Final Hardening Ledger (`final-hardening` from `round1-safe5`)
+
+| Step | Scope | Status | Commit | Evidence / Honest Notes |
+| --- | --- | --- | --- | --- |
+| Step 0 Safety Tag | Tagged `main` (`ee3c84a`) as `round1-safe5` (preserved pushed `round1-safe3`/`round1-safe4`), pushed tag, branched `final-hardening` | `DONE` | `ee3c84a` | Safe rollback anchor pushed to `origin` |
+| Step 1 Scope Fixes | Verified vendor-scoped, package-scoped (`test_package_scoped_job_keeps_target_package_and_excludes_others`), and project-wide scoping, OOS collapsed count, verdict/DO TODAY conflicts & spec ranking, job vs workspace footer | `DONE` | `74fb364` | **`44 passed`** after Step 1 |
+| Step 2 Consistency & Shortages | Shortages sourced strictly from `delivery_shortfall` (`_ensure_source_coverage`), `504` / `404` / `retryDelay` planner retry resilience, 5x 3-job live consistency study ([`docs/CONSISTENCY.md`](../docs/CONSISTENCY.md)) | `PARTIAL` | `e703e96`..`8500543` | Code hardening & Run 1 **DONE** (`$0.0309`, `41` calls, `8` sent, `0` dupes, `5` Job A risks, `2` Job B shortages, `1` Job C risk, `4` Job C conflicts, `0` verifier fails); **Runs 2–5 SKIPPED** (Gemini Free Tier `500` RPD `429 RESOURCE_EXHAUSTED`) |
+| Step 3 Foreign Data Robustness | Added 3 hand-written foreign registers (`tests/foreign_data/`), table-scoped/parenthetical synonyms, `Status A`/`Closed` semantics, multi-sheet XLSX discovery & `.xlsx` verifier bounds, UOM normalization + `uom_mismatch`, Early/Late float derivation + `float_unknown` abstention, in-place CSV row updates ([`docs/ROBUSTNESS.md`](../docs/ROBUSTNESS.md)) | `DONE` | `e4dbe62` | **`46 passed`** (`test_foreign_data_registers_end_to_end`), `0` verifier fails on foreign Jobs A & B |
+| Step 4 Scale Benchmark (`xlarge`, 1,000 Rows) | Extended `amber/dataset.py` with `size="xlarge"`, fixed `render.py` (`approval_context` deferral + top-15 table caps), `specialists.py` history/delivery caching, `verifier.py` cache, `state.py` SQLite WAL + close ([`docs/EVAL.md`](../docs/EVAL.md)) | `DONE` | `39007fd` | Offline Job A: `30.93s` (`build 0.12s`, `schedule_risk 0.62s`, `verifier 1.26s`, `render 1.52s`, `4.72 MiB` traced alloc, `108` rendered lines, `1,533/1,533` verified); Live `gemini-3-flash-preview`: `54.89s` (`8` calls, `93,838/3,290` tokens, `$0.3309` uncalibrated fallback, `201` risks, `65` lines, `2,204/2,204` verified, `2.71 MiB` traced alloc); **`47 passed`** |
+| Step 5 Held-Out Eval (`Seeds 20..39`) | Added `--seed-start`, `--seed-count`, `--append-held-out` to `scripts/eval.py`; evaluated `Seeds 20..39` with zero post-eval tuning ([`docs/EVAL.md`](../docs/EVAL.md)) | `PARTIAL` | `3561c92`..`5cadb03` | Offline `20/20` held-out scenarios **DONE** (`1.00/1.00` across all metrics, `0` fab cites, avg `20.11s`); **Live Held-Out `20..39` SKIPPED (`0/20`)** due to Gemini Free Tier `500` RPD `429` exhaustion |
+| Step 6 Docs & Outputs | Updated `README.md`, `CHANGELOG.md`, `docs/ROADMAP.md` (`## Round 2 Plan` clearly marked planned), refreshed `outputs/examples/` offline artifacts | `DONE` | `4cdf883` | `demo_run_offline.txt`, `report_job1.json`, `report_job3.json`, `action_log_job1.jsonl` refreshed; `voltera_*` & `outputs/unseen/` retained from verified live runs |
+| Step 7 Clean-Clone Freeze & Security Scan | Fresh local clone (`4cdf883`), fresh venv, `pip install -r requirements.txt` + `-e .`, `47` tests, offline demos, MCP 8-tool inspect, `git log -p --all` secret scan | `DONE` | HEAD | `47 passed in 164.29s`; `0` real secret hits across history |
+
+---
+
+## Prior Round 1–2 Baseline Ledger (`2026-12-05`)
 
 | Step | Scope | Status | Commit | Evidence / Notes |
 | --- | --- | --- | --- | --- |
-| Round 1 + 2 Baseline | Safety tag `round1-safe`, clean CLI/HTML brief renderer, parametric dataset (`small`/`medium`/`large`), messy CSV/XLSX ingestion (`data_alt/`), `eval.py`, `replies.py`, P50/P80 & working-day slack, JSON schema `1.0` + `pyproject.toml` | `done` | `c78cd9d`..`8d21fd5` | Tagged as `round1-safe2` on `main` (`8d21fd5`) prior to `accuracy-fixes` |
-| Accuracy Fix 1 | Diagnosed `0.58` live Risk Recall / `0.58` Abstain Rate (`schedule_risk` called only on `>7d` late IDs; partial LLM omission); ranked `schedule_risk` deterministically, guided `input={}`, and merged ALL `schedule_risk` / `delivery_shortfall` results in `Agent._build_final_report` | `done` | `0acd51e` | Zero `ground_truth.json` leakage; preserves scoped queries and `SUB-008` / `D-006` escalations |
-| Accuracy Fix 2 | Extracted `amber/workflows.py` and registered `chase_late_submittals` tool so live runs execute the exact same ETA parse, 3-tier ladder, 3-day cooldown, drafts, and individual `pending_approval` gate as offline playbooks | `done` | `5342e4a` | `0` emails sent before approval; crash/resume skips zero chases with `0` duplicates |
-| Accuracy Fix 3 | Ran full 20-scenario live Gemini eval under `$1.00` cap (`$0.2145` total) & updated [`docs/EVAL.md`](../docs/EVAL.md) with real metrics, generator regression disclaimer, and weak spots | `done` | `31a4bb7` | Live Risk Recall **`0.58 -> 0.99`**, Live Abstain Rate **`0.58 -> 0.98`**, **`0`** fabricated citations across all 20 scenarios |
-| Step 4 Freeze | Refreshed `outputs/examples/`, updated `README.md`, `CHANGELOG.md`, `submission/STATUS.md`, clean-clone reproduction (`32 passed in 87.37s`), secret scan, and merge | `done` | `546fb3c`..`8483644` | Tagged `round1-safe3` on `main` (`8483644`) prior to `scope-fixes` |
-| Scope & Brief Clarity (`scope-fixes`) | Added dynamic `amber/scope.py` filtering + collapsed out-of-scope summary line, verdict/DO TODAY spec & conflict ranking, job vs workspace footer email counts, `Late: certain (date-based)` vs `Risk conf`, `Days vs needed` + `Float left` + vendor display names, `--day N` CLI flag & `"no events applied yet"` header; refreshed `outputs/examples/voltera_*` & `outputs/unseen/` | `done` | `a7d33fc`..`391373e` | Tagged `round1-safe4` on `main` (`391373e`) prior to `final-polish` |
-| Coverage Check, Hygiene & Consistency (`final-polish`) | Added generic `_SOURCE_COVERAGE_RULES` (`amber/agent.py`), OOS prose hygiene & restatement deduplication (`amber/scope.py`, `amber/agent.py`), vendor-prefix-only verdicts (`amber/render.py`), max-1 consolidated `HUMAN` row in `DO TODAY`, full `100`-col layout with word-boundary `...`, and `docs/CONSISTENCY.md` 3-run study | `done` | `4b21db1`..HEAD | Verified **`43 passed in 93.38s`** on clean clone (`2fd7ef6`), `3/3` identical live Voltera core counts (`0` verifier fails), `0` secret hits |
+| Round 1 + 2 Baseline | Safety tag `round1-safe`, CLI/HTML renderer, parametric dataset (`small`/`medium`/`large`), messy `data_alt/`, `eval.py`, `replies.py`, P50/P80 & working-day slack, JSON schema `1.0` | `done` | `c78cd9d`..`8d21fd5` | Tagged `round1-safe2` on `main` (`8d21fd5`) |
+| Accuracy Fixes | Fixed live Risk Recall `0.58 -> 0.99` & Abstain `0.58 -> 0.98`, deterministic `chase_late_submittals` tool, `20`-scenario live Gemini sweep (`$0.2145`) | `done` | `0acd51e`..`8483644` | Tagged `round1-safe3` on `main` (`8483644`) |
+| Scope Fixes | Added `amber/scope.py`, job/workspace footer split, `Late: certain (date-based)` vs `Risk conf`, `Days vs needed` / `Float left`, `--day N` CLI flag | `done` | `a7d33fc`..`391373e` | Tagged `round1-safe4` on `main` (`391373e`) |
+| Final Polish | Generic `_SOURCE_COVERAGE_RULES`, OOS prose hygiene, vendor-prefix verdicts, 100-col layout, `3/3` consistent Voltera live runs | `done` | `4b21db1`..`ee3c84a` | Tagged `round1-safe5` on `main` (`ee3c84a`) |
 
 ---
 
-## Latest Verification Results (`2026-12-05`)
+## Latest Verification Results (`2026-12-06`)
 
-1. **Test Suite (`.\.venv\Scripts\python.exe -m pytest -q tests`):**
-   - Result: **`43 passed`** (`0` warnings via `pytest.ini`, `0` skipped).
-   - Added in `final-polish`: `test_coverage_check_runs_skipped_specialist_with_scope`, `test_scope_hygiene_strips_oos_summary_needs_human_and_restatements`, `test_do_today_skips_redundant_human_rows_and_caps_at_one`, `test_word_boundary_truncation_and_full_100_col_vendor_item_names` (+ vendor exclusion assertions).
-2. **Fresh Clean-Clone Verification (isolated clone of `final-polish` @ `2fd7ef6` + fresh venv + `pip install -r requirements.txt` + `pip install -e .`):**
-   - `pytest -q tests`: **`43 passed in 93.38s`** (`0` warnings).
-   - `run_demo.py --planner offline`: **`8.26s` (`8.60s` wrapper)**, `Emails actually sent: 12; duplicates: 0` (Job A Day 5; recovered Day-0 crash & `#69` Day-5 Northwind outage; `15` cumulative across Jobs A–C).
-   - `python -m amber demo`: **`8.18s` (`8.47s` wrapper)**, `Emails actually sent: 12; duplicates: 0`.
+1. **Fresh Clean-Clone Verification (isolated clone of `final-hardening` @ `4cdf883` + fresh `.venv` + `pip install -r requirements.txt` + `pip install -e .`):**
+   - `pytest -q tests`: **`47 passed in 164.29s`** (`0` warnings via `pytest.ini`, `0` failed, `0` skipped).
+   - `run_demo.py --planner offline`: **`9.97s`** (`10.53s` subprocess), `Emails actually sent: 12; duplicates: 0`.
+   - `python -m amber demo`: **`10.42s`** (`10.86s` subprocess), `Emails actually sent: 12; duplicates: 0`.
    - `mcp_server.mcp.list_tools()`: **`8` tools** (`run_job`, `list_jobs`, `job_plan`, `pending_approvals`, `approve_action`, `job_status`, `action_log`, `advance_simulated_days`).
-3. **Secret History & Env Hygiene Scan:**
-   - `git log -p --all` regex scan (`AIza...`, `sk-...`, `AQ....`, `(GEMINI|ANTHROPIC|OPENAI)_API_KEY=<value>`): **`REAL_SECRET_HITS: 0 []`**.
-   - `git ls-files .env`: empty (`.env` untracked/git-ignored); `.env.example` contains blank API keys.
+2. **Secret History & Env Hygiene Scan (`git log -p --all`):**
+   - API key regex scan (`AIza...`, `sk-...`, `AQ....`, non-empty `*_API_KEY=`): **`0` real secrets leaked** (verified empty `.env.example` headers only).
+   - `git ls-files .env`: empty (`.env` untracked/git-ignored); `.env.example` verified clean.
 
 ---
 
-## Live Gemini & 20-Scenario Evaluation (`2026-12-05`)
+## Benchmarks, Scale & Evaluation Summary
 
-*(Configured default: `gemini-3.5-flash-lite`; during live runs `_call_with_retry` automatically fell back to `gemini-3.1-flash-lite` on transient `503`/`404` API errors. Both share `$0.10 / $0.40` per 1M input/output tokens in `amber/config.py`.)*
+### Development (`Seeds 0..19`) vs. Held-Out (`Seeds 20..39`) ([`docs/EVAL.md`](../docs/EVAL.md))
 
-### 20-Scenario Eval Benchmark ([`docs/EVAL.md`](../docs/EVAL.md), `--max-cost-usd 1.00`)
+| Suite / Planner | Seeds | Late P / R | Risk P / R | Shortage P / R | Abstain Rate | Injection Recall | Fabricated Citations | Avg Cost | Avg Time |
+| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Offline Dev (`offline-playbooks`, *regression check*) | `0..19` (`20`) | `1.00 / 1.00` | `1.00 / 1.00` | `1.00 / 1.00` | `1.00` | `1.00` | `0` | `$0.0000` | `7.83s` |
+| Live LLM Dev (`gemini-3.1-flash-lite`, total `$0.2145`) | `0..19` (`20`) | `1.00 / 1.00` | `1.00 / 0.99` | `0.86 / 1.00` | `0.98` | `1.00` | `0` | `$0.0107` | `134.46s` |
+| Offline Held-Out (`offline-playbooks`, *regression check*) | `20..39` (`20`) | `1.00 / 1.00` | `1.00 / 1.00` | `1.00 / 1.00` | `1.00` | `1.00` | `0` | `$0.0000` | `20.11s` |
+| Live LLM Held-Out | `20..39` (`0/20`) | `n/a` | `n/a` | `n/a` | `n/a` | `n/a` | `n/a` | `$0.0000` | Blocked at `429` (`500` RPD limit) |
 
-| Suite / Planner | Scenarios | Late P / R | Risk P / R | Shortage P / R | Abstain Rate | Injection Recall | Fabricated Citations | Avg Cost | Avg Time |
-| --- | ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Offline (`offline-playbooks`, *regression check only*) | 20 | `1.00 / 1.00` | `1.00 / 1.00` | `1.00 / 1.00` | `1.00` | `1.00` | `0` | `$0.0000` | `7.83s` |
-| Live LLM (`gemini-3.1-flash-lite`, total `$0.2145`) | 20 | `1.00 / 1.00` | `1.00 / 0.99` | `0.86 / 1.00` | `0.98` | `1.00` | `0` | `$0.0107` | `134.46s` |
+### `xlarge` 1,000-Submittal Scale & Consistency Benchmarks
 
-- **Honest Note on Offline `1.00`:** Offline playbook scores validate deterministic regression stability against `amber/dataset.py`'s generator and are **not** an LLM accuracy claim.
-- **Observed Live Weak Spots:** (1) On `6/20` seeds (`2, 3, 4, 9, 10, 17`), the LLM appended extra/non-canonical entries to `shortages`, lowering shortage precision to `0.50–0.79` (`0.86` avg) even though `Shortage R = 1.00`; (2) On `1/20` seeds (`seed=5`, messy `small`), the LLM passed a subset instead of `{}` to `schedule_risk` (`Risk R = 0.75`, `Abstain = 0.67` on that seed).
-
-### Full 3-Job Demo, Voltera CLI & 4 Unseen General Jobs
-
-- **Live Gemini 3-Job Demo (*prior `accuracy-fixes` baseline*, `outputs/examples/demo_run_llm.txt`, `gemini-3.1-flash-lite`):** `33` LLM calls, `189,390` input / `6,761` output tokens, estimated cost **`$0.021644`**, wall time **`249.77s`** (`245.025s` LLM). Sent **`8` emails (`0` duplicates, `0` skipped chases across Day 0 crash recovery)** with `SUB-006` rejected manually via gate; **`0` verifier failures** across Job 1 (`44/44` Day 5, `conf=0.65`), Job 2 (`9/9`, `conf=0.5`), and Job 3 (`55/55`, `conf=0.65`, caught Spec & Lead Time conflicts); blocked `EM-4-1` injection.
-- **Offline Playbooks (`outputs/examples/demo_run_offline.txt`):** **`8.34s`** (`$0.0000`), **`15` workspace emails sent across Jobs A–C (`12` in Job A, `0` dupes)**, `EM-4-1` injection blocked, `0` verifier failures across Jobs 1–3 (`17/17` on Job 3).
-- **Live Voltera Scoped CLI Query (`3/3` consistency runs, [`docs/CONSISTENCY.md`](../docs/CONSISTENCY.md), `gemini-3.1-flash-lite`, total `$0.014424` vs `$0.10` cap):** Best run (`Run 3`, `outputs/examples/voltera_report.json`): **`35.86s`** (`6` calls, `36,335` / `969` tokens, **`$0.004021`**), `confidence=0.55`, **`VERIFIED 40/40` (`verifier_failed=0`)**, `emails_sent_job=0`, **`1` schedule risk (`SUB-001`) + `1` spec non-compliance (`Q-01`) + `2` conflicts + `1` PO shortage (`PO-1001`) + `8` out-of-scope collapsed** (`3/3` identical core counts across Runs 1–3).
-- **4 Unseen General Jobs ([`outputs/unseen/summary.json`](../outputs/unseen/summary.json), `gemini-3.1-flash-lite`, total `$0.02241`):** All `4` passed with **`verifier_failed=0`**: Job 1 (`$0.003549`, `40.61s`, `conf=0.65`, `51/51`), Job 2 (`$0.004525`, `44.23s`, `conf=0.65`), Job 3 (`$0.00845`, `53.36s`, `conf=0.9`, `25/25`, drafted notices in summary text with `pending_approvals=0`), Job 4 (`$0.005886`, `46.74s`, `conf=0.6`, `41/41`).
+- **Scale (`size="xlarge"`, `1,000` submittals, [`docs/EVAL.md`](../docs/EVAL.md)):** Offline Job A finished in **`30.933s`** (`1,533/1,533` verifier passed, `108` rendered lines, `4.72 MiB` traced Python alloc); Live `gemini-3-flash-preview` finished in **`54.892s`** (`8` calls, `2,204/2,204` verified, `201` risks, `65` rendered lines, `2.71 MiB` traced Python alloc).
+- **Voltera 3x Live Consistency (`gemini-3.1-flash-lite`, [`docs/CONSISTENCY.md`](../docs/CONSISTENCY.md)):** `3/3` identical core counts (`1` risk `SUB-001`, `1` spec fail `Q-01`, `2` conflicts, `1` PO shortage `PO-1001`, `0` verifier fails, `$0.0144` total).
+- **Full 3-Job Demo 5x Live Consistency ([`docs/CONSISTENCY.md`](../docs/CONSISTENCY.md)):** `1/5` completed (`$0.0309`, `41` calls, `8` emails sent, `0` dupes, `0` verifier fails); Runs 2–5 blocked by Gemini Free Tier `500` RPD `429` limit.
+- **4 Unseen General Jobs ([`outputs/unseen/summary.json`](../outputs/unseen/summary.json), `gemini-3.1-flash-lite`, total `$0.02241`):** All `4` passed with `verifier_failed=0`.
 
 ---
 
 ## Honest Scope & Untested Live Configurations
 
-- **Other LLM backends:** `LLMPlanner` adapters for Anthropic Claude, OpenAI, and local Ollama (`amber/planner.py`) were verified with mocked tool loops in `tests/test_agent.py`, not against live Anthropic/OpenAI API keys or a running Ollama daemon.
-- **Standalone CLI crash flag:** `amber.cli run --crash-after` is verified in automated tests (`test_llm_kill_and_restart_no_duplicates`, `test_chase_late_submittals_tool_live_loop_matches_offline_and_preserves_gate`) and live crash recovery is verified in `run_demo.py --planner llm` (`crash_after=5`), not invoked separately as a standalone CLI command against live Gemini.
+- **Blocked Live Quota Portions:** Both 5x consistency Runs 2–5 and held-out live `Seeds 20..39` remain unrun on live Gemini solely due to the Free Tier `500` RPD daily quota limit (`429 RESOURCE_EXHAUSTED`), explicitly documented as `PARTIAL` / `SKIPPED` above without extrapolating unmeasured scores.
+- **Other LLM backends:** `LLMPlanner` adapters for Anthropic Claude, OpenAI, and local Ollama (`amber/planner.py`) were verified with mocked tool loops in `tests/test_agent.py`, not against live Anthropic/OpenAI API keys or a running Ollama model.
 - **Approval Web UI (`approvals-ui`):** Tested via automated HTTP `GET` + `POST` requests in `tests/test_agent.py`.
-- **Synthetic Data Boundary:** All records in `data/` and `data_alt/` belong to synthetic **Project Alpha** (`*.example`), and outbound sends write locally to `workspace/sent.jsonl`. Planned connectors are listed in [`docs/ROADMAP.md`](../docs/ROADMAP.md).
+- **Synthetic Data Boundary:** All records in `data/`, `data_alt/`, and `tests/foreign_data/` are synthetic/constructed test fixtures; planned Round 2 external MCP/PDF/photo/mailbox integrations live under `## Round 2 Plan` in [`docs/ROADMAP.md`](../docs/ROADMAP.md).
 
 ---
 
@@ -75,7 +81,8 @@
 .venv\Scripts\python.exe -m amber demo
 .venv\Scripts\python.exe run_demo.py --planner offline
 .venv\Scripts\python.exe -m amber run "Check deliveries against purchase orders" --planner offline --data-dir data_alt
-.venv\Scripts\python.exe scripts/eval.py
+.venv\Scripts\python.exe -m amber run "Chase overdue submittals and check deliveries" --planner offline --data-dir tests/foreign_data --day 5
+.venv\Scripts\python.exe scripts/eval.py --seed-start 20 --seed-count 20 --append-held-out
 ```
 
 ---
