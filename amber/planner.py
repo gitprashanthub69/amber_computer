@@ -412,7 +412,17 @@ class LLMPlanner:
                         break
                     if not self._is_transient(e):
                         raise
-                    time.sleep(2 * (attempt + 1))
+                    wait_s = 2 * (attempt + 1)
+                    m_rd = re.search(r"retrydelay['\":\s]+(\d+)s|retry in (\d+(?:\.\d+)?)s", msg)
+                    if m_rd:
+                        sec = float(m_rd.group(1) or m_rd.group(2))
+                        if sec <= 65:
+                            wait_s = max(wait_s, sec + 1.5)
+                        elif idx + 1 < len(models):
+                            break
+                        else:
+                            raise
+                    time.sleep(wait_s)
         raise last_err
 
     def next(self):

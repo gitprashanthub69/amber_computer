@@ -71,3 +71,22 @@
 - **Live Suite Budget Cap:** Run invoked with `--max-cost-usd 1.00` and completed all `20/20` scenarios cleanly for `$0.2145` total (`$0.0107` avg/scenario, `134.46s` avg/scenario).
 - **Reply-Date Variance (Day 1–5):** `amber/replies.py` parses ISO dates cleanly and escalates ambiguous natural phrases (`week of the 14th`, `next Friday`, `2 weeks after approval`), partial quantities (`8 of 12 now, rest later`), OOO messages, and wrong-sender replies for human confirmation.
 - **Zero Ground-Truth Leakage:** `ground_truth.json` is excluded from `dataset.seed_from_dir()` and never read by `agent.py`, `planner.py`, `specialists.py`, `tools.py`, `workflows.py`, or `verifier.py`.
+
+---
+
+## Scale Benchmark (`size="xlarge"`, 1,000 Submittals)
+
+**Date:** `2026-12-06` (`seed=99`: `1,000` submittals, `1,000` schedule activities, `250` POs, `500` historical rows)
+
+| Mode / Planner | Job | Wall Time | Peak Traced Alloc (`tracemalloc`) | Risks / Chased | Verifier | Rendered Brief Size | Notes / Bottlenecks Fixed |
+|---|---|---:|---:|---:|---|---|---|
+| **Offline (`offline-playbooks`)** | Chase `>7d` late + schedule risk | `30.933s` (`build 0.118s`, `schedule_risk 0.621s`, `verifier 1.264s`, `render 1.517s`) | `4.72 MiB` *(over `schedule_risk` + `verifier` + `render`)* | `201` risks, `333` queued/chased | `1,533/1,533` (`0` failed) | `108` lines (`<= 100` cols) | Capped `RISKS` & `NEEDS YOUR DECISION` to top `15` + summary counts; deferred `approval_context()` to top `5` DO TODAY items |
+| **Live LLM (`gemini-3-flash-preview`)** | Schedule float & missing-data audit | `54.892s` (`42.803s` API across `8` calls; `93,838 in / 3,290 out` tokens) | `2.71 MiB` *(over `schedule_risk` + `render`)* | `201` risks | `2,204/2,204` (`0` failed) | `65` lines (`<= 100` cols) | Honored `5 RPM` `retryDelay` cleanly inside `_call_with_retry`; `fallback` pricing entry (`$0.3309` est. at uncalibrated `$3/$15` default since `gemini-3-flash-preview` is not in `PRICING_PER_M`) |
+
+### Scale Bottlenecks Discovered & Fixed
+1. **333x Repeated `approval_context()` Calls in Renderer (`>200s` hang -> `1.52s`):** `_build_do_today` in `amber/render.py` originally called `approvals.approval_context()` on every pending action before sorting, re-reading 1,000-row CSVs and re-running `schedule_risk` `333` times (`>800,000` rows parsed). Sorting first and enriching only the top `5` rendered rows eliminated the hang.
+2. **Repeated `history.csv` Reads Inside `schedule_risk`:** Caching `read_table("history")` once per specialist call instead of per submittal dropped `schedule_risk({})` on `666` open items to `0.621s`.
+3. **Linear Scan in `delivery_shortfall` & `verifier` Bounds:** Pre-indexing `deliveries` by `(po_id, line)` in `specialists.py` and caching row counts / inbox IDs per `verify_report()` run kept verification over `1,533`–`2,204` checks at `~1.26s`.
+4. **SQLite Transaction Overhead (`333` actions):** Explicit connection close + `PRAGMA synchronous=NORMAL` + WAL mode in `amber/state.py` prevents file-handle lingering across cleanup and bounds `333` individual approval-gate writes to `~30s`.
+5. **Terminal Blow-Up Prevention:** `render_brief` and `render_brief_html` now display top `15` risks and top `15` decisions plus count summaries instead of dumping `1,000+` terminal lines (`108` lines rendered vs `201` risks + `336` decisions). *(Note: OS `GetProcessMemoryInfo` ctypes helper returned `null` in the Windows benchmark harness; memory column reports Python `tracemalloc` peak traced allocations for the specialist/verifier/render passes.)*
+

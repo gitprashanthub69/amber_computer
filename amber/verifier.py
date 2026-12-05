@@ -38,18 +38,27 @@ def _inbox_ids(work_dir: str) -> set[str]:
     return ids
 
 
-def verify_citation(cite: str, work_dir: str | None = None) -> tuple[bool, str]:
+def verify_citation(cite: str, work_dir: str | None = None, _cache: dict | None = None) -> tuple[bool, str]:
     """Verify a single citation string against the active workspace files."""
     if not isinstance(cite, str) or not cite.strip():
         return False, f"empty or invalid citation {cite!r}"
     c = cite.strip()
     wd = work_dir or config.work()
+    row_cache = _cache.setdefault("rows", {}) if _cache is not None else None
+
+    def _get_rows(fname):
+        if row_cache is not None and fname in row_cache:
+            return row_cache[fname]
+        val = _csv_row_count(fname, wd)
+        if row_cache is not None:
+            row_cache[fname] = val
+        return val
 
     m_row = ROW_RE.match(c)
     if m_row:
         fname = m_row.group(1)
         nums = [int(x) for x in re.findall(r"\d+", m_row.group(2))]
-        n = _csv_row_count(fname, wd)
+        n = _get_rows(fname)
         if n is None:
             return False, f"cited file does not exist: {fname}"
         for rnum in nums:
@@ -60,7 +69,7 @@ def verify_citation(cite: str, work_dir: str | None = None) -> tuple[bool, str]:
     m_rows = ROWS_RE.match(c)
     if m_rows:
         fname, a, b = m_rows.group(1), int(m_rows.group(2)), int(m_rows.group(3))
-        n = _csv_row_count(fname, wd)
+        n = _get_rows(fname)
         if n is None:
             return False, f"cited file does not exist: {fname}"
         if a < 2 or b < a or b > n + 1:
@@ -73,7 +82,13 @@ def verify_citation(cite: str, work_dir: str | None = None) -> tuple[bool, str]:
     m_in = INBOX_RE.match(c)
     if m_in:
         eid = m_in.group(1)
-        if eid not in _inbox_ids(wd):
+        if _cache is not None:
+            if "inbox" not in _cache:
+                _cache["inbox"] = _inbox_ids(wd)
+            inbox_ids = _cache["inbox"]
+        else:
+            inbox_ids = _inbox_ids(wd)
+        if eid not in inbox_ids:
             return False, f"cited inbox email not found: {eid}"
         return True, "ok"
 
@@ -186,6 +201,7 @@ def verify_report(report: dict, work_dir: str | None = None) -> dict:
     Mutates failing item confidences (capped at 0.4) and appends reasons to needs_human."""
     wd = work_dir or config.work()
     base = _build_baselines(wd)
+    cite_cache = {}
     failures = []
     checked = 0
     passed = 0
@@ -200,7 +216,7 @@ def verify_report(report: dict, work_dir: str | None = None) -> dict:
     # Verify top-level sources
     for cite in list(report.get("sources") or []):
         checked += 1
-        ok, reason = verify_citation(cite, wd)
+        ok, reason = verify_citation(cite, wd, _cache=cite_cache)
         if ok:
             passed += 1
             valid_sources.append(cite)
@@ -227,7 +243,7 @@ def verify_report(report: dict, work_dir: str | None = None) -> dict:
                 item_errs.append("missing non-empty sources list")
             else:
                 for cite in srcs:
-                    ok, reason = verify_citation(cite, wd)
+                    ok, reason = verify_citation(cite, wd, _cache=cite_cache)
                     if not ok:
                         item_errs.append(f"invalid source {cite!r} ({reason})")
                     else:

@@ -1578,6 +1578,39 @@ def test_foreign_data_registers_end_to_end(tmp_path, monkeypatch):
     assert any("PO-9003" in h and ("box" in h.lower() or "unit" in h.lower()) for h in rep_b["needs_human"])
 
 
+def test_xlarge_1000_submittals_scale_and_capped_rendering(tmp_path, monkeypatch):
+    from amber import render, specialists
+
+    work = tmp_path / "xlarge_ws"
+    monkeypatch.setenv("AMBER_WORK", str(work))
+    dataset.build(str(work), seed=99, size="xlarge")
+    state.init()
+
+    subs = dataset.read_table("submittals")
+    assert len(subs) == 1000
+
+    sr = specialists.schedule_risk({})
+    assert sr["evaluated_count"] > 500
+    assert sr["risk_count"] >= 50
+
+    ag = Agent(OfflinePlanner)
+    rep = ag.run(ag.start_job(GOAL))
+    assert rep["verification"]["failed"] == []
+    assert len(rep["schedule_risks"]) > render.MAX_RENDER_RISKS
+    assert len(rep["pending_approvals"]) > render.MAX_RENDER_DECISIONS
+
+    txt = render.render_brief(rep, work_dir=str(work))
+    lines = txt.splitlines()
+    assert len(lines) < 160
+    assert max(len(l) for l in lines) <= 100
+    assert f"showing top {render.MAX_RENDER_RISKS} of {len(rep['schedule_risks'])} risks" in txt
+    assert f"showing top {render.MAX_RENDER_DECISIONS} of " in txt
+
+    html_doc = render.render_brief_html(rep, work_dir=str(work))
+    assert f"Showing top {render.MAX_RENDER_RISKS} of {len(rep['schedule_risks'])} risks" in html_doc
+
+
+
 
 
 

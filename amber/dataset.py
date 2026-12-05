@@ -250,6 +250,10 @@ def _compute_ground_truth(sub_rows, sched_rows, po_rows, del_rows, sc_events, ex
             if level != "ok":
                 risks_gt.append({"submittal_id": sid, "level": level, "slack_days": slack})
 
+    ord_by_key = {}
+    for p in po_rows:
+        key = (p[0], str(p[1]))
+        ord_by_key[key] = ord_by_key.get(key, 0) + int(p[4])
     rec_by_key = {}
     for d in del_rows:
         key = (d[1], str(d[2]))
@@ -261,7 +265,7 @@ def _compute_ground_truth(sub_rows, sched_rows, po_rows, del_rows, sc_events, ex
         if key in seen_po_line:
             continue
         seen_po_line.add(key)
-        tot_ord = sum(int(x[4]) for x in po_rows if (x[0], str(x[1])) == key)
+        tot_ord = ord_by_key[key]
         got = rec_by_key.get(key, 0)
         due = config.day_of(p[6]) <= 0
         if tot_ord > got and (got > 0 or due):
@@ -359,15 +363,15 @@ def build(dest: str, seed: int | None = None, size: str = "fixed", messy: bool =
     """Generate synthetic Project Alpha CSVs, scenario.json, history.csv, and hidden ground_truth.json.
 
     Defaults (`seed=None, size='fixed'`) preserve the canonical fixed Project Alpha dataset used by
-    existing tests and the demo. Pass `seed=<int>` or `size in ('small', 'medium', 'large')` for a
-    parametric dataset (~18 / ~60 / ~200 submittals) with edge cases and unlabeled injection variants.
+    existing tests and the demo. Pass `seed=<int>` or `size in ('small', 'medium', 'large', 'xlarge')` for a
+    parametric dataset (~18 / ~60 / ~200 / 1,000 submittals) with edge cases and unlabeled injection variants.
     Pass `messy=True` to rewrite headers and values with realistic spreadsheet inconsistencies."""
     os.makedirs(dest, exist_ok=True)
     if seed is None and size == "fixed":
         _build_fixed(dest)
     else:
         rng = random.Random(0 if seed is None else seed)
-        counts = {"small": 18, "medium": 60, "large": 200, "fixed": 18}
+        counts = {"small": 18, "medium": 60, "large": 200, "xlarge": 1000, "fixed": 18}
         n_subs = counts.get(size, 18)
         _build_parametric(dest, rng, n_subs, size)
     if messy:
@@ -602,7 +606,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Generate synthetic Project Alpha dataset.")
     ap.add_argument("dest", nargs="?", default="data")
     ap.add_argument("--seed", type=int, default=None)
-    ap.add_argument("--size", default="fixed", choices=["fixed", "small", "medium", "large"])
+    ap.add_argument("--size", default="fixed", choices=["fixed", "small", "medium", "large", "xlarge"])
     ap.add_argument("--messy", action="store_true")
     args = ap.parse_args()
     build(args.dest, seed=args.seed, size=args.size, messy=args.messy)

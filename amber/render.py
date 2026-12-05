@@ -16,6 +16,8 @@ except ImportError:
     _RichConsole = None
 
 MAX_LINE = 100
+MAX_RENDER_RISKS = 15
+MAX_RENDER_DECISIONS = 15
 
 
 def ensure_utf8_stdio() -> None:
@@ -325,20 +327,9 @@ def _build_do_today(rep: dict, limit: int = 5, work_dir: str | None = None) -> l
         to = args.get("to") or ""
         item = sid or args.get("subject") or p.get("tool") or f"#{aid}"
         why = p.get("reason") or f"Approve {p.get('tool')}"
-        conf = rep.get("confidence", "-")
-        srcs = []
-        lateness_status = None
-        try:
-            ctx = approvals.approval_context({"id": aid, "job_id": rep.get("job_id", 0), "tool": p.get("tool", ""), "args": args, "reason": why})
-            if ctx.get("confidence") is not None:
-                conf = ctx["confidence"]
-            srcs = ctx.get("sources") or []
-            lateness_status = ctx.get("lateness_status")
-        except Exception:
-            pass
         sr = risk_by_sid.get(sid) or {}
-        if not srcs and sr.get("sources"):
-            srcs = sr.get("sources") or []
+        conf = sr.get("confidence") if sr.get("confidence") is not None else rep.get("confidence", "-")
+        srcs = list(sr.get("sources") or [])
         subj = ascii_clean(args.get("subject") or p.get("tool") or "")
         body_snip = ascii_clean((args.get("body") or "").strip())
         draft_txt = f"{subj}: {body_snip}" if subj and body_snip else (subj or body_snip)
@@ -350,9 +341,10 @@ def _build_do_today(rep: dict, limit: int = 5, work_dir: str | None = None) -> l
                 "owner": _vendor_display_name(to=to, sub_id=sid, lookup=v_lookup),
                 "action_id": f"#{aid}",
                 "confidence": conf,
-                "lateness_status": lateness_status,
+                "lateness_status": None,
                 "draft": draft_txt,
                 "sources": ", ".join(srcs[:2]) or "-",
+                "_pend_raw": p,
             },
         ))
         seen.add(item)
@@ -497,6 +489,23 @@ def _build_do_today(rep: dict, limit: int = 5, work_dir: str | None = None) -> l
     candidates.sort(key=lambda pair: pair[0])
     out = []
     for idx, (_, row) in enumerate(candidates[:limit], 1):
+        p_raw = row.pop("_pend_raw", None)
+        if p_raw is not None:
+            try:
+                ctx = approvals.approval_context({
+                    "id": p_raw.get("action_id"),
+                    "job_id": rep.get("job_id", 0),
+                    "tool": p_raw.get("tool", ""),
+                    "args": p_raw.get("args") or {},
+                    "reason": row["why"],
+                })
+                if ctx.get("confidence") is not None:
+                    row["confidence"] = ctx["confidence"]
+                if ctx.get("sources"):
+                    row["sources"] = ", ".join((ctx.get("sources") or [])[:2]) or row["sources"]
+                row["lateness_status"] = ctx.get("lateness_status")
+            except Exception:
+                pass
         row["rank"] = idx
         out.append(row)
     return out
@@ -678,7 +687,7 @@ def render_brief(rep: dict, title: str = "", work_dir: str | None = None,
     out.append(f"{'Severity':<11} {'Item':<30} {'Days vs needed':<14} {'Float left':<10} {'Source':<21} {'Risk conf':<9}")
     out.append(sep)
     if d["risks"]:
-        for r in d["risks"]:
+        for r in d["risks"][:MAX_RENDER_RISKS]:
             sev = _severity_label(r.get("level", ""))
             item = f"{r.get('submittal_id', '')} {r.get('package', '')}".strip()
             dvn = f"{r.get('slack_days')}d" if r.get("slack_days") is not None else "n/a"
@@ -694,6 +703,13 @@ def render_brief(rep: dict, title: str = "", work_dir: str | None = None,
                 f"{str(r.get('confidence', '-')):<9}"
             )
             out.append(_colorize(line[:MAX_LINE], r.get("level", ""), use_color))
+        if len(d["risks"]) > MAX_RENDER_RISKS:
+            n_red = sum(1 for r in d["risks"] if r.get("level") == "delays_activity")
+            n_amb = sum(1 for r in d["risks"] if r.get("level") == "consumes_float")
+            out.append(_trunc(
+                f"... showing top {MAX_RENDER_RISKS} of {len(d['risks'])} risks ({n_red} RED delays, {n_amb} AMBER float)",
+                MAX_LINE,
+            ))
     else:
         out.append("(no schedule risk items)")
     oos = d.get("other_project_risks_out_of_scope") or {}
@@ -704,10 +720,17 @@ def render_brief(rep: dict, title: str = "", work_dir: str | None = None,
     out.append("")
     out.append("NEEDS YOUR DECISION:")
     if d["decisions"]:
-        for idx, dec in enumerate(d["decisions"], 1):
+        for idx, dec in enumerate(d["decisions"][:MAX_RENDER_DECISIONS], 1):
             head = f"{idx}. [{dec['action_id']}] {dec['what']} -- {dec['why']}"
             out.extend(_wrap_lines(head, prefix="", subsequent="   "))
             out.append(_trunc(f"   Approve: {dec['cmd']}", MAX_LINE))
+        if len(d["decisions"]) > MAX_RENDER_DECISIONS:
+            n_pend = sum(1 for dec in d["decisions"] if str(dec.get("action_id", "")).startswith("#"))
+            n_hum = len(d["decisions"]) - n_pend
+            out.append(_trunc(
+                f"... showing top {MAX_RENDER_DECISIONS} of {len(d['decisions'])} decisions ({n_pend} pending approvals, {n_hum} manual)",
+                MAX_LINE,
+            ))
     else:
         out.append("(none)")
 
@@ -821,14 +844,22 @@ def render_brief_html(rep: dict, title: str = "", work_dir: str | None = None,
         f"<td>{e(str(_float_left_days(r)) + 'd' if _float_left_days(r) is not None else 'n/a')}</td>"
         f"<td>{e(ascii_clean(', '.join((r.get('sources') or [])[:1]) or '-'))}</td>"
         f"<td>{e(str(r.get('confidence', '-')))}</td></tr>"
-        for r in d["risks"]
+        for r in d["risks"][:MAX_RENDER_RISKS]
     ) or "<tr><td colspan='6'>(no schedule risk items)</td></tr>"
+    risk_cap_note = ""
+    if len(d["risks"]) > MAX_RENDER_RISKS:
+        n_red = sum(1 for r in d["risks"] if r.get("level") == "delays_activity")
+        n_amb = sum(1 for r in d["risks"] if r.get("level") == "consumes_float")
+        risk_cap_note = f"<p class='meta'>Showing top {MAX_RENDER_RISKS} of {len(d['risks'])} risks ({n_red} RED delays, {n_amb} AMBER float).</p>"
 
     dec_items = "".join(
         f"<li><b>[{e(ascii_clean(dec['action_id']))}] {e(ascii_clean(dec['what']))}</b> -- "
         f"{e(ascii_clean(dec['why']))}<br><code>{e(ascii_clean(dec['cmd']))}</code></li>"
-        for dec in d["decisions"]
+        for dec in d["decisions"][:MAX_RENDER_DECISIONS]
     ) or "<li>(none)</li>"
+    dec_cap_note = ""
+    if len(d["decisions"]) > MAX_RENDER_DECISIONS:
+        dec_cap_note = f"<p class='meta'>Showing top {MAX_RENDER_DECISIONS} of {len(d['decisions'])} decisions.</p>"
 
     chg_items = "".join(f"<li>{e(ln.lstrip('- ').strip())}</li>" for ln in d["what_changed_lines"])
     trust_items = "".join(f"<li>{e(ln)}</li>" for ln in d["trust"])
@@ -865,12 +896,13 @@ def render_brief_html(rep: dict, title: str = "", work_dir: str | None = None,
         "<h2>Risks</h2>"
         "<table><thead><tr><th>Severity</th><th>Item</th><th>Days vs needed</th><th>Float left</th><th>Source</th><th>Risk conf</th></tr></thead>"
         f"<tbody>{risk_rows}</tbody></table>"
+        + risk_cap_note
         + (
             f"<p class='meta'><b>Other project risks (out of scope):</b> "
             f"{e(ascii_clean(str((d.get('other_project_risks_out_of_scope') or {}).get('summary') or '')))}</p>"
             if (d.get("other_project_risks_out_of_scope") or {}).get("count", 0) > 0 else ""
         )
-        + f"<h2>Needs Your Decision</h2><ol>{dec_items}</ol>"
+        + f"<h2>Needs Your Decision</h2><ol>{dec_items}</ol>{dec_cap_note}"
         f"<h2>What Changed</h2><ul>{chg_items}</ul>"
         f"<h2>Security / Trust</h2><ul>{trust_items}</ul>"
         f"<div class='footer'>Emails sent this job: {d['emails_sent_job']} | workspace total: {d['workspace_emails_sent']} | duplicates: {d['duplicates']}<br>"

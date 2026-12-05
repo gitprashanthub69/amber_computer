@@ -20,17 +20,22 @@ SPEC_FIELD_MAP = {
 }
 
 
-def historical_lead_time(vendor: str, category: str) -> dict:
+def historical_lead_time(vendor: str, category: str, _rows: list[dict] | None = None, _hist_file: str | None = None) -> dict:
     """Compute P50/P80 lead-time days per vendor/category from history table; <3 samples -> insufficient history."""
-    if not ingest.has_table("history", config.work()):
-        return {
-            "vendor": vendor, "category": category, "sample_size": 0,
-            "p50_days": None, "p80_days": None, "insufficient_history": True,
-            "confidence": 0.45, "needs_human": True,
-            "why": f"insufficient history for {vendor} / {category} (n=0 < {MIN_HISTORY_SAMPLES}); verify lead time manually",
-            "sources": [],
-        }
-    rows = read_table("history")
+    if _rows is None:
+        if not ingest.has_table("history", config.work()):
+            return {
+                "vendor": vendor, "category": category, "sample_size": 0,
+                "p50_days": None, "p80_days": None, "insufficient_history": True,
+                "confidence": 0.45, "needs_human": True,
+                "why": f"insufficient history for {vendor} / {category} (n=0 < {MIN_HISTORY_SAMPLES}); verify lead time manually",
+                "sources": [],
+            }
+        rows = read_table("history")
+        hist_file = ingest.table_filename("history", config.work())
+    else:
+        rows = _rows
+        hist_file = _hist_file or "history.csv"
     v_low = (vendor or "").strip().lower()
     c_low = (category or "").strip().lower()
     matched = [
@@ -40,7 +45,6 @@ def historical_lead_time(vendor: str, category: str) -> dict:
         and str(r.get("actual_days") or "").strip().isdigit()
     ]
     n = len(matched)
-    hist_file = ingest.table_filename("history", config.work())
     srcs = [f"{hist_file}:row {r['_row']}" for r in matched]
     if n < MIN_HISTORY_SAMPLES:
         return {
@@ -80,6 +84,8 @@ def schedule_risk(p):
     sub_rows = read_table("submittals")
     subs = {r["submittal_id"]: r for r in sub_rows}
     acts = {r["activity_id"]: r for r in read_table("schedule")}
+    hist_rows = read_table("history") if ingest.has_table("history", wd) else []
+    hist_file = ingest.table_filename("history", wd) if hist_rows else "history.csv"
     sids = p.get("submittal_ids")
     if not sids:
         pkg = (p.get("package_id") or "").strip().lower()
@@ -132,7 +138,7 @@ def schedule_risk(p):
             conf = (0.75 if has_eta else 0.65) if slack >= 0 else 0.45
             needs_h = True
             flt_note = "activity_baseline_float_days=unknown; missing float_days in schedule — cannot classify consumes_float vs delays_activity"
-        hist = historical_lead_time(s["vendor"], s["package"])
+        hist = historical_lead_time(s["vendor"], s["package"], _rows=hist_rows, _hist_file=hist_file)
         items.append({
             "submittal_id": sid, "package": s["package"], "activity": a["activity"],
             "critical_path": str(a.get("critical", "")).upper() == "Y", "level": level, "slack_days": slack,
@@ -171,6 +177,9 @@ def delivery_shortfall(p):
     pos = read_table("purchase_orders")
     dels = read_table("deliveries")
     known = {(r["po_id"], str(r["line"])) for r in pos}
+    dels_by_key = {}
+    for d in dels:
+        dels_by_key.setdefault((d["po_id"], str(d["line"])), []).append(d)
 
     # Aggregate duplicate PO lines per (po_id, line) while flagging duplicates cleanly
     grouped = {}
@@ -194,7 +203,7 @@ def delivery_shortfall(p):
     items = []
     for key, info in grouped.items():
         r = info["rows"][0]
-        got = [d for d in dels if (d["po_id"], str(d["line"])) == key]
+        got = dels_by_key.get(key, [])
         srcs = list(dict.fromkeys(
             [f"{po_file}:row {x['_row']}" for x in info["rows"]] + [f"{del_file}:row {d['_row']}" for d in got]
         ))

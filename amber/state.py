@@ -1,6 +1,6 @@
 """SQLite state: jobs, persistent multi-day plan steps, append-only action log, and simulated clock.
 Everything the agent needs to resume after a restart lives here."""
-import sqlite3, json, hashlib, os, uuid, datetime as dt
+import contextlib, sqlite3, json, hashlib, os, uuid, datetime as dt
 from . import config
 
 PLAN_STATUSES = ("pending", "in_progress", "done", "waiting_approval", "blocked")
@@ -19,17 +19,27 @@ CREATE TABLE IF NOT EXISTS plan_steps(id INTEGER PRIMARY KEY AUTOINCREMENT, job_
 """
 
 
+@contextlib.contextmanager
 def conn():
-    """Open SQLite connection to the workspace state database."""
+    """Open SQLite connection to the workspace state database and close it deterministically on exit."""
     os.makedirs(config.work(), exist_ok=True)
     c = sqlite3.connect(config.db_path())
     c.row_factory = sqlite3.Row
-    return c
+    c.execute("PRAGMA synchronous=NORMAL")
+    try:
+        yield c
+        c.commit()
+    except Exception:
+        c.rollback()
+        raise
+    finally:
+        c.close()
 
 
 def init():
     """Initialize SQLite tables and default simulated day=0 metadata."""
     with conn() as c:
+        c.execute("PRAGMA journal_mode=WAL")
         c.executescript(SCHEMA)
         c.execute("INSERT OR IGNORE INTO meta VALUES('day','0')")
 
