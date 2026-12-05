@@ -2,6 +2,15 @@
 
 **Amber Computer** is a general-purpose, restart-safe construction procurement agent built for **Track 1 (Amber General Intelligence)** of the Kaya AI Grand Challenge. Give it a plain-English procurement job—chasing overdue submittals across weeks, reconciling site deliveries against purchase orders, or resolving conflicting vendor bids and technical specifications—and it plans multi-step workflows from tool descriptions, orchestrates specialist agents, guards every irreversible action behind human approval, verifies all citations and recomputed numbers before returning, defends against prompt injection in vendor emails, and resumes seamlessly across crashes and simulated days without ever repeating a side effect.
 
+## Submission
+
+- **Track & Division:** Kaya AI Grand Challenge · Track 01 (Amber General Intelligence) · Students Division
+- **Demo video:** TBD *(add your recorded `<= 5:00` video link here)*
+- **Pitch Deck (master):** [docs/Amber_Computer_Pitch.pptx](docs/Amber_Computer_Pitch.pptx) (identical root copy: [Amber_Computer_Pitch.pptx](Amber_Computer_Pitch.pptx))
+- **Confidence Calibration:** [docs/CONFIDENCE.md](docs/CONFIDENCE.md)
+- **Video Script & Pre-Flight Guide:** [submission/VIDEO_SCRIPT.md](submission/VIDEO_SCRIPT.md)
+- **Verified Outputs & Benchmarks:** [outputs/examples/](outputs/examples/) · [outputs/unseen/](outputs/unseen/) · [submission/STATUS.md](submission/STATUS.md)
+
 ## Architecture
 
 ```mermaid
