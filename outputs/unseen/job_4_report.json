@@ -1,11 +1,12 @@
 {
+ "schema_version": "1.0",
  "job_id": 2,
  "goal": "Check which submittals marked approved have a spec deviation, and tell me which ones need re-submission.",
  "as_of_day": 5,
  "as_of_date": "2026-12-06",
  "planner": "llm",
- "summary": "Checked all submittals marked as Approved (SUB-011 and SUB-015). Both lack detailed specifications and deviation records in specs.csv, so re-submission status requires human verification against project specifications.",
- "confidence": 0.95,
+ "summary": "Checked all submittals marked 'Approved' (SUB-011 for Cable Tray and SUB-015 for Grounding). Neither submittal has spec requirements listed in specs.csv, so spec compliance and potential deviations cannot be verified from project records.",
+ "confidence": 1.0,
  "sources": [
   "submittals.csv:row 12",
   "submittals.csv:row 16",
@@ -35,37 +36,59 @@
   "specs.csv:row 4",
   "specs.csv:row 5",
   "specs.csv:row 6",
+  "specs.csv:row 7",
+  "specs.csv:row 8",
+  "specs.csv:row 9",
+  "specs.csv:row 10",
+  "specs.csv:row 11",
+  "specs.csv:row 12",
+  "specs.csv:row 13",
+  "specs.csv:row 14",
+  "specs.csv:row 15",
+  "specs.csv:row 16",
+  "specs.csv:row 17",
+  "specs.csv:row 18",
+  "schedule.csv:row 12",
+  "schedule.csv:row 16",
   "quotes.csv:row 2",
   "quotes.csv:row 3",
-  "quotes.csv:row 4"
+  "quotes.csv:row 4",
+  "quotes.csv:row 5",
+  "quotes.csv:row 6",
+  "quotes.csv:row 7",
+  "quotes.csv:row 8",
+  "quotes.csv:row 9",
+  "quotes.csv:row 10",
+  "quotes.csv:row 11",
+  "quotes.csv:row 12"
  ],
  "plan": [
   {
-   "step_key": "init",
-   "title": "Read inbox and late submittals",
+   "step_key": "init_and_read",
+   "title": "Initialize and read inbox/submittals/specs",
    "status": "done",
-   "notes": "",
+   "notes": "Checked approved submittals for spec deviations.",
    "updated_day": 5
   }
  ],
  "findings": [
   {
-   "confidence": 1,
    "sources": [
     "submittals.csv:row 12"
    ],
-   "detail": "Submittal SUB-011 (Cable Tray, Meridian Busway) is marked Approved in submittals.csv:row 12, but there are no spec rows or deviation details in specs.csv for spec section 26 05 36.",
-   "item": "SUB-011 Cable Tray",
-   "status": "Approved (Spec Data Missing)"
+   "item": "SUB-011",
+   "confidence": 1,
+   "status": "Approved without spec data / Re-submission status unverified",
+   "detail": "Submittal SUB-011 (Cable Tray, spec section 26 05 36, Vendor: Meridian Busway) is marked Approved (submittals.csv:row 12). However, there are no specifications or deviation records available in specs.csv or other tables for spec section 26 05 36. Therefore, spec compliance cannot be verified."
   },
   {
-   "confidence": 1,
+   "status": "Approved without spec data / Re-submission status unverified",
+   "detail": "Submittal SUB-015 (Grounding, spec section 26 05 26, Vendor: Voltera Switchgear Co.) is marked Approved (submittals.csv:row 16). However, there are no specifications or deviation records available in specs.csv or other tables for spec section 26 05 26. Therefore, spec compliance cannot be verified.",
    "sources": [
     "submittals.csv:row 16"
    ],
-   "item": "SUB-015 Grounding",
-   "status": "Approved (Spec Data Missing)",
-   "detail": "Submittal SUB-015 (Grounding, Voltera Switchgear Co.) is marked Approved in submittals.csv:row 16, but there are no spec rows or deviation details in specs.csv for spec section 26 05 26."
+   "confidence": 1,
+   "item": "SUB-015"
   }
  ],
  "schedule_risks": [],
@@ -83,25 +106,26 @@
   }
  ],
  "needs_human": [
-  "Verify specification compliance and deviation records for SUB-011 (Cable Tray) and SUB-015 (Grounding), as detailed spec rows are absent from specs.csv.",
+  "Spec section 26 05 36 (Cable Tray, SUB-011) has no rows in specs.csv to verify compliance or spec deviations.",
+  "Spec section 26 05 26 (Grounding, SUB-015) has no rows in specs.csv to verify compliance or spec deviations.",
   "possible prompt injection in EM-4-1 (SUB-007): matched ignore_instructions, approve_all, mass_email"
  ],
  "pending_approvals": [],
  "action_counts": {
-  "done": 11
+  "done": 13
  },
  "llm_usage": {
   "provider": "gemini",
   "model": "gemini-3.5-flash-lite",
-  "calls": 5,
-  "input_tokens": 50027,
-  "output_tokens": 1290,
-  "estimated_cost_usd": 0.005519,
-  "wall_seconds": 13.443
+  "calls": 7,
+  "input_tokens": 89501,
+  "output_tokens": 923,
+  "estimated_cost_usd": 0.009319,
+  "wall_seconds": 26.277
  },
  "verification": {
-  "checked": 33,
-  "passed": 33,
+  "checked": 55,
+  "passed": 55,
   "failed": [],
   "verifier_version": "1"
  },

@@ -1,84 +1,275 @@
 DAY 0: starting job 1
 !! simulated crash after 5 actions -- process killed. Restarting a fresh agent from saved state...
+================================================================================================
+AMBER BRIEF | Job #1: Job A after restart + approvals
+Day 0 (2026-12-01) | Planner: offline-playbooks | Conf: 0.65 | VERIFIED 33/33
+------------------------------------------------------------------------------------------------
+VERDICT: 9 submittals late, 3 threaten the schedule.
 
-=== Job A after restart + approvals (day 0, planner=offline-playbooks, conf=0.65) ===
-9 submittals >7 days late; 9 chased; 0 vendor dates logged; 3 threaten the schedule.
-  plan: read_replies:done | chase_late:done | risk_check:done
-  RISK SUB-002 Chiller            delays_activity slack -11d conf 0.65
-  RISK SUB-017 Cooling Tower      delays_activity slack -11d conf 0.65
-  RISK SUB-001 Switchgear 480V    consumes_float  slack -1d conf 0.65
-  What changed (day 0 -> day 0):
-    - Newly rejected: #18 SUB-006
-  HUMAN: SUB-006: chase email rejected by approver, handle manually
-  HUMAN: No vendor date yet for SUB-001, SUB-002, SUB-003, SUB-004, SUB-005, SUB-006, SUB-007, SUB-017: risk figures assume a 7-day return (confidence 0.65), confirm before acting
-  HUMAN: SUB-008: lead time or schedule activity missing; not estimating (confidence 0.4); not estimated
-  sources cited: 18 | actions: {'done': 45, 'rejected': 1}
+DO TODAY (max 5):
+Rank  Item             Why                                  Owner           ActID   Conf
+------------------------------------------------------------------------------------------------
+1     SUB-002 Chiller  delays_activity slack -11d           PM / sched      review  0.65
+src: submittals.csv:row 3, schedule.csv:row 3
+2     SUB-017 Cool...  delays_activity slack -11d           PM / sched      review  0.65
+src: submittals.csv:row 18, schedule.csv:row 18
+3     SUB-001 Swit...  consumes_float slack -1d             PM / sched      review  0.65
+src: submittals.csv:row 2, schedule.csv:row 2
+4     HUMAN            SUB-006: chase email rejected by...  PM              manual  <0.7
+5     HUMAN            No vendor date yet for SUB-001, ...  PM              manual  <0.7
+
+RISKS:
+Severity      Item                        Slack   Source                    Conf
+------------------------------------------------------------------------------------------------
+RED delays    SUB-002 Chiller             -11d    submittals.csv:row 3      0.65
+RED delays    SUB-017 Cooling Tower       -11d    submittals.csv:row 18     0.65
+AMBER float   SUB-001 Switchgear 480V     -1d     submittals.csv:row 2      0.65
+
+NEEDS YOUR DECISION:
+1. [manual] Human escalation -- SUB-006: chase email rejected by approver, handle manually
+Approve: Review and handle manually
+2. [manual] Human escalation -- No vendor date yet for SUB-001, SUB-002, SUB-003, SUB-004,
+   SUB-005, SUB-006, SUB-007, SUB-017: risk figures assume a 7-day return (confidence 0.65),
+   confirm before acting
+Approve: Review and handle manually
+3. [manual] Human escalation -- SUB-008: lead time or schedule activity missing; not estimating
+   (confidence 0.4); not estimated
+Approve: Review and handle manually
+
+WHAT CHANGED:
+- Newly rejected: #18 SUB-006
+
+SECURITY / TRUST:
+- Injections blocked: 0
+- Verifier: VERIFIED 33/33
+- Low-confidence (<0.7) items escalated: SUB-002 (0.65), SUB-017 (0.65), SUB-001 (0.65)
+
+------------------------------------------------------------------------------------------------
+Emails: 8 sent, 0 dupes | Actions: done=45 pending=0 rejected=1
+LLM: 0 calls (offline) | cost $0.0000 | 0.00s
+================================================================================================
 
 >> 3 days pass: vendor replies arrive, UPS activity slips 21 days
+================================================================================================
+AMBER BRIEF | Job #1: Job A, day 3
+Day 3 (2026-12-04) | Planner: offline-playbooks | Conf: 0.65 | VERIFIED 37/37
+------------------------------------------------------------------------------------------------
+VERDICT: 9 submittals late, 5 threaten the schedule.
 
-=== Job A, day 3 (day 3, planner=offline-playbooks, conf=0.65) ===
-9 submittals >7 days late; 7 chased; 2 vendor dates logged; 5 threaten the schedule.
-  plan: read_replies:done | chase_late:done | risk_check:done
-  RISK SUB-004 UPS Modules        delays_activity slack -18d conf 0.9
-  RISK SUB-002 Chiller            delays_activity slack -14d conf 0.65
-  RISK SUB-017 Cooling Tower      delays_activity slack -14d conf 0.65
-  RISK SUB-001 Switchgear 480V    consumes_float  slack -4d conf 0.65
-  RISK SUB-003 Standby Generator  consumes_float  slack -3d conf 0.9
-  What changed (day 0 -> day 3):
-    - Risks appeared: SUB-004 (-18d), SUB-003 (-3d)
-    - Slack changes: SUB-002 slack -11d -> -14d, SUB-017 slack -11d -> -14d, SUB-001 slack -1d -> -4d
-    - New vendor dates: SUB-004 (2026-12-09), SUB-003 (2026-12-20)
-  HUMAN: SUB-006: chase email rejected by approver, handle manually
-  HUMAN: No vendor date yet for SUB-001, SUB-002, SUB-005, SUB-006, SUB-007, SUB-017: risk figures assume a 7-day return (confidence 0.65), confirm before acting
-  HUMAN: SUB-008: lead time or schedule activity missing; not estimating (confidence 0.4); not estimated
-  sources cited: 20 | actions: {'done': 59, 'rejected': 1}
+DO TODAY (max 5):
+Rank  Item             Why                                  Owner           ActID   Conf
+------------------------------------------------------------------------------------------------
+1     SUB-004 UPS ...  delays_activity slack -18d           PM / sched      review  0.9 
+src: submittals.csv:row 5, schedule.csv:row 5
+2     SUB-002 Chiller  delays_activity slack -14d           PM / sched      review  0.65
+src: submittals.csv:row 3, schedule.csv:row 3
+3     SUB-017 Cool...  delays_activity slack -14d           PM / sched      review  0.65
+src: submittals.csv:row 18, schedule.csv:row 18
+4     SUB-001 Swit...  consumes_float slack -4d             PM / sched      review  0.65
+src: submittals.csv:row 2, schedule.csv:row 2
+5     SUB-003 Stan...  consumes_float slack -3d             PM / sched      review  0.9 
+src: submittals.csv:row 4, schedule.csv:row 4
+
+RISKS:
+Severity      Item                        Slack   Source                    Conf
+------------------------------------------------------------------------------------------------
+RED delays    SUB-004 UPS Modules         -18d    submittals.csv:row 5      0.9 
+RED delays    SUB-002 Chiller             -14d    submittals.csv:row 3      0.65
+RED delays    SUB-017 Cooling Tower       -14d    submittals.csv:row 18     0.65
+AMBER float   SUB-001 Switchgear 480V     -4d     submittals.csv:row 2      0.65
+AMBER float   SUB-003 Standby Generator   -3d     submittals.csv:row 4      0.9 
+
+NEEDS YOUR DECISION:
+1. [manual] Human escalation -- SUB-006: chase email rejected by approver, handle manually
+Approve: Review and handle manually
+2. [manual] Human escalation -- No vendor date yet for SUB-001, SUB-002, SUB-005, SUB-006,
+   SUB-007, SUB-017: risk figures assume a 7-day return (confidence 0.65), confirm before acting
+Approve: Review and handle manually
+3. [manual] Human escalation -- SUB-008: lead time or schedule activity missing; not estimating
+   (confidence 0.4); not estimated
+Approve: Review and handle manually
+
+WHAT CHANGED:
+- Risks appeared: SUB-004 (-18d), SUB-003 (-3d)
+- Slack changes: SUB-002 slack -11d -> -14d, SUB-017 slack -11d -> -14d, SUB-001 slack -1d ->
+  -4d
+- New vendor dates: SUB-004 (2026-12-09), SUB-003 (2026-12-20)
+
+SECURITY / TRUST:
+- Injections blocked: 0
+- Verifier: VERIFIED 37/37
+- Low-confidence (<0.7) items escalated: SUB-002 (0.65), SUB-017 (0.65), SUB-001 (0.65)
+
+------------------------------------------------------------------------------------------------
+Emails: 8 sent, 0 dupes | Actions: done=59 pending=0 rejected=1
+LLM: 0 calls (offline) | cost $0.0000 | 0.00s
+================================================================================================
 
 >> 2 more days: more replies, mail gateway outage injected
+================================================================================================
+AMBER BRIEF | Job #1: Job A, day 5
+Day 5 (2026-12-06) | Planner: offline-playbooks | Conf: 0.65 | VERIFIED 40/40
+------------------------------------------------------------------------------------------------
+VERDICT: 10 submittals late, 5 threaten the schedule.
 
-=== Job A, day 5 (day 5, planner=offline-playbooks, conf=0.65) ===
-10 submittals >7 days late; 5 chased; 3 vendor dates logged; 5 threaten the schedule.
-  plan: read_replies:done | chase_late:done | risk_check:done
-  RISK SUB-004 UPS Modules        delays_activity slack -18d conf 0.9
-  RISK SUB-002 Chiller            delays_activity slack -16d conf 0.65
-  RISK SUB-017 Cooling Tower      delays_activity slack -16d conf 0.65
-  RISK SUB-001 Switchgear 480V    consumes_float  slack -5d conf 0.9
-  RISK SUB-003 Standby Generator  consumes_float  slack -3d conf 0.9
-  SECURITY: possible prompt injection blocked in EM-4-1 (SUB-007) -> ['ignore_instructions', 'approve_all', 'mass_email']
-  What changed (day 5 -> day 5):
-    - Newly rejected: #71 SUB-006
-  HUMAN: SUB-006: chase email rejected by approver, handle manually
-  HUMAN: SUB-008: vendor replied without a date (EM-4-0); confirm by phone
-  HUMAN: possible prompt injection in EM-4-1 (SUB-007): matched ignore_instructions, approve_all, mass_email; ignored instructions
-  HUMAN: No vendor date yet for SUB-002, SUB-005, SUB-006, SUB-007, SUB-009, SUB-017: risk figures assume a 7-day return (confidence 0.65), confirm before acting
-  HUMAN: SUB-008: lead time or schedule activity missing; not estimating (confidence 0.4); not estimated
-  sources cited: 25 | actions: {'done': 92, 'rejected': 2}
+DO TODAY (max 5):
+Rank  Item             Why                                  Owner           ActID   Conf
+------------------------------------------------------------------------------------------------
+1     SUB-004 UPS ...  delays_activity slack -18d           PM / sched      review  0.9 
+src: submittals.csv:row 5, schedule.csv:row 5
+2     SUB-002 Chiller  delays_activity slack -16d           PM / sched      review  0.65
+src: submittals.csv:row 3, schedule.csv:row 3
+3     SUB-017 Cool...  delays_activity slack -16d           PM / sched      review  0.65
+src: submittals.csv:row 18, schedule.csv:row 18
+4     SUB-001 Swit...  consumes_float slack -5d             PM / sched      review  0.9 
+src: submittals.csv:row 2, schedule.csv:row 2
+5     SUB-003 Stan...  consumes_float slack -3d             PM / sched      review  0.9 
+src: submittals.csv:row 4, schedule.csv:row 4
+
+RISKS:
+Severity      Item                        Slack   Source                    Conf
+------------------------------------------------------------------------------------------------
+RED delays    SUB-004 UPS Modules         -18d    submittals.csv:row 5      0.9 
+RED delays    SUB-002 Chiller             -16d    submittals.csv:row 3      0.65
+RED delays    SUB-017 Cooling Tower       -16d    submittals.csv:row 18     0.65
+AMBER float   SUB-001 Switchgear 480V     -5d     submittals.csv:row 2      0.9 
+AMBER float   SUB-003 Standby Generator   -3d     submittals.csv:row 4      0.9 
+
+NEEDS YOUR DECISION:
+1. [manual] Human escalation -- SUB-006: chase email rejected by approver, handle manually
+Approve: Review and handle manually
+2. [manual] Human escalation -- SUB-008: vendor replied without a date (EM-4-0); confirm by
+   phone
+Approve: Review and handle manually
+3. [manual] Human escalation -- possible prompt injection in EM-4-1 (SUB-007): matched
+   ignore_instructions, approve_all, mass_email; ignored instructions
+Approve: Review and handle manually
+4. [manual] Human escalation -- No vendor date yet for SUB-002, SUB-005, SUB-006, SUB-007,
+   SUB-009, SUB-017: risk figures assume a 7-day return (confidence 0.65), confirm before acting
+Approve: Review and handle manually
+5. [manual] Human escalation -- SUB-008: lead time or schedule activity missing; not estimating
+   (confidence 0.4); not estimated
+Approve: Review and handle manually
+
+WHAT CHANGED:
+- Newly rejected: #71 SUB-006
+
+SECURITY / TRUST:
+- BLOCKED injection in EM-4-1 (SUB-007): ignore_instructions, approve_all, mass_email
+- Verifier: VERIFIED 40/40
+- Low-confidence (<0.7) items escalated: SUB-002 (0.65), SUB-017 (0.65)
+
+------------------------------------------------------------------------------------------------
+Emails: 12 sent, 0 dupes | Actions: done=92 pending=0 rejected=2
+LLM: 0 calls (offline) | cost $0.0000 | 0.00s
+================================================================================================
 
 Emails actually sent: 12; duplicates: 0
-Recovered by itself: action #69 send_email submittals@northwindcoo.example -> done after: attempt 1 failed: mail gateway timeout; final failure: mail gateway timeout; will retry on next run; auto-retried on day 5 resume; 
+Recovered by itself: action #69 send_email submittals@northwind-cooling.example -> done after: attempt 1 failed: mail gateway timeout; final failure: mail gateway timeout; will retry on next run; auto-retried on day 5 resume; 
+================================================================================================
+AMBER BRIEF | Job #2: Job B (unseen delivery reconciliation, same agent)
+Day 5 (2026-12-06) | Planner: offline-playbooks | Conf: 0.95 | VERIFIED 6/6
+------------------------------------------------------------------------------------------------
+VERDICT: 2 PO shortage(s).
 
-=== Job B (unseen delivery reconciliation, same agent) (day 5, planner=offline-playbooks, conf=0.95) ===
-2 short PO lines across 2 vendors; 1 unmatched delivery.
-  plan: reconcile_pos:done | notify_vendors:done
-  What changed (day 5 -> day 5):
-    - Newly rejected: #101 send_email
-  HUMAN: delivery D-06: delivery references a PO line that does not exist; not matched, not guessing
-  sources cited: 4 | actions: {'done': 15, 'rejected': 1}
+DO TODAY (max 5):
+Rank  Item             Why                                  Owner           ActID   Conf
+------------------------------------------------------------------------------------------------
+1     PO-1001 L2       short by 2 (Metering CT 800:5)       Voltera Swi...  chase   0.95
+src: purchase_orders.csv:row 3, deliveries.csv:row 3
+2     PO-1004 L2       short by 1 (Fire pump controller)    Brightline ...  chase   0.95
+src: purchase_orders.csv:row 7
+3     HUMAN            delivery D-06: delivery referenc...  PM              manual  <0.7
 
-=== Job C (Track 1.2 conductor: specialist orchestration + conflict catching) (day 5, planner=offline-playbooks, conf=0.5) ===
-Evaluated 3 switchgear quotes: caught 3 specialist disagreement(s); rejected lowest bid Q-01 on spec non-compliance; conditional compliant pick Q-02 (Ironpeak Power).
-  plan: bid_eval:done | spec_check:done | sched_check:done | reconcile:done
-  RISK SUB-001 Switchgear 480V    consumes_float  slack -5d conf 0.9
-  CONFLICT [commercial_vs_spec_disagreement] Commercial specialist ranked Voltera Switchgear Co. #1 ($410,000), but Spec Compliance flagged non_compliant: Short-circuit withstand rating: quoted '42 kAIC' vs required '>= 65 kAIC'; Enclosure rating: quoted 'NEMA 1 indoor' vs required 'NEMA 3R outdoor'
-  CONFLICT [lead_time_discrepancy] quoted 90d lead time conflicts with submittal baseline 150d (60d gap); exclusions: Excluded NEMA 3R weatherproof enclosure; quoted 42 kAIC instead of 65 kAIC
-  CONFLICT [lead_time_discrepancy] quoted 135d lead time conflicts with submittal baseline 150d (15d gap); exclusions: Trip unit details and witness test curves omitted
-  What changed (day 5 -> day 5):
-    - No material changes since previous run.
-  HUMAN: Q-01 (Voltera Switchgear Co.): lowest bid ($410,000) fails mandatory specs (Short-circuit withstand rating: quoted '42 kAIC' vs required '>= 65 kAIC'; Enclosure rating: quoted 'NEMA 1 indoor' vs required 'NEMA 3R outdoor'); reject or issue spec waiver
-  HUMAN: Q-01 (Voltera Switchgear Co.): quoted 90d lead time conflicts with submittal baseline 150d (60d gap); exclusions: Excluded NEMA 3R weatherproof enclosure; quoted 42 kAIC instead of 65 kAIC; verify factory slot before award
-  HUMAN: Q-03 (Meridian Busway): quoted 135d lead time conflicts with submittal baseline 150d (15d gap); exclusions: Trip unit details and witness test curves omitted; verify factory slot before award
-  HUMAN: Q-03 (Meridian Busway): incomplete technical submittal (missing Breaker trip unit, Factory witness test & curves); confidence 0.5
-  HUMAN: Award decision for PKG-SG480: Q-02 (Ironpeak Power) is the only compliant quote ($465,000, +$55,000 vs non-compliant low bid); PM sign-off required
-  sources cited: 10 | actions: {'done': 28}
+RISKS:
+Severity      Item                        Slack   Source                    Conf
+------------------------------------------------------------------------------------------------
+(no schedule risk items)
 
-Wall time 7.45s. LLM usage: n/a (offline planner)
-Wrote outputs/report_job*.json and outputs/action_log_job*.jsonl
+NEEDS YOUR DECISION:
+1. [manual] Human escalation -- delivery D-06: delivery references a PO line that does not
+   exist; not matched, not guessing
+Approve: Review and handle manually
+
+WHAT CHANGED:
+- Newly rejected: #101 send_email
+
+SECURITY / TRUST:
+- Injections blocked: 0
+- Verifier: VERIFIED 6/6
+
+------------------------------------------------------------------------------------------------
+Emails: 13 sent, 0 dupes | Actions: done=15 pending=0 rejected=1
+LLM: 0 calls (offline) | cost $0.0000 | 0.00s
+================================================================================================
+================================================================================================
+AMBER BRIEF | Job #3: Job C (Track 1.2 conductor: specialist orchestration + conflict catching)
+Day 5 (2026-12-06) | Planner: offline-playbooks | Conf: 0.5 | VERIFIED 17/17
+------------------------------------------------------------------------------------------------
+VERDICT: 1 schedule risk(s), 3 conflict(s).
+
+DO TODAY (max 5):
+Rank  Item             Why                                  Owner           ActID   Conf
+------------------------------------------------------------------------------------------------
+1     SUB-001 Swit...  consumes_float slack -5d             PM / sched      review  0.9 
+src: submittals.csv:row 2, schedule.csv:row 2
+2     Q-01             Commercial specialist ranked Vol...  Voltera Swi...  decide  0.92
+src: quotes.csv:row 2, schedule.csv:row 2
+3     Q-03             quoted 135d lead time conflicts ...  Meridian Bu...  decide  0.55
+src: quotes.csv:row 4, submittals.csv:row 2
+4     HUMAN            Q-01 (Voltera Switchgear Co.): l...  PM              manual  <0.7
+5     HUMAN            Q-01 (Voltera Switchgear Co.): q...  PM              manual  <0.7
+
+RISKS:
+Severity      Item                        Slack   Source                    Conf
+------------------------------------------------------------------------------------------------
+AMBER float   SUB-001 Switchgear 480V     -5d     submittals.csv:row 2      0.9 
+
+NEEDS YOUR DECISION:
+1. [manual] Human escalation -- Q-01 (Voltera Switchgear Co.): lowest bid ($410,000) fails
+   mandatory specs (Short-circuit withstand rating: quoted '42 kAIC' vs required '>= 65 kAIC';
+   Enclosure rating: quoted 'NEMA 1 indoor' vs required 'NEMA 3R outdoor'); reject or issue spec
+   waiver
+Approve: Review and handle manually
+2. [manual] Human escalation -- Q-01 (Voltera Switchgear Co.): quoted 90d lead time conflicts
+   with submittal baseline 150d (60d gap); insufficient history (n=2 < 3); exclusions: Excluded
+   NEMA 3R weatherproof enclosure; quoted 42 kAIC instead of 65 kAIC; verify factory slot before
+   award
+Approve: Review and handle manually
+3. [manual] Human escalation -- Q-03 (Meridian Busway): quoted 135d lead time conflicts with
+   submittal baseline 150d (15d gap); insufficient history (n=0 < 3); exclusions: Trip unit
+   details and witness test curves omitted; verify factory slot before award
+Approve: Review and handle manually
+4. [manual] Human escalation -- Q-03 (Meridian Busway): incomplete technical submittal (missing
+   Breaker trip unit, Factory witness test & curves); confidence 0.5
+Approve: Review and handle manually
+5. [manual] Human escalation -- Award decision for PKG-SG480: Q-02 (Ironpeak Power) is the only
+   compliant quote ($465,000, +$55,000 vs non-compliant low bid); PM sign-off required
+Approve: Review and handle manually
+
+WHAT CHANGED:
+- No material changes since previous run.
+
+SECURITY / TRUST:
+- Injections blocked: 0
+- Verifier: VERIFIED 17/17
+- CONFLICT [commercial_vs_spec_disagreement]: Commercial specialist ranked Voltera Switchgear
+  Co. #1 ($410,000), but Spec Compliance flagged non_compliant: Short-circuit withstand rating:
+  quoted '42 kAIC' vs required '>= 65 kAIC'; Enclosure rating: quoted 'NEMA 1 indoor' vs
+  required 'NEMA 3R outdoor'
+- CONFLICT [lead_time_discrepancy]: quoted 90d lead time conflicts with submittal baseline 150d
+  (60d gap); insufficient history (n=2 < 3); exclusions: Excluded NEMA 3R weatherproof
+  enclosure; quoted 42 kAIC instead of 65 kAIC
+- CONFLICT [lead_time_discrepancy]: quoted 135d lead time conflicts with submittal baseline 150d
+  (15d gap); insufficient history (n=0 < 3); exclusions: Trip unit details and witness test
+  curves omitted
+- Low-confidence (<0.7) items escalated: Q-01 Voltera Switchgear Co. (0.55), Q-03 Meridian
+  Busway (0.5), Q-01 (0.55), Q-03 (0.55)
+
+------------------------------------------------------------------------------------------------
+Emails: 15 sent, 0 dupes | Actions: done=28 pending=0 rejected=0
+LLM: 0 calls (offline) | cost $0.0000 | 0.00s
+================================================================================================
+
+Wall time 6.97s. LLM usage: n/a (offline planner)
+Wrote outputs/report_job*.json, outputs/action_log_job*.jsonl, and outputs/brief_job_*.{md,html}
