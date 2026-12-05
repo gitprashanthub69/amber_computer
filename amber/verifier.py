@@ -141,7 +141,8 @@ def _check_numbers(item: dict, category: str, base: dict) -> list[str]:
         if m_po:
             po_id = m_po.group(1)
     if po_id:
-        exp = base["shortages"].get((po_id, str(line))) if line is not None else base["shortages_by_po"].get(po_id)
+        line_key = re.sub(r"^\s*line\s*#?\s*", "", str(line), flags=re.I).strip() if line is not None else None
+        exp = base["shortages"].get((po_id, line_key)) if line_key is not None else base["shortages_by_po"].get(po_id)
         if category == "shortages" and not exp:
             errs.append(f"shortage ({po_id}, line {line}) does not match recomputation")
         elif exp:

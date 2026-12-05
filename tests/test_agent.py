@@ -923,3 +923,14 @@ def test_schema_contract_and_package_entrypoints(ws, tmp_path, monkeypatch):
     fallback_obs = sec_mod.format_gemini_observation("read_table", "{broken")
     assert fallback_obs["result"]["raw_text"] == "{broken" and "untrusted_data_notice" in fallback_obs
 
+    # 5) Verifier normalizes "Line 2" / "line 2" strings cleanly for PO shortages
+    from amber import verifier as ver_mod
+    rep_line = {
+        "sources": ["purchase_orders.csv:row 3", "deliveries.csv:row 3"],
+        "shortages": [{
+            "po_id": "PO-1001", "line": "Line 2", "ordered": 12, "received": 10, "short_by": 2,
+            "confidence": 0.95, "sources": ["purchase_orders.csv:row 3", "deliveries.csv:row 3"],
+        }],
+    }
+    assert ver_mod.verify_report(rep_line)["verification"]["failed"] == []
+
