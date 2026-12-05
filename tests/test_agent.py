@@ -1318,6 +1318,46 @@ def test_cli_day_flag_and_no_events_applied_header(ws, monkeypatch, capsys):
     assert state.day() == 5
 
 
+def test_coverage_check_runs_skipped_specialist_with_scope(ws):
+    events.advance(5)
+    T = types.SimpleNamespace
+    use = lambda i, n, a: T(type="tool_use", id=i, name=n, input=a)
+
+    class SkipsDeliveriesAndSpecsLLM:
+        def __init__(self):
+            # Intentionally only checks schedule_risk, skipping delivery_shortfall, spec_compliance, bid_and_lead_time
+            self.turns = [
+                [use("s1", "call_specialist", {"name": "schedule_risk", "input": {"submittal_ids": ["SUB-001"]}, "reason": "check SUB-001"})],
+                [use("f1", "finish_job", {"summary": "Checked Voltera Switchgear Co.", "confidence": 0.9,
+                                          "scope": {"vendors": ["Voltera Switchgear Co."]}})],
+            ]
+            self.messages = T(create=self._create)
+
+        def _create(self, **kw):
+            return T(content=self.turns.pop(0), usage=T(input_tokens=10, output_tokens=5))
+
+    ag = Agent(lambda: LLMPlanner(client=SkipsDeliveriesAndSpecsLLM()))
+    job = ag.start_job("Find everything across submittals, quotes, specs, and purchase orders for Voltera Switchgear Co.")
+    rep = ag.run(job)
+    assert rep["verification"]["failed"] == []
+
+    # Coverage check ran skipped specialists with reason "coverage check"
+    cov_specialists = {
+        (a.get("args") or {}).get("name")
+        for a in state.list_actions(job)
+        if a["tool"] == "call_specialist" and a["reason"] == "coverage check"
+    }
+    assert {"delivery_shortfall", "spec_compliance", "bid_and_lead_time"}.issubset(cov_specialists)
+
+    # Scoped Voltera PO shortage, schedule risk, spec non-compliance, and conflict are all merged cleanly
+    assert [s["po_id"] for s in rep["shortages"]] == ["PO-1001"]
+    assert all("Voltera" in s.get("vendor", "") for s in rep["shortages"])
+    assert any(r["submittal_id"] == "SUB-001" for r in rep["schedule_risks"])
+    assert any("Q-01" in (f.get("item") or "") and f.get("status") == "non_compliant" for f in rep["findings"])
+    assert any(c.get("quote_id") == "Q-01" for c in rep["conflicts"])
+
+
+
 
 
 

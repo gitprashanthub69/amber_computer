@@ -1,8 +1,73 @@
 """Agent loop: plan -> execute (guarded) -> observe -> verify -> repeat. State lives in SQLite, so any run can resume."""
 import json
+import os
+import re
 from . import config, state, verifier, diff, ingest, workflows, scope as scope_mod
+from .dataset import read_table
 from .tools import TOOLS, TransientToolError
 from .planner import LLMPlanner, OfflinePlanner
+
+
+_SOURCE_COVERAGE_RULES = (
+    {
+        "source": "submittals_schedule",
+        "patterns": (r"\bsubmittals?\b", r"\bschedules?\b", r"\bfloat\b", r"\bslack\b"),
+        "required_files": ("submittals", "schedule"),
+        "satisfied_by_tools": (),
+        "satisfied_by_specialists": ("schedule_risk",),
+        "run_tool": "call_specialist",
+        "specialist": "schedule_risk",
+    },
+    {
+        "source": "specs",
+        "patterns": (r"\bspecs?\b", r"\bspecifications?\b", r"\bcompliance\b", r"\bdeviations?\b"),
+        "required_files": ("specs", "quotes"),
+        "satisfied_by_tools": (),
+        "satisfied_by_specialists": ("spec_compliance",),
+        "run_tool": "call_specialist",
+        "specialist": "spec_compliance",
+    },
+    {
+        "source": "quotes",
+        "patterns": (r"\bquotes?\b", r"\bbids?\b", r"\bpricing\b"),
+        "required_files": ("quotes",),
+        "satisfied_by_tools": (),
+        "satisfied_by_specialists": ("bid_and_lead_time",),
+        "run_tool": "call_specialist",
+        "specialist": "bid_and_lead_time",
+    },
+    {
+        "source": "purchase_orders_deliveries",
+        "patterns": (r"\bpurchase orders?\b", r"\bpos?\b", r"\bdeliver(?:y|ies)\b", r"\bshortages?\b", r"\bshortfalls?\b"),
+        "required_files": ("purchase_orders", "deliveries"),
+        "satisfied_by_tools": (),
+        "satisfied_by_specialists": ("delivery_shortfall",),
+        "run_tool": "call_specialist",
+        "specialist": "delivery_shortfall",
+    },
+    {
+        "source": "inbox",
+        "patterns": (r"\binbox\b", r"\bemails?\b", r"\bmailbox\b", r"\breplies\b"),
+        "required_files": ("inbox.jsonl",),
+        "satisfied_by_tools": ("read_inbox", "chase_late_submittals"),
+        "satisfied_by_specialists": (),
+        "run_tool": "read_inbox",
+        "specialist": None,
+    },
+)
+
+
+def _has_nonempty_data(stem: str, work_dir: str) -> bool:
+    if stem == "inbox.jsonl":
+        p = os.path.join(work_dir, "inbox.jsonl")
+        return os.path.exists(p) and os.path.getsize(p) > 0
+    for ext in ("csv", "xlsx"):
+        if os.path.exists(os.path.join(work_dir, f"{stem}.{ext}")):
+            try:
+                return len(read_table(stem)) > 0
+            except Exception:
+                return False
+    return False
 
 
 class SimulatedCrash(Exception):
@@ -121,6 +186,7 @@ class Agent:
         finally:
             self._save_job_usage(job_id)
         report = report or {"summary": "step limit reached", "needs_human": ["job did not finish"]}
+        self._ensure_source_coverage(job_id, job, report)
         final = self._build_final_report(job_id, job, report)
         self._verify_and_log(job_id, final)
         all_actions = state.list_actions(job_id)
@@ -168,17 +234,7 @@ class Agent:
         acc["estimated_cost_usd"] = round(acc["estimated_cost_usd"] + u.get("estimated_cost_usd", 0.0), 6)
         state.set_meta(f"usage:{job_id}", json.dumps(acc))
 
-    def _build_final_report(self, job_id, job, report):
-        actions = state.list_actions(job_id)
-        pend = state.pending(job_id)
-        counts = {}
-        emails_sent_job = 0
-        for a in actions:
-            counts[a["status"]] = counts.get(a["status"], 0) + 1
-            if a["tool"] == "send_email" and a["status"] == "done":
-                emails_sent_job += 1
-
-        idx = scope_mod.build_entity_index(config.work())
+    def _resolve_job_scope(self, job_id, job, report, idx):
         raw_scope = report.get("scope") if isinstance(report.get("scope"), dict) else None
         if raw_scope is None or not scope_mod.is_scoped(raw_scope):
             meta_scope = state.get_meta(f"scope:{job_id}")
@@ -190,6 +246,98 @@ class Agent:
         job_scope = scope_mod.normalize_scope(raw_scope, idx)
         if not scope_mod.is_scoped(job_scope):
             job_scope = scope_mod.extract_scope_from_goal(job.get("goal", ""), idx)
+        return job_scope
+
+    def _ensure_source_coverage(self, job_id, job, report):
+        """Compare data sources named/implied in the goal against completed tools and run missing specialists."""
+        goal_low = (job.get("goal") or "").lower()
+        if not goal_low:
+            return
+        wd = config.work()
+        idx = scope_mod.build_entity_index(wd)
+        job_scope = self._resolve_job_scope(job_id, job, report, idx)
+        scoped = scope_mod.is_scoped(job_scope)
+
+        actions = state.list_actions(job_id)
+        done_tools = {a["tool"] for a in actions if a["status"] == "done"}
+        done_specialists = {
+            (a.get("args") or {}).get("name")
+            for a in actions
+            if a["status"] == "done" and a["tool"] == "call_specialist"
+        }
+
+        for rule in _SOURCE_COVERAGE_RULES:
+            if not any(re.search(pat, goal_low) for pat in rule["patterns"]):
+                continue
+            if not all(_has_nonempty_data(req, wd) for req in rule["required_files"]):
+                continue
+            if any(t in done_tools for t in rule["satisfied_by_tools"]):
+                continue
+            if any(sp in done_specialists for sp in rule["satisfied_by_specialists"]):
+                continue
+
+            sp_name = rule.get("specialist")
+            if rule["run_tool"] == "read_inbox":
+                self.execute(job_id, {"name": "read_inbox", "args": {}, "reason": "coverage check"})
+                done_tools.add("read_inbox")
+                continue
+
+            if sp_name == "schedule_risk":
+                if scoped:
+                    sids = sorted({
+                        sid for sid in list(idx["sub_vendor"].keys()) + list(job_scope.get("submittal_ids") or [])
+                        if scope_mod.item_in_scope({"submittal_id": sid}, job_scope, idx)
+                    })
+                    if not sids:
+                        continue
+                    sp_input = {"submittal_ids": sids}
+                else:
+                    sp_input = {}
+            elif sp_name in ("spec_compliance", "bid_and_lead_time"):
+                if scoped:
+                    qids = sorted({
+                        qid for qid in list(idx["quote_vendor"].keys()) + list(job_scope.get("quote_ids") or [])
+                        if scope_mod.item_in_scope({"quote_id": qid}, job_scope, idx)
+                    })
+                    if not qids:
+                        continue
+                    pkgs = sorted({idx["quote_pkg"][q] for q in qids if q in idx["quote_pkg"]})
+                    if sp_name == "spec_compliance":
+                        sp_input = {"package_id": pkgs[0] if len(pkgs) == 1 else "", "quote_ids": qids}
+                    else:
+                        sp_input = {"package_id": pkgs[0] if len(pkgs) == 1 else ""}
+                else:
+                    sp_input = {"package_id": ""}
+            elif sp_name == "delivery_shortfall":
+                if scoped and (job_scope.get("vendors") or job_scope.get("po_ids")):
+                    pos = [
+                        po for po in list(idx["po_vendor"].keys()) + list(job_scope.get("po_ids") or [])
+                        if scope_mod.item_in_scope({"po_id": po}, job_scope, idx)
+                    ]
+                    if not pos:
+                        continue
+                sp_input = {}
+            else:
+                sp_input = {}
+
+            self.execute(
+                job_id,
+                {"name": "call_specialist", "args": {"name": sp_name, "input": sp_input}, "reason": "coverage check"},
+            )
+            done_specialists.add(sp_name)
+
+    def _build_final_report(self, job_id, job, report):
+        actions = state.list_actions(job_id)
+        pend = state.pending(job_id)
+        counts = {}
+        emails_sent_job = 0
+        for a in actions:
+            counts[a["status"]] = counts.get(a["status"], 0) + 1
+            if a["tool"] == "send_email" and a["status"] == "done":
+                emails_sent_job += 1
+
+        idx = scope_mod.build_entity_index(config.work())
+        job_scope = self._resolve_job_scope(job_id, job, report, idx)
         scoped = scope_mod.is_scoped(job_scope)
 
         oos_risks, oos_shortages, oos_conflicts, oos_findings, oos_escalations = 0, 0, 0, 0, 0
@@ -245,6 +393,8 @@ class Agent:
         sched_by_sid = {}
         latest_shortfall = None
         latest_chase_wf = None
+        spec_by_qid = {}
+        bid_by_qid = {}
         for a in actions:
             if a["status"] == "done" and a["tool"] == "call_specialist" and isinstance(a.get("result"), dict):
                 sname = (a.get("args") or {}).get("name")
@@ -255,8 +405,67 @@ class Agent:
                             sched_by_sid[it["submittal_id"]] = dict(it)
                 elif sname == "delivery_shortfall":
                     latest_shortfall = res
+                elif sname == "spec_compliance":
+                    for it in res.get("items") or []:
+                        if isinstance(it, dict) and it.get("quote_id"):
+                            spec_by_qid[it["quote_id"]] = dict(it)
+                elif sname == "bid_and_lead_time":
+                    for it in res.get("items") or []:
+                        if isinstance(it, dict) and it.get("quote_id"):
+                            bid_by_qid[it["quote_id"]] = dict(it)
             elif a["status"] == "done" and a["tool"] == "chase_late_submittals" and isinstance(a.get("result"), dict):
                 latest_chase_wf = a["result"]
+
+        # Merge spec_compliance findings deterministically without duplicating existing findings.
+        covered_qids = set()
+        for f in in_findings:
+            if isinstance(f, dict):
+                blob = " ".join(str(f.get(k) or "") for k in ("item", "quote_id", "detail"))
+                covered_qids.update(m.upper() for m in scope_mod.QUOTE_RE.findall(blob))
+        for qid, sp in spec_by_qid.items():
+            in_sp = (not scoped) or scope_mod.item_in_scope(sp, job_scope, idx)
+            st = sp.get("overall_status")
+            if not in_sp:
+                if st in ("non_compliant", "incomplete"):
+                    oos_findings += 1
+                continue
+            if st in ("non_compliant", "incomplete") and qid.upper() not in covered_qids:
+                detail_txt = "; ".join(sp["deviations"]) if sp.get("deviations") else (
+                    f"Incomplete submittal (missing {', '.join(sp.get('missing') or [])})"
+                )
+                in_findings.append({
+                    "item": f"{qid} {sp.get('vendor', '')}".strip(),
+                    "quote_id": qid,
+                    "vendor": sp.get("vendor", ""),
+                    "status": st,
+                    "detail": detail_txt,
+                    "confidence": sp.get("confidence", 0.95),
+                    "sources": sp.get("sources") or [],
+                })
+                covered_qids.add(qid.upper())
+
+        # Merge bid_and_lead_time conflicts cleanly when not already recorded.
+        for qid, bi in bid_by_qid.items():
+            if not bi.get("lead_time_conflict"):
+                continue
+            in_bi = (not scoped) or scope_mod.item_in_scope(bi, job_scope, idx)
+            if not in_bi:
+                oos_conflicts += 1
+                continue
+            already_lt = any(
+                isinstance(c, dict) and str(c.get("quote_id", "")).upper() == qid.upper()
+                and c.get("type") == "lead_time_discrepancy"
+                for c in in_conflicts
+            )
+            if not already_lt:
+                in_conflicts.append({
+                    "type": "lead_time_discrepancy",
+                    "quote_id": qid,
+                    "vendor": bi.get("vendor", ""),
+                    "detail": bi.get("why", ""),
+                    "confidence": bi.get("confidence", 0.55),
+                    "sources": bi.get("sources") or [],
+                })
 
         # Merge schedule_risk flagged risks (levels consumes_float / delays_activity) + missing-data escalations.
         raw_risks = list(report.get("schedule_risks") or [])
