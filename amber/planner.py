@@ -386,9 +386,10 @@ class LLMPlanner:
 
     def _is_transient(self, exc: Exception) -> bool:
         msg = f"{type(exc).__name__}: {exc}".lower()
-        return any(k in msg for k in ("503", "429", "500", "502", "529", "unavailable",
-                                      "resource_exhausted", "overloaded", "rate limit", "temporarily",
-                                      "timeout", "timed out", "readtimeout", "connecttimeout"))
+        return any(k in msg for k in ("503", "504", "429", "500", "502", "529", "unavailable",
+                                      "deadline_exceeded", "resource_exhausted", "overloaded",
+                                      "rate limit", "temporarily", "timeout", "timed out",
+                                      "readtimeout", "connecttimeout"))
 
     def _call_with_retry(self, fn):
         models = [self.model]
@@ -397,7 +398,7 @@ class LLMPlanner:
                 if fb not in models:
                     models.append(fb)
         last_err = None
-        for m in models:
+        for idx, m in enumerate(models):
             for attempt in range(3):
                 try:
                     res = fn(m)
@@ -406,6 +407,9 @@ class LLMPlanner:
                     return res
                 except Exception as e:
                     last_err = e
+                    msg = f"{type(e).__name__}: {e}".lower()
+                    if ("404" in msg or "not_found" in msg) and idx + 1 < len(models):
+                        break
                     if not self._is_transient(e):
                         raise
                     time.sleep(2 * (attempt + 1))
