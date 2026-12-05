@@ -76,6 +76,12 @@ Outputs are written to `outputs/report_job*.json` and `outputs/action_log_job*.j
 - **Measured live LLM run (`gemini-3.5-flash-lite`)**: full 3-job multi-day demo (`run_demo.py --planner llm`, see `outputs/demo_run_llm.txt`) completed in **172.14s** wall time (`35` model calls, `192,053` input / `13,667` output tokens, estimated cost **~$0.025**).
 - Other providers (`claude-sonnet-4-5`, `gpt-4o-mini`, local Ollama) share the same tool-calling loop (`LLMPlanner`) and are verified via mocked tool-loop tests in `tests/test_agent.py`.
 
+## Safety and trust
+- Irreversible actions (`send_email`) block in `pending_approval`; no bulk auto-approve flag exists, and planners cannot invoke `approve_action`.
+- Deterministic output verification (`amber/verifier.py`) checks every citation, recomputes numbers from CSVs, and caps failing items at `0.4`.
+- Untrusted vendor emails and CSV data are framed inside `<<<UNTRUSTED_DATA>>>` blocks and scanned for prompt injections (`amber/security.py`).
+- See [docs/CONFIDENCE.md](docs/CONFIDENCE.md) for exact code-derived confidence scores and human-handoff rules (`HUMAN_BELOW = 0.7`).
+
 ## Honest limits
 - Synthetic dataset (`data/README.md`): fictional vendors, `.example` emails, and synthetic device IDs (`DEV-*`).
 - Email sending appends to `workspace/sent.jsonl` rather than connecting to a live SMTP server.

@@ -1,0 +1,61 @@
+# Confidence Calibration and Human-Handoff Thresholds
+
+Amber Computer assigns deterministic confidence scores (`0.0` to `1.0`) from the data quality of underlying records and enforces conservative rollups and verification caps before returning any report.
+
+## 1. Human-Handoff Threshold (`HUMAN_BELOW = 0.7`)
+
+- Defined in `amber/specialists.py` line 7: `HUMAN_BELOW = 0.7`.
+- Any specialist item with `confidence < 0.7` sets `"needs_human": True` (`amber/specialists.py` lines 62, 140, 185) and is escalated into the report's `needs_human` list.
+
+## 2. Specialist Confidence Values (Derived From Code)
+
+### `schedule_risk` (`amber/specialists.py` lines 23–67)
+| Condition | Confidence | `needs_human` | Code Reference |
+|---|---:|---|---|
+| Submittal ID not found in `submittals.csv` | `0.0` | `True` | `amber/specialists.py` lines 39–41 |
+| Missing `schedule.csv` activity or blank `lead_time_days` (not estimated) | `0.4` | `True` | `amber/specialists.py` lines 45–48 |
+| Activity & lead time present, but no vendor `eta` (uses assumed `today + 7` days return) | `0.65` | `True` | `amber/specialists.py` lines 50–62 |
+| Vendor-confirmed `eta` present in `submittals.csv` | `0.9` | `False` | `amber/specialists.py` lines 50–62 |
+
+### `delivery_shortfall` (`amber/specialists.py` lines 70–93)
+| Condition | Confidence | `needs_human` | Code Reference |
+|---|---:|---|---|
+| Shortage matched against `purchase_orders.csv` & `deliveries.csv` | `0.95` | `False` | `amber/specialists.py` lines 82–87 |
+| Orphan delivery referencing a non-existent `(po_id, line)` (not matched/guessed) | `0.5` | `True` | `amber/specialists.py` lines 88–92 |
+
+### `spec_compliance` (`amber/specialists.py` lines 109–143)
+| Condition | Confidence | `needs_human` | Code Reference |
+|---|---:|---|---|
+| All mandatory spec fields present in quote (`compliant` or explicit `non_compliant`) | `0.95` | `False` | `amber/specialists.py` lines 135–140 |
+| Any mandatory spec field missing/blank/`"Missing"` (`incomplete`) | `0.5` | `True` | `amber/specialists.py` lines 135–140 |
+
+### `bid_and_lead_time` (`amber/specialists.py` lines 146–189)
+| Condition | Confidence | `needs_human` | Code Reference |
+|---|---:|---|---|
+| Quoted lead time within 14 days of `submittals.csv` baseline (`abs(baseline - quoted) <= 14`) | `0.88` | `False` | `amber/specialists.py` lines 166–171, 185 |
+| Lead-time conflict (`abs(baseline - quoted) > 14` days) | `0.55` | `True` | `amber/specialists.py` lines 167–171, 185 |
+
+### Conductor Synthesis (`amber/planner.py` lines 387–420)
+- `commercial_vs_spec_disagreement` conflict: `0.92` (`amber/planner.py` line 397).
+- `lead_time_discrepancy` conflict: `0.55` (`amber/planner.py` line 409).
+- Per-quote combined finding confidence: `min(bid_confidence, spec_confidence)` (`amber/planner.py` line 418).
+
+## 3. Top-Level Report Conservative Rollup (`amber/agent.py` lines 191–202)
+
+1. `Agent._build_final_report` collects every numeric `confidence` across `findings`, `schedule_risks`, `shortages`, and `conflicts` (`amber/agent.py` lines 192–196).
+2. If the planner omitted top-level `confidence`:
+   - Uses `round(min(confs), 2)` when item confidences exist, else `0.65` if `needs_human` is non-empty, else `0.9` (`amber/agent.py` line 199).
+3. If the planner supplied top-level `confidence`:
+   - Caps it with `round(min(float(conf), min(confs)), 2)` (`amber/agent.py` line 201) so overall confidence never exceeds the lowest-confidence item.
+
+## 4. Verifier Confidence Cap (`amber/verifier.py` lines 237–250)
+
+- Any finding, risk, shortage, or conflict that fails citation existence/row-bounds checks, deterministic numeric recomputation, or confidence/source completeness is capped at `0.4` (`round(min(cur_c, 0.4), 2)`, `amber/verifier.py` line 239) and added to `needs_human` (`amber/verifier.py` line 242).
+- If any check in `verification["failed"]` is non-empty, top-level report `confidence` is also capped at `0.4` (`amber/verifier.py` line 249).
+
+## 5. Pending-Approval Context Fallback (`amber/approvals.py` lines 13–57)
+
+- Pending email for a `submittal_id` uses `schedule_risk` confidence (`0.9`, `0.65`, or `0.4`; `amber/approvals.py` lines 29–31).
+- Pending clarification email for a quote vendor uses `0.5` if `witness_test_docs == "Missing"`, else `0.55` (`amber/approvals.py` lines 37–40).
+- Pending shortage email for a matched PO uses `0.95` (`amber/approvals.py` lines 42–48).
+- Unmatched fallback uses `0.65` (`amber/approvals.py` lines 55–56).
