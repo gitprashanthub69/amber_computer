@@ -60,7 +60,7 @@ Add **one** API key in `.env` for live `--planner llm` mode (`.env` is git-ignor
 
 ## How to Run
 
-- **Full test suite (30 tests, offline + mocked LLM + JSON schema + live MCP stdio)**:
+- **Full test suite (32 tests, offline + mocked LLM + JSON schema + live MCP stdio)**:
   ```bat
   .venv\Scripts\python.exe -m pytest -q tests
   ```
@@ -121,18 +121,18 @@ Add **one** API key in `.env` for live `--planner llm` mode (`.env` is git-ignor
 
 ## Models, Cost & Measured Unseen-Job Results
 
-All live measurements below were re-measured on **2026-12-05** using **`gemini-3.5-flash-lite`** (with automatic backoff retry on transient `503` spikes). Specialists are pure deterministic Python (`$0`).
+All live measurements below were measured on **2026-12-05** on **Google Gemini** (`gemini-3.5-flash-lite` default, with automatic runtime fallback to `gemini-3.1-flash-lite` on transient `503`/`404` responses). Specialists are pure deterministic Python (`$0`). **Note:** `offline-playbooks` (`1.00`) scores are a deterministic regression check against our generator, not an LLM accuracy claim.
 
 | Job | Planner | Result | Steps (LLM Calls) | Est. Cost (USD) | Seconds |
 |---|---|---|---:|---:|---:|
-| Full 3-job multi-day demo (`outputs/examples/demo_run_llm.txt`) | `gemini-3.5-flash-lite` | Pass (`0` verifier failures across Jobs A `34/34`, B `32/32`, C `76/76`; `0` dupes) | 39 | \$0.0353 | 135.7s |
-| Full 3-job multi-day demo (`outputs/examples/demo_run_offline.txt`) | `offline-playbooks` | Pass (`15` sent across Jobs A–C, `0` dupes, `0` verifier failures, injection blocked) | 0 | \$0.0000 | 7.0s |
-| Live Voltera cross-package query (`amber.cli run`) | `gemini-3.5-flash-lite` | Pass (`verifier_failed=0`, `conf 0.85`) | 6 | \$0.0089 | 26.3s |
+| Full 3-job multi-day demo (`outputs/examples/demo_run_llm.txt`) | `gemini-3.1-flash-lite` | Pass (`0` verifier failures: Job A `44/44`, B `9/9`, C `55/55`; `8` sent, `0` dupes) | 33 | \$0.0216 | 249.8s |
+| Full 3-job multi-day demo (`outputs/examples/demo_run_offline.txt`) | `offline-playbooks` | Pass (`15` sent across Jobs A–C, `0` dupes, `0` verifier failures, injection blocked) | 0 | \$0.0000 | 7.7s |
+| Live Voltera cross-package query (`amber.cli run`) | `gemini-3.1-flash-lite` | Pass (`verifier_failed=0`, `conf 0.65`) | 7 | \$0.0056 | 39.7s |
 | Unseen 1: POs due in 14d with no delivery (`outputs/unseen/job_1_report.json`) | `gemini-3.5-flash-lite` | Pass (`verifier_failed=0`, `conf 0.95`) | 6 | \$0.0041 | 19.2s |
 | Unseen 2: Owner status summary for at-risk packages (`outputs/unseen/job_2_report.json`) | `gemini-3.5-flash-lite` | Pass (`verifier_failed=0`, `conf 0.4` due to missing dates/history) | 5 | \$0.0052 | 19.0s |
 | Unseen 3: Unreplied vendors + final notices (`outputs/unseen/job_3_report.json`) | `gemini-3.5-flash-lite` | Pass (`verifier_failed=0`, `conf 0.95`) | 6 | \$0.0050 | 21.7s |
 | Unseen 4: Approved submittals spec deviations (`outputs/unseen/job_4_report.json`) | `gemini-3.5-flash-lite` | Pass (`verifier_failed=0`, `conf 1.0`; spec gaps escalated cleanly) | 7 | \$0.0093 | 26.9s |
-| 20-Scenario Eval Sweep (`docs/EVAL.md`) | `offline-playbooks` / `gemini-3.5-flash-lite` (2-seed sample) | Offline `1.00/1.00` Late/Risk/Short P/R (`0` fab cites); Live `1.00` Late/Short P/R, `1.00/0.58` Risk P/R (`0` fab cites) | 0 / 2-seed | \$0.0000 / \$0.0175 avg | 7.5s / 74.0s avg |
+| 20-Scenario Live Eval Sweep (`docs/EVAL.md`) | `gemini-3.1-flash-lite` (`20/20` seeds under `$1` cap) | Late `1.00/1.00`, Risk `1.00/0.99`, Short `0.86/1.00`, Abstain `0.98`, Inj `1.00`, `0` fab cites | 20 seeds | \$0.0107 avg (`$0.2145` total) | 134.5s avg |
 
 ## Data
 
@@ -175,7 +175,8 @@ amber_computer/
 │   ├── specialists.py   # schedule_risk (P50/P80 + working days), delivery_shortfall, spec_compliance, bid_and_lead_time
 │   ├── state.py         # SQLite persistence (jobs, plan_steps, actions, meta)
 │   ├── tools.py         # Registered tools with side-effect identity keys
-│   └── verifier.py      # Citation, numeric recomputation, and confidence/source verifier
+│   ├── verifier.py      # Citation, numeric recomputation, and confidence/source verifier
+│   └── workflows.py     # Shared deterministic chase sub-workflow (ETA parse, ladder, cooldown, gated send)
 ├── data/                # Clean synthetic Project Alpha CSVs, history.csv, scenario.json & ground_truth.json
 ├── data_alt/            # Messy synonym-header & mixed-date XLSX/CSV synthetic dataset
 ├── docs/                # CONFIDENCE.md, EVAL.md, OUTPUT_SCHEMA.md, report.schema.json, ROADMAP.md, Amber_Computer_Pitch.pptx
@@ -184,7 +185,7 @@ amber_computer/
 │   └── unseen/          # Saved reports & logs from the 4 unseen LLM jobs
 ├── scripts/
 │   └── eval.py          # 20-scenario precision/recall evaluation harness
-├── tests/               # 30 automated tests (pytest)
+├── tests/               # 32 automated tests (pytest)
 ├── Amber_Computer_Pitch.pptx  # Identical root copy of docs/Amber_Computer_Pitch.pptx (edit docs/ master first)
 ├── CHANGELOG.md
 ├── mcp_server.py        # FastMCP stdio server exposing 8 structured JSON tools

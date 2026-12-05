@@ -2,7 +2,17 @@
 
 All notable changes are recorded strictly against verified code and test runs in this repository.
 
-## Round 2 Readiness Upgrades (`v0.2.0` — branch `round1-upgrades`)
+## Accuracy & Live-Eval Hardening (`v0.2.1` — branch `accuracy-fixes`)
+
+- **Specialist Single Source of Truth & Risk Recall Fix (`0acd51e`)**
+  - Ranked `schedule_risk` output deterministically in [`amber/specialists.py`](amber/specialists.py) (`delays_activity` -> `consumes_float` -> `unknown` -> `ok`, ascending slack) and instructed callers via [`amber/tools.py`](amber/tools.py) & [`amber/planner.py`](amber/planner.py) to pass `input={}` for project-wide schedule risk instead of restricting to `>7d` late IDs.
+  - Updated `Agent._build_final_report` in [`amber/agent.py`](amber/agent.py) to deterministically merge all `schedule_risk`-flagged risks, `SUB-008` missing-data escalations, and `delivery_shortfall` shortages/unmatched deliveries/anomalies from SQLite action results so partial LLM summaries never drop findings or invent slack values.
+- **Deterministic Chase Sub-Workflow Tool (`5342e4a`)**
+  - Extracted shared [`amber/workflows.py`](amber/workflows.py) and registered `chase_late_submittals` in [`amber/tools.py`](amber/tools.py) / [`amber/agent.py`](amber/agent.py), routing every outbound `send_email` individually through `Agent.execute` (`pending_approval` gate preserved, crash-safe & idempotent) while eliminating skipped chases and duplicated logic.
+- **20-Scenario Live Gemini Evaluation (`31a4bb7`, [`docs/EVAL.md`](docs/EVAL.md))**
+  - Executed all `20/20` seeded scenarios (`small`/`medium`/`large`, clean/messy) against live Gemini under a `$1.00` cost cap (`$0.2145` total): **Live Risk Recall `0.58 -> 0.99`**, **Live Abstain Rate `0.58 -> 0.98`**, **Late P/R `1.00/1.00`**, **Shortage R `1.00` (`0.86` P)**, **Injection Recall `1.00`**, **`0` fabricated citations**. Added explicit generator regression disclaimer and weak-spot analysis in [`docs/EVAL.md`](docs/EVAL.md).
+
+## Round 2 Readiness Upgrades (`v0.2.0` — commit `8d21fd5`)
 
 - **Output Schema Contract & Package Entrypoints**
   - Added explicit `"schema_version": "1.0"` on every report in `amber/agent.py`.
