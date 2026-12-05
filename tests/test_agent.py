@@ -1510,6 +1510,41 @@ def test_package_scoped_job_keeps_target_package_and_excludes_others(ws):
     assert "Other project risks (out of scope):" in brief
 
 
+def test_shortages_built_exclusively_from_delivery_shortfall_ignoring_llm_extras(ws):
+    events.advance(5)
+    T = types.SimpleNamespace
+    use = lambda i, n, a: T(type="tool_use", id=i, name=n, input=a)
+
+    class ExtraShortagesLLM:
+        def __init__(self):
+            self.turns = [
+                [use("s1", "call_specialist", {"name": "delivery_shortfall", "input": {}, "reason": "reconcile"})],
+                [use("f1", "finish_job", {
+                    "summary": "Reconciled deliveries.",
+                    "confidence": 0.9,
+                    "shortages": [
+                        {"po_id": "PO-1001", "line": "Line 2", "short_by": 2, "confidence": 0.9,
+                         "sources": ["purchase_orders.csv:row 3"]},
+                        {"po_id": "PO-9999", "line": "1", "short_by": 5, "confidence": 0.9,
+                         "sources": ["deliveries.csv:row 7"]},
+                    ],
+                })],
+            ]
+            self.messages = T(create=self._create)
+
+        def _create(self, **kw):
+            return T(content=self.turns.pop(0), usage=T(input_tokens=10, output_tokens=5))
+
+    ag = Agent(lambda: LLMPlanner(client=ExtraShortagesLLM()))
+    rep = ag.run(ag.start_job("Reconcile all project deliveries and purchase orders"))
+    assert rep["verification"]["failed"] == []
+    assert {(s["po_id"], s["line"], s["short_by"]) for s in rep["shortages"]} == {
+        ("PO-1001", "2", 2),
+        ("PO-1004", "2", 1),
+    }
+
+
+
 
 
 

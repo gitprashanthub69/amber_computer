@@ -267,7 +267,12 @@ class Agent:
         }
 
         for rule in _SOURCE_COVERAGE_RULES:
-            if not any(re.search(pat, goal_low) for pat in rule["patterns"]):
+            force_shortfall = (
+                rule.get("specialist") == "delivery_shortfall"
+                and bool(report.get("shortages"))
+                and "delivery_shortfall" not in done_specialists
+            )
+            if not force_shortfall and not any(re.search(pat, goal_low) for pat in rule["patterns"]):
                 continue
             if not all(_has_nonempty_data(req, wd) for req in rule["required_files"]):
                 continue
@@ -530,34 +535,18 @@ class Agent:
             ),
         ) + extra_risks
 
-        # Merge delivery_shortfall shortages, unmatched deliveries, and anomalies deterministically.
+        # Build shortages exclusively from delivery_shortfall specialist output (never LLM restatements).
         raw_shortages = list(report.get("shortages") or [])
         if latest_shortfall is not None:
             sp_short_map = {}
-            oos_short_keys = set()
             for it in latest_shortfall.get("items") or []:
                 if isinstance(it, dict) and it.get("po_id"):
                     key = (str(it["po_id"]), str(it.get("line", "")))
                     if (not scoped) or scope_mod.item_in_scope(it, job_scope, idx):
                         sp_short_map[key] = dict(it)
                     else:
-                        oos_short_keys.add(key)
                         oos_shortages += 1
-            llm_short_extras = []
-            for s in raw_shortages:
-                if not isinstance(s, dict):
-                    continue
-                k = (str(s.get("po_id", "")), str(s.get("line", "")))
-                clean_line = str(s.get("line", "")).lower().replace("line", "").replace("#", "").strip()
-                if k in sp_short_map or (k[0], clean_line) in sp_short_map:
-                    continue
-                if k in oos_short_keys or (k[0], clean_line) in oos_short_keys:
-                    continue  # Already counted out-of-scope from specialist
-                if scoped and not scope_mod.item_in_scope(s, job_scope, idx, allow_unreferenced=(not s.get("po_id"))):
-                    oos_shortages += 1
-                elif s.get("po_id"):
-                    llm_short_extras.append(s)
-            merged_shortages = list(sp_short_map.values()) + llm_short_extras
+            merged_shortages = list(sp_short_map.values())
 
             for u in latest_shortfall.get("unmatched_deliveries") or []:
                 did = str(u.get("delivery_id") or "")
@@ -588,8 +577,10 @@ class Agent:
                     continue
                 if scoped and not scope_mod.item_in_scope(s, job_scope, idx, allow_unreferenced=(not s.get("po_id"))):
                     oos_shortages += 1
-                else:
-                    merged_shortages.append(s)
+                elif not any("delivery_shortfall" in h for h in needs_human):
+                    needs_human.append(
+                        f"Ignored unverified LLM shortage for {s.get('po_id', 'PO')} without delivery_shortfall specialist run"
+                    )
 
         if latest_chase_wf is not None:
             for esc in latest_chase_wf.get("escalations") or []:
