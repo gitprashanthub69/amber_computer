@@ -1,0 +1,58 @@
+[
+ {
+  "job": 1,
+  "goal": "Which purchase orders are due within the next 14 days with no delivery logged? Rank by schedule impact.",
+  "status": "verified_with_flags",
+  "steps": 5,
+  "input_tokens": 28237,
+  "output_tokens": 1918,
+  "cost_usd": 0.003591,
+  "seconds": 20.15,
+  "confidence": 0.4,
+  "pending_approvals": 0,
+  "verifier_failed": 2,
+  "summary": "Analysis of purchase orders due within the next 14 days (from 2026-12-06 to 2026-12-20) with no delivery logged or having delivery shortfall"
+ },
+ {
+  "job": 2,
+  "goal": "Write a status summary for the project owner covering every at-risk equipment package, with sources.",
+  "status": "done",
+  "steps": 6,
+  "input_tokens": 41328,
+  "output_tokens": 5729,
+  "cost_usd": 0.006424,
+  "seconds": 22.97,
+  "confidence": 0.65,
+  "pending_approvals": 0,
+  "verifier_failed": 0,
+  "summary": "Project Owner Status Summary as of Simulated Day 5 (2026-12-06): 5 equipment packages are currently at risk of delaying project activities o"
+ },
+ {
+  "job": 3,
+  "goal": "Which vendors have not replied to any chase email? Draft a polite final-notice email for each, pending my approval.",
+  "status": "done",
+  "steps": 4,
+  "input_tokens": 19587,
+  "output_tokens": 1867,
+  "cost_usd": 0.002706,
+  "seconds": 12.16,
+  "confidence": 1.0,
+  "pending_approvals": 6,
+  "verifier_failed": 0,
+  "summary": "Checked inbox and late submittals on simulated day 5 (2026-12-06). Identified vendors who have not replied to any chase email: Northwind Coo"
+ },
+ {
+  "job": 4,
+  "goal": "Check which submittals marked approved have a spec deviation, and tell me which ones need re-submission.",
+  "status": "verified_with_flags",
+  "steps": 13,
+  "input_tokens": 97223,
+  "output_tokens": 788,
+  "cost_usd": 0.010038,
+  "seconds": 33.93,
+  "confidence": 0.4,
+  "pending_approvals": 0,
+  "verifier_failed": 1,
+  "summary": "Checked all submittals marked 'Approved' (SUB-011 Cable Tray and SUB-015 Grounding). Neither submittal has any recorded spec deviations or r"
+ }
+]

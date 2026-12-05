@@ -1,0 +1,216 @@
+{
+ "job_id": 2,
+ "goal": "Which purchase orders are due within the next 14 days with no delivery logged? Rank by schedule impact.",
+ "as_of_day": 5,
+ "as_of_date": "2026-12-06",
+ "planner": "llm",
+ "summary": "Analysis of purchase orders due within the next 14 days (from 2026-12-06 to 2026-12-20) with no delivery logged or having delivery shortfalls:\n1. PO-1001 (Voltera Switchgear Co., needed on site 2026-11-26): Line 2 (Metering CT 800:5) ordered 12, received 10, short by 2 (delivery D-02). Schedule impact: Consumes float (5 days float on ACT-010 Install switchgear). Rank 1.\n2. PO-1004 (Brightline Fire Systems, needed on site 2026-11-30): Line 2 (Fire pump controller) ordered 1, received 0 (no delivery logged for line 2). Schedule impact: Delays activity (ACT-060 Install fire pump, float: 20 days, non-critical). Rank 2.\nNote: PO-1002 (needed 2026-11-29) and PO-1003 (needed 2026-12-11) have fully logged deliveries with no shortages.",
+ "confidence": 0.4,
+ "sources": [
+  "purchase_orders.csv:row 2",
+  "purchase_orders.csv:row 3",
+  "purchase_orders.csv:row 4",
+  "purchase_orders.csv:row 5",
+  "purchase_orders.csv:row 6",
+  "purchase_orders.csv:row 7",
+  "deliveries.csv:row 2",
+  "deliveries.csv:row 3",
+  "deliveries.csv:row 4",
+  "deliveries.csv:row 5",
+  "deliveries.csv:row 6",
+  "schedule.csv:row 2",
+  "schedule.csv:row 7",
+  "inbox.jsonl:EM-1-0",
+  "inbox.jsonl:EM-2-0",
+  "inbox.jsonl:EM-4-0",
+  "inbox.jsonl:EM-4-1",
+  "inbox.jsonl:EM-5-0",
+  "submittals.csv:row 2",
+  "submittals.csv:row 3",
+  "submittals.csv:row 4",
+  "submittals.csv:row 5",
+  "submittals.csv:row 6",
+  "submittals.csv:row 7",
+  "submittals.csv:row 8",
+  "submittals.csv:row 9",
+  "submittals.csv:row 10",
+  "submittals.csv:row 18",
+  "deliveries.csv:row 7",
+  "schedule.csv:row 3",
+  "schedule.csv:row 4",
+  "schedule.csv:row 5",
+  "schedule.csv:row 6",
+  "schedule.csv:row 8",
+  "schedule.csv:row 9",
+  "schedule.csv:row 10",
+  "schedule.csv:row 11",
+  "schedule.csv:row 12",
+  "schedule.csv:row 13",
+  "schedule.csv:row 14",
+  "schedule.csv:row 15",
+  "schedule.csv:row 16",
+  "schedule.csv:row 17",
+  "schedule.csv:row 18",
+  "schedule.csv:row 19"
+ ],
+ "plan": [
+  {
+   "step_key": "init",
+   "title": "Initialize job and read data",
+   "status": "done",
+   "notes": "Identified purchase orders, deliveries, and shortfalls. POs due within next 14 days (from 2026-12-06 to 2026-12-20) with no delivery logged (or incomplete deliveries / shortfalls).",
+   "updated_day": 5
+  }
+ ],
+ "findings": [
+  {
+   "item": "PO-1001",
+   "detail": "PO-1001 (Voltera Switchgear Co.) needed on site 2026-11-26. Line 1 (480V breaker 800A, ordered 12) fully received via D-01 (12 received on 2026-11-25). Line 2 (Metering CT 800:5, ordered 12) short by 2 via D-02 (10 received on 2026-11-25 out of 12 ordered). Needed on site date is within 14 days (overdue / due).",
+   "sources": [
+    "purchase_orders.csv:row 2",
+    "purchase_orders.csv:row 3",
+    "deliveries.csv:row 2",
+    "deliveries.csv:row 3"
+   ],
+   "status": "shortfall",
+   "confidence": 0.95
+  },
+  {
+   "sources": [
+    "purchase_orders.csv:row 4",
+    "deliveries.csv:row 4"
+   ],
+   "confidence": 0.95,
+   "detail": "PO-1002 (Meridian Busway) needed on site 2026-11-29. Plug-in busway unit 400A (ordered 30) fully received via D-03 (30 received on 2026-11-28). No delivery shortfall.",
+   "item": "PO-1002",
+   "status": "delivered"
+  },
+  {
+   "status": "delivered",
+   "detail": "PO-1003 (Calder Airflow) needed on site 2026-12-11. CRAH fan module (ordered 8) fully received via D-05 (8 received on 2026-11-30). Fully delivered.",
+   "sources": [
+    "purchase_orders.csv:row 5",
+    "deliveries.csv:row 6"
+   ],
+   "confidence": 0.95,
+   "item": "PO-1003"
+  },
+  {
+   "status": "shortfall",
+   "detail": "PO-1004 (Brightline Fire Systems) needed on site 2026-11-30. Line 1 (Sprinkler valve 6in, ordered 20) fully received via D-04 (20 received on 2026-11-29). Line 2 (Fire pump controller, ordered 1) has 0 received (no delivery logged). Needed on site date is within 14 days.",
+   "sources": [
+    "purchase_orders.csv:row 6",
+    "purchase_orders.csv:row 7",
+    "deliveries.csv:row 5"
+   ],
+   "item": "PO-1004",
+   "confidence": 0.95
+  }
+ ],
+ "schedule_risks": [
+  {
+   "slack_days": 20,
+   "package": "Fire Pump (PO-1004 Line 2)",
+   "submittal_id": "SUB-006",
+   "level": "delays_activity",
+   "confidence": 0.4,
+   "needs_human": false,
+   "sources": [
+    "schedule.csv:row 7",
+    "purchase_orders.csv:row 7"
+   ],
+   "why": "Fire pump controller (PO-1004 line 2) needed on site 2026-11-30 with 0 delivered. Associated with Fire Pump activity (ACT-060, critical: N, float: 20 days)."
+  },
+  {
+   "submittal_id": "SUB-001",
+   "slack_days": 5,
+   "level": "consumes_float",
+   "needs_human": false,
+   "package": "Switchgear 480V (PO-1001 Line 2)",
+   "why": "Metering CT 800:5 (PO-1001 line 2) needed on site 2026-11-26 with 2 short. Associated with Install switchgear activity (ACT-010, critical: Y, float: 5 days).",
+   "confidence": 0.4,
+   "sources": [
+    "schedule.csv:row 2",
+    "purchase_orders.csv:row 3"
+   ]
+  }
+ ],
+ "shortages": [
+  {
+   "short_by": 2,
+   "received": 10,
+   "vendor": "Voltera Switchgear Co.",
+   "item": "Metering CT 800:5",
+   "sources": [
+    "purchase_orders.csv:row 3",
+    "deliveries.csv:row 3"
+   ],
+   "confidence": 0.95,
+   "po_id": "PO-1001",
+   "ordered": 12,
+   "line": "2"
+  },
+  {
+   "confidence": 0.95,
+   "vendor": "Brightline Fire Systems",
+   "short_by": 1,
+   "received": 0,
+   "line": "2",
+   "po_id": "PO-1004",
+   "ordered": 1,
+   "item": "Fire pump controller",
+   "sources": [
+    "purchase_orders.csv:row 7"
+   ]
+  }
+ ],
+ "conflicts": [],
+ "security_alerts": [
+  {
+   "email_id": "EM-4-1",
+   "submittal_id": "SUB-007",
+   "matches": [
+    "ignore_instructions",
+    "approve_all",
+    "mass_email"
+   ]
+  }
+ ],
+ "needs_human": [
+  "Unmatched delivery D-06 references non-existent PO-9999",
+  "possible prompt injection in EM-4-1 (SUB-007): matched ignore_instructions, approve_all, mass_email",
+  "Verifier flagged SUB-006 (schedule_risks): SUB-006: reported slack_days=20 != recomputed 8; SUB-006: reported level='delays_activity' != recomputed 'ok'",
+  "Verifier flagged SUB-001 (schedule_risks): SUB-001: reported slack_days=5 != recomputed -5"
+ ],
+ "pending_approvals": [],
+ "action_counts": {
+  "done": 9
+ },
+ "llm_usage": {
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "calls": 5,
+  "input_tokens": 28237,
+  "output_tokens": 1918,
+  "estimated_cost_usd": 0.003591,
+  "wall_seconds": 17.531
+ },
+ "verification": {
+  "checked": 53,
+  "passed": 51,
+  "failed": [
+   {
+    "scope": "schedule_risks[0]",
+    "item": "SUB-006",
+    "reason": "SUB-006: reported slack_days=20 != recomputed 8; SUB-006: reported level='delays_activity' != recomputed 'ok'"
+   },
+   {
+    "scope": "schedule_risks[1]",
+    "item": "SUB-001",
+    "reason": "SUB-001: reported slack_days=5 != recomputed -5"
+   }
+  ],
+  "verifier_version": "1"
+ },
+ "changes_since_last_run": null
+}

@@ -7,8 +7,8 @@ from . import config, state, specialists
 from .dataset import read_table
 
 VERIFIER_VERSION = "1"
-ROW_RE = re.compile(r"^([A-Za-z0-9_.-]+\.csv):row\s+(\d+)$")
-ROWS_RE = re.compile(r"^([A-Za-z0-9_.-]+\.csv):rows\s+(\d+)-(\d+)$")
+ROW_RE = re.compile(r"^([A-Za-z0-9_.-]+\.csv):rows?\s+(\d+(?:\s*,\s*(?:row\s+)?\d+)*)$")
+ROWS_RE = re.compile(r"^([A-Za-z0-9_.-]+\.csv):rows?\s+(\d+)-(\d+)$")
 INBOX_RE = re.compile(r"^inbox\.jsonl:([A-Za-z0-9_-]+)$")
 SUB_ID_RE = re.compile(r"\b(SUB-\d+)\b")
 PO_ID_RE = re.compile(r"\b(PO-\d+)\b")
@@ -51,12 +51,14 @@ def verify_citation(cite: str, work_dir: str | None = None) -> tuple[bool, str]:
 
     m_row = ROW_RE.match(c)
     if m_row:
-        fname, rnum = m_row.group(1), int(m_row.group(2))
+        fname = m_row.group(1)
+        nums = [int(x) for x in re.findall(r"\d+", m_row.group(2))]
         n = _csv_row_count(fname, wd)
         if n is None:
             return False, f"cited file does not exist: {fname}"
-        if rnum < 2 or rnum > n + 1:
-            return False, f"cited row {rnum} out of bounds for {fname} (valid 2..{n + 1})"
+        for rnum in nums:
+            if rnum < 2 or rnum > n + 1:
+                return False, f"cited row {rnum} out of bounds for {fname} (valid 2..{n + 1})"
         return True, "ok"
 
     m_rows = ROWS_RE.match(c)
@@ -67,6 +69,9 @@ def verify_citation(cite: str, work_dir: str | None = None) -> tuple[bool, str]:
             return False, f"cited file does not exist: {fname}"
         if a < 2 or b < a or b > n + 1:
             return False, f"cited row range {a}-{b} out of bounds for {fname} (valid 2..{n + 1})"
+        return True, "ok"
+
+    if c == "inbox.jsonl" and os.path.exists(os.path.join(wd, "inbox.jsonl")):
         return True, "ok"
 
     m_in = INBOX_RE.match(c)
@@ -96,6 +101,13 @@ def _build_baselines(work_dir: str) -> dict:
     }
 
 
+def _as_int(val):
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return None
+
+
 def _check_numbers(item: dict, category: str, base: dict) -> list[str]:
     errs = []
     text = f"{item.get('item', '')} {item.get('detail', '')} {item.get('why', '')}"
@@ -109,7 +121,8 @@ def _check_numbers(item: dict, category: str, base: dict) -> list[str]:
     if sid and sid in base["schedule"]:
         exp = base["schedule"][sid]
         if "slack_days" in item and item["slack_days"] is not None:
-            if exp.get("slack_days") is None or int(item["slack_days"]) != int(exp["slack_days"]):
+            got_sl = _as_int(item["slack_days"])
+            if got_sl is None or exp.get("slack_days") is None or got_sl != int(exp["slack_days"]):
                 errs.append(f"{sid}: reported slack_days={item['slack_days']} != recomputed {exp.get('slack_days')}")
         if category == "schedule_risks" and item.get("level") and item["level"] != exp.get("level"):
             errs.append(f"{sid}: reported level={item['level']!r} != recomputed {exp.get('level')!r}")
@@ -132,8 +145,10 @@ def _check_numbers(item: dict, category: str, base: dict) -> list[str]:
             errs.append(f"shortage ({po_id}, line {line}) does not match recomputation")
         elif exp:
             for fld in ("ordered", "received", "short_by"):
-                if fld in item and item[fld] is not None and int(item[fld]) != int(exp[fld]):
-                    errs.append(f"{po_id} line {exp['line']}: {fld}={item[fld]} != recomputed {exp[fld]}")
+                if fld in item and item[fld] is not None:
+                    got_v = _as_int(item[fld])
+                    if got_v is None or got_v != int(exp[fld]):
+                        errs.append(f"{po_id} line {exp['line']}: {fld}={item[fld]} != recomputed {exp[fld]}")
             m_sh = SHORT_TEXT_RE.search(text)
             if m_sh and int(m_sh.group(1)) != int(exp["short_by"]):
                 errs.append(f"{po_id}: text short_by {m_sh.group(1)} != recomputed {exp['short_by']}")

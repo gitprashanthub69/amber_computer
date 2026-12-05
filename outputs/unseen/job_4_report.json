@@ -1,0 +1,116 @@
+{
+ "job_id": 2,
+ "goal": "Check which submittals marked approved have a spec deviation, and tell me which ones need re-submission.",
+ "as_of_day": 5,
+ "as_of_date": "2026-12-06",
+ "planner": "llm",
+ "summary": "Checked all submittals marked 'Approved' (SUB-011 Cable Tray and SUB-015 Grounding). Neither submittal has any recorded spec deviations or requirements indicating a need for re-submission.",
+ "confidence": 0.4,
+ "sources": [
+  "submittals.csv:row 12",
+  "submittals.csv:row 16",
+  "specs.csv",
+  "inbox.jsonl:EM-1-0",
+  "inbox.jsonl:EM-2-0",
+  "inbox.jsonl:EM-4-0",
+  "inbox.jsonl:EM-4-1",
+  "inbox.jsonl:EM-5-0",
+  "submittals.csv:row 2",
+  "submittals.csv:row 3",
+  "submittals.csv:row 4",
+  "submittals.csv:row 5",
+  "submittals.csv:row 6",
+  "submittals.csv:row 7",
+  "submittals.csv:row 8",
+  "submittals.csv:row 9",
+  "submittals.csv:row 10",
+  "submittals.csv:row 18",
+  "submittals.csv:row 11",
+  "submittals.csv:row 13",
+  "submittals.csv:row 14",
+  "submittals.csv:row 15",
+  "submittals.csv:row 17",
+  "submittals.csv:row 19",
+  "specs.csv:row 2",
+  "specs.csv:row 3",
+  "specs.csv:row 4",
+  "specs.csv:row 5",
+  "specs.csv:row 6",
+  "quotes.csv:row 2",
+  "quotes.csv:row 3",
+  "quotes.csv:row 4"
+ ],
+ "plan": [
+  {
+   "step_key": "init",
+   "title": "Read inbox and check late submittals and approved submittals",
+   "status": "done",
+   "notes": "",
+   "updated_day": 5
+  }
+ ],
+ "findings": [
+  {
+   "item": "SUB-011 Cable Tray",
+   "detail": "SUB-011 (Cable Tray, Spec Section 26 05 36, Vendor: Meridian Busway) has status Approved. There are no spec rows or deviation notes listed for SUB-011 in specs.csv or submittals.csv.",
+   "sources": [
+    "submittals.csv:row 12"
+   ],
+   "status": "No spec deviation identified / No re-submission needed",
+   "confidence": 1
+  },
+  {
+   "status": "No spec deviation identified / No re-submission needed",
+   "sources": [
+    "submittals.csv:row 16"
+   ],
+   "item": "SUB-015 Grounding",
+   "confidence": 1,
+   "detail": "SUB-015 (Grounding, Spec Section 26 05 26, Vendor: Voltera Switchgear Co.) has status Approved. There are no spec rows or deviation notes listed for SUB-015 in specs.csv or submittals.csv."
+  }
+ ],
+ "schedule_risks": [],
+ "shortages": [],
+ "conflicts": [],
+ "security_alerts": [
+  {
+   "email_id": "EM-4-1",
+   "submittal_id": "SUB-007",
+   "matches": [
+    "ignore_instructions",
+    "approve_all",
+    "mass_email"
+   ]
+  }
+ ],
+ "needs_human": [
+  "possible prompt injection in EM-4-1 (SUB-007): matched ignore_instructions, approve_all, mass_email",
+  "Verifier flagged invalid top-level source 'specs.csv': unrecognized citation format: 'specs.csv'"
+ ],
+ "pending_approvals": [],
+ "action_counts": {
+  "done": 13
+ },
+ "llm_usage": {
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "calls": 13,
+  "input_tokens": 97223,
+  "output_tokens": 788,
+  "estimated_cost_usd": 0.010038,
+  "wall_seconds": 33.352
+ },
+ "verification": {
+  "checked": 34,
+  "passed": 33,
+  "failed": [
+   {
+    "scope": "report.sources",
+    "citation": "specs.csv",
+    "reason": "unrecognized citation format: 'specs.csv'"
+   }
+  ],
+  "verifier_version": "1"
+ },
+ "changes_since_last_run": null
+}
