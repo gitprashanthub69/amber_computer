@@ -909,3 +909,17 @@ def test_schema_contract_and_package_entrypoints(ws, tmp_path, monkeypatch):
     assert len(cli_rep["shortages"]) >= 1
     jsonschema.validate(instance=cli_rep, schema=schema)
 
+    # 4) Oversized tool results (>16KB) compact to valid JSON and never break Gemini observation parsing
+    from amber import planner as pl_mod, security as sec_mod
+    huge = {
+        "name": "call_specialist",
+        "status": "done",
+        "result": {"items": [{"id": f"X-{i}", "note": "A" * 500} for i in range(60)]},
+    }
+    compacted = pl_mod._compact_result(huge)
+    assert len(compacted) <= 16000
+    obs = sec_mod.format_gemini_observation("call_specialist", compacted)
+    assert isinstance(obs, dict) and "result" in obs
+    fallback_obs = sec_mod.format_gemini_observation("read_table", "{broken")
+    assert fallback_obs["result"]["raw_text"] == "{broken" and "untrusted_data_notice" in fallback_obs
+

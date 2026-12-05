@@ -229,16 +229,38 @@ def _sanitize_bad_citations(report: dict) -> dict:
     return cleaned
 
 
-def _compact_result(r):
-    """Compact tool output safely without slicing JSON mid-syntax."""
+def _shrink_value(v, max_list: int, max_str: int):
+    if isinstance(v, list):
+        kept = [_shrink_value(x, max_list, max_str) for x in v[:max_list]]
+        if len(v) > max_list:
+            kept.append({"_truncated_items": len(v) - max_list})
+        return kept
+    if isinstance(v, dict):
+        return {k: _shrink_value(val, max_list, max_str) for k, val in v.items()}
+    if isinstance(v, str) and len(v) > max_str:
+        return v[: max_str - 3] + "..."
+    return v
+
+
+def _compact_result(r, limit: int = 16000) -> str:
+    """Compact tool output into guaranteed valid JSON under limit without mid-syntax slicing."""
     s = json.dumps(r, default=str)
-    if len(s) <= 8000:
+    if len(s) <= limit:
         return s
-    trimmed = dict(r)
-    res = trimmed.get("result")
-    if isinstance(res, dict) and isinstance(res.get("rows"), list) and len(res["rows"]) > 15:
-        trimmed["result"] = {**res, "rows": res["rows"][:15], "truncated_rows": len(res["rows"]) - 15}
-    return json.dumps(trimmed, default=str)[:8000]
+    for max_list, max_str in ((15, 600), (8, 300), (4, 160), (2, 100)):
+        trimmed = _shrink_value(r, max_list=max_list, max_str=max_str)
+        out = json.dumps(trimmed, default=str)
+        if len(out) <= limit:
+            return out
+    return json.dumps(
+        {
+            "name": r.get("name") if isinstance(r, dict) else None,
+            "status": r.get("status") if isinstance(r, dict) else None,
+            "truncated": True,
+            "preview": s[: max(200, limit - 256)],
+        },
+        default=str,
+    )
 
 
 class LLMPlanner:

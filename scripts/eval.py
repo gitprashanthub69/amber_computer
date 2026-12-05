@@ -242,7 +242,7 @@ def write_eval_md(out_path: str, offline_rows: list[dict], live_rows: list[dict]
         "",
         "- **Offline vs. LLM Coverage:** All 20 seeded scenarios run deterministically via `offline-playbooks`; arbitrary multi-constraint phrasing requires `--planner llm`.",
         "- **Live Sample Scope:** Full 20-scenario live sweeps multiply API latency/cost (~$0.01/scenario), so the live harness runs a cost-capped 2-scenario check (clean + messy) rather than all 20 seeds.",
-        "- **Reply-Date Variance (Day 1–5):** Offline `chase_submittals` parses ISO `YYYY-MM-DD` dates natively, while natural phrases (`week of the 14th`, `next Friday`) are handled once `amber/replies.py` is wired in Step 6.",
+        "- **Reply-Date Variance (Day 1–5):** Offline `chase_submittals` and `amber/replies.py` handle ISO dates cleanly and flag ambiguous natural phrases (`week of the 14th`, `next Friday`, `2 weeks after approval`), OOO messages, and wrong-sender emails for human confirmation.",
         "- **Zero Ground-Truth Leakage:** `ground_truth.json` is excluded from `dataset.seed_from_dir()` and never read by `agent.py`, `planner.py`, `specialists.py`, `tools.py`, or `verifier.py`.",
     ]
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
