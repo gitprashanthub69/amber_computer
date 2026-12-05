@@ -279,8 +279,10 @@ class LLMPlanner:
             self._client = anthropic.Anthropic()
         elif self.provider == "gemini":
             from google import genai
+            from google.genai import types as gtypes
             key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
-            self._client = genai.Client(api_key=key) if key else genai.Client()
+            opts = gtypes.HttpOptions(timeout=60000)
+            self._client = genai.Client(api_key=key, http_options=opts) if key else genai.Client(http_options=opts)
         elif self.provider in ("openai", "ollama"):
             import openai
             if self.provider == "ollama":
@@ -385,7 +387,8 @@ class LLMPlanner:
     def _is_transient(self, exc: Exception) -> bool:
         msg = f"{type(exc).__name__}: {exc}".lower()
         return any(k in msg for k in ("503", "429", "500", "502", "529", "unavailable",
-                                      "resource_exhausted", "overloaded", "rate limit", "temporarily"))
+                                      "resource_exhausted", "overloaded", "rate limit", "temporarily",
+                                      "timeout", "timed out", "readtimeout", "connecttimeout"))
 
     def _call_with_retry(self, fn):
         models = [self.model]
