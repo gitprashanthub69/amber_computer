@@ -219,6 +219,30 @@
         "wall_seconds": {"type": "number", "minimum": 0.0}
       },
       "additionalProperties": true
+    },
+    "scope": {
+      "type": "object",
+      "properties": {
+        "vendors": {"type": "array", "items": {"type": "string"}},
+        "package_ids": {"type": "array", "items": {"type": "string"}},
+        "submittal_ids": {"type": "array", "items": {"type": "string"}},
+        "po_ids": {"type": "array", "items": {"type": "string"}},
+        "quote_ids": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": true
+    },
+    "other_project_risks_out_of_scope": {
+      "type": "object",
+      "properties": {
+        "count": {"type": "integer", "minimum": 0},
+        "schedule_risks": {"type": "integer", "minimum": 0},
+        "shortages": {"type": "integer", "minimum": 0},
+        "conflicts": {"type": "integer", "minimum": 0},
+        "findings": {"type": "integer", "minimum": 0},
+        "escalations": {"type": "integer", "minimum": 0},
+        "summary": {"type": "string"}
+      },
+      "additionalProperties": true
     }
   },
   "additionalProperties": true

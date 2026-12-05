@@ -1035,4 +1035,141 @@ def test_chase_late_submittals_tool_live_loop_matches_offline_and_preserves_gate
     assert "SUB-009" in r2_pending and "SUB-002" in r2_pending and "Second Notice" in r2_pending["SUB-002"]["subject"]
 
 
+def test_vendor_scoped_job_filters_other_vendors_and_summarizes_out_of_scope(ws):
+    from amber import render, scope as scope_mod
+    events.advance(5)
+    T = types.SimpleNamespace
+    use = lambda i, n, a: T(type="tool_use", id=i, name=n, input=a)
+
+    class ScopedLLM:
+        def __init__(self):
+            self.turns = [
+                [
+                    use("u1", "update_plan", {
+                        "step_key": "check_vendor", "title": "Inspect Voltera Switchgear Co. across tables",
+                        "status": "in_progress", "scope": {"vendors": ["Voltera Switchgear Co."]},
+                        "reason": "track vendor scope",
+                    }),
+                    use("s1", "call_specialist", {"name": "schedule_risk", "input": {}, "reason": "check schedule"}),
+                    use("s2", "call_specialist", {"name": "delivery_shortfall", "input": {}, "reason": "check deliveries"}),
+                ],
+                [
+                    use("f1", "finish_job", {
+                        "summary": "Voltera Switchgear Co. risk and PO summary.",
+                        "confidence": 0.9,
+                        "scope": {"vendors": ["Voltera Switchgear Co."]},
+                        "findings": [
+                            {"item": "Q-01 Voltera Switchgear Co.", "status": "non_compliant",
+                             "detail": "Breaker AIC rating deviation", "confidence": 0.9, "sources": ["quotes.csv:row 2"]},
+                            {"item": "Q-05 Calder Airflow Inc.", "status": "non_compliant",
+                             "detail": "Leaked out-of-scope vendor", "confidence": 0.9, "sources": ["quotes.csv:row 6"]},
+                        ],
+                        "conflicts": [
+                            {"type": "spec_vs_low_bid", "quote_id": "Q-01", "vendor": "Voltera Switchgear Co.",
+                             "detail": "Lowest bid Q-01 fails kAIC spec", "confidence": 0.9, "sources": ["quotes.csv:row 2"]},
+                            {"type": "other_conflict", "quote_id": "Q-05", "vendor": "Calder Airflow Inc.",
+                             "detail": "Calder lead-time variance", "confidence": 0.6, "sources": ["quotes.csv:row 6"]},
+                        ],
+                        "needs_human": [
+                            "Q-01 (Voltera Switchgear Co.): confirm spec waiver",
+                            "SUB-002 (Northwind Cooling): out-of-scope follow-up",
+                        ],
+                    }),
+                ],
+            ]
+            self.messages = T(create=self._create)
+
+        def _create(self, **kw):
+            return T(content=self.turns.pop(0), usage=T(input_tokens=10, output_tokens=5))
+
+    ag = Agent(lambda: LLMPlanner(client=ScopedLLM()))
+    rep = ag.run(ag.start_job("Find everything across submittals, quotes, and purchase orders for Voltera Switchgear Co."))
+    assert rep["verification"]["failed"] == []
+    assert rep["scope"]["vendors"] == ["Voltera Switchgear Co."]
+
+    idx = scope_mod.build_entity_index(str(ws))
+    for r in rep["schedule_risks"]:
+        assert scope_mod.item_in_scope(r, rep["scope"], idx), f"out-of-scope risk leaked: {r}"
+    for s in rep["shortages"]:
+        assert scope_mod.item_in_scope(s, rep["scope"], idx), f"out-of-scope shortage leaked: {s}"
+    for c in rep["conflicts"]:
+        assert scope_mod.item_in_scope(c, rep["scope"], idx), f"out-of-scope conflict leaked: {c}"
+
+    blob_main = json.dumps({
+        "findings": rep["findings"], "schedule_risks": rep["schedule_risks"],
+        "shortages": rep["shortages"], "conflicts": rep["conflicts"], "needs_human": rep["needs_human"],
+    })
+    for other in ("Halcyon", "Northwind", "Calder", "Ironpeak", "Brightline"):
+        assert other not in blob_main
+
+    oos = rep.get("other_project_risks_out_of_scope") or {}
+    assert oos.get("count", 0) > 0 and oos.get("schedule_risks", 0) > 0
+
+    brief = render.render_brief(rep, work_dir=str(ws))
+    oos_lines = [ln for ln in brief.splitlines() if ln.startswith("Other project risks (out of scope):")]
+    assert len(oos_lines) == 1
+    assert all(len(ln) < 100 for ln in brief.splitlines())
+
+
+def test_arbitrary_synthetic_vendor_scope_and_project_wide_unscoped(ws):
+    """Prove scope filtering uses workspace CSVs dynamically (no hardcoded vendors) and keeps project-wide unscoped."""
+    (ws / "submittals.csv").write_text(
+        "submittal_id,package,vendor,activity_id,status,due_date,eta,review_days,lead_time_days\n"
+        "SUB-901,HV Bus,Zenith Switchcraft,A-901,Submitted,2026-11-25,2026-12-03,3,20\n"
+        "SUB-902,Pump Skid,Apex Cooling Ltd.,A-902,Submitted,2026-11-25,2026-12-03,3,20\n"
+    )
+    (ws / "schedule.csv").write_text(
+        "activity_id,activity,needed_on_site,float_days,critical\n"
+        "A-901,Set HV Bus,2026-12-10,5,Y\n"
+        "A-902,Set Pump Skid,2026-12-10,5,Y\n"
+    )
+    (ws / "purchase_orders.csv").write_text(
+        "po_id,line,vendor,item,qty_ordered,needed_on_site,po_date\n"
+        "PO-901,1,Zenith Switchcraft,HV Bus Section,4,2026-12-01,2026-11-01\n"
+        "PO-902,1,Apex Cooling Ltd.,Pump Module,3,2026-12-01,2026-11-01\n"
+    )
+    (ws / "deliveries.csv").write_text(
+        "delivery_id,po_id,line,qty_received,date,note\n"
+        "D-901,PO-901,1,2,2026-12-01,partial\n"
+        "D-902,PO-902,1,0,2026-12-01,none\n"
+    )
+    (ws / "quotes.csv").write_text("quote_id,package_id,vendor,submittal_id,price_usd,quoted_lead_days,baseline_lead_days,vendor_email\n")
+    (ws / "specs.csv").write_text("package_id,requirement,required_value,mandatory\n")
+    (ws / "inbox.jsonl").write_text("")
+    state.init()
+
+    T = types.SimpleNamespace
+    use = lambda i, n, a: T(type="tool_use", id=i, name=n, input=a)
+
+    class TwoStepLLM:
+        def __init__(self):
+            self.turns = [
+                [use("s1", "call_specialist", {"name": "schedule_risk", "input": {}, "reason": "check risks"}),
+                 use("s2", "call_specialist", {"name": "delivery_shortfall", "input": {}, "reason": "check shortages"})],
+                [use("f1", "finish_job", {"summary": "done", "confidence": 0.9})],
+            ]
+            self.messages = T(create=self._create)
+
+        def _create(self, **kw):
+            return T(content=self.turns.pop(0), usage=T(input_tokens=10, output_tokens=5))
+
+    # 1) Scoped without explicit finish_job.scope -> dynamically detects Zenith Switchcraft
+    ag1 = Agent(lambda: LLMPlanner(client=TwoStepLLM()))
+    rep_zen = ag1.run(ag1.start_job("Check schedule risks and PO shortages for Zenith Switchcraft"))
+    assert rep_zen["scope"]["vendors"] == ["Zenith Switchcraft"]
+    assert [r["submittal_id"] for r in rep_zen["schedule_risks"]] == ["SUB-901"]
+    assert [s["po_id"] for s in rep_zen["shortages"]] == ["PO-901"]
+    assert rep_zen["other_project_risks_out_of_scope"]["count"] == 2
+    assert rep_zen["other_project_risks_out_of_scope"]["schedule_risks"] == 1
+    assert rep_zen["other_project_risks_out_of_scope"]["shortages"] == 1
+
+    # 2) Project-wide job -> merges everything and sets no scope
+    ag2 = Agent(lambda: LLMPlanner(client=TwoStepLLM()))
+    rep_all = ag2.run(ag2.start_job("Assess all open schedule risks and deliveries across the project"))
+    assert "scope" not in rep_all and "other_project_risks_out_of_scope" not in rep_all
+    assert {r["submittal_id"] for r in rep_all["schedule_risks"]} == {"SUB-901", "SUB-902"}
+    assert {s["po_id"] for s in rep_all["shortages"]} == {"PO-901", "PO-902"}
+
+
+
 

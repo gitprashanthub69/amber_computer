@@ -179,9 +179,18 @@ def update_log(submittal_id, status, eta="", note=""):
 @register("update_plan", "Record or update a step in the persistent multi-day job plan stored in SQLite.",
           {"step_key": {"type": "string"}, "title": {"type": "string"},
            "status": {"type": "string", "enum": list(state.PLAN_STATUSES)},
-           "notes": {"type": "string"}},
+           "notes": {"type": "string"},
+           "scope": {"type": "object",
+                     "description": "Optional target scope if job is filtered to specific vendors, package_ids, submittal_ids, or po_ids; omit for project-wide jobs.",
+                     "properties": {
+                         "vendors": {"type": "array", "items": {"type": "string"}},
+                         "package_ids": {"type": "array", "items": {"type": "string"}},
+                         "submittal_ids": {"type": "array", "items": {"type": "string"}},
+                         "po_ids": {"type": "array", "items": {"type": "string"}},
+                         "quote_ids": {"type": "array", "items": {"type": "string"}},
+                     }}},
           ["step_key", "title", "status"])
-def update_plan_tool(step_key, title, status, notes=""):
+def update_plan_tool(step_key, title, status, notes="", scope=None):
     raise RuntimeError("update_plan must be executed via Agent.execute so job_id is bound")
 
 

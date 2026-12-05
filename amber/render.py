@@ -357,6 +357,8 @@ def build_brief_data(rep: dict, title: str = "", work_dir: str | None = None,
         "verdict": _plain_verdict(rep),
         "do_today": _build_do_today(rep, limit=5),
         "risks": risks,
+        "scope": rep.get("scope"),
+        "other_project_risks_out_of_scope": rep.get("other_project_risks_out_of_scope"),
         "decisions": _build_decisions(rep),
         "what_changed_lines": [ascii_clean(l) for l in diff.format_what_changed(rep.get("changes_since_last_run")).splitlines()[1:]]
         if rep.get("changes_since_last_run") else ["No prior run comparison available."],
@@ -439,6 +441,9 @@ def render_brief(rep: dict, title: str = "", work_dir: str | None = None,
             out.append(_colorize(line[:MAX_LINE], r.get("level", ""), use_color))
     else:
         out.append("(no schedule risk items)")
+    oos = d.get("other_project_risks_out_of_scope") or {}
+    if oos.get("count", 0) > 0:
+        out.append(_trunc(f"Other project risks (out of scope): {oos.get('summary') or oos['count']}", MAX_LINE))
 
     # 5. NEEDS YOUR DECISION
     out.append("")
@@ -596,7 +601,12 @@ def render_brief_html(rep: dict, title: str = "", work_dir: str | None = None,
         "<h2>Risks</h2>"
         "<table><thead><tr><th>Severity</th><th>Item</th><th>Slack</th><th>Source</th><th>Conf</th></tr></thead>"
         f"<tbody>{risk_rows}</tbody></table>"
-        f"<h2>Needs Your Decision</h2><ol>{dec_items}</ol>"
+        + (
+            f"<p class='meta'><b>Other project risks (out of scope):</b> "
+            f"{e(ascii_clean(str((d.get('other_project_risks_out_of_scope') or {}).get('summary') or '')))}</p>"
+            if (d.get("other_project_risks_out_of_scope") or {}).get("count", 0) > 0 else ""
+        )
+        + f"<h2>Needs Your Decision</h2><ol>{dec_items}</ol>"
         f"<h2>What Changed</h2><ul>{chg_items}</ul>"
         f"<h2>Security / Trust</h2><ul>{trust_items}</ul>"
         f"<div class='footer'>Emails: {d['emails_sent']} sent, {d['duplicates']} dupes | "

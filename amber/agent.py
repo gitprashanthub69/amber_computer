@@ -1,6 +1,6 @@
 """Agent loop: plan -> execute (guarded) -> observe -> verify -> repeat. State lives in SQLite, so any run can resume."""
 import json
-from . import config, state, verifier, diff, ingest, workflows
+from . import config, state, verifier, diff, ingest, workflows, scope as scope_mod
 from .tools import TOOLS, TransientToolError
 from .planner import LLMPlanner, OfflinePlanner
 
@@ -175,21 +175,51 @@ class Agent:
         for a in actions:
             counts[a["status"]] = counts.get(a["status"], 0) + 1
 
-        # Collect and deduplicate sources across report items + executed actions.
-        sources = list(report.get("sources") or [])
-        for key in ("findings", "schedule_risks", "shortages", "conflicts"):
-            for item in report.get(key) or []:
-                if isinstance(item, dict):
-                    sources.extend(item.get("sources") or [])
-        for a in actions:
-            sources.extend(a.get("sources") or [])
-        unique_sources = list(dict.fromkeys(sources))
+        idx = scope_mod.build_entity_index(config.work())
+        raw_scope = report.get("scope") if isinstance(report.get("scope"), dict) else None
+        if raw_scope is None or not scope_mod.is_scoped(raw_scope):
+            meta_scope = state.get_meta(f"scope:{job_id}")
+            if meta_scope:
+                try:
+                    raw_scope = json.loads(meta_scope)
+                except Exception:
+                    raw_scope = None
+        job_scope = scope_mod.normalize_scope(raw_scope, idx)
+        if not scope_mod.is_scoped(job_scope):
+            job_scope = scope_mod.extract_scope_from_goal(job.get("goal", ""), idx)
+        scoped = scope_mod.is_scoped(job_scope)
 
-        # Deduplicate needs_human while preserving order.
+        oos_risks, oos_shortages, oos_conflicts, oos_findings, oos_escalations = 0, 0, 0, 0, 0
+
+        raw_findings = list(report.get("findings") or [])
+        in_findings = []
+        for f in raw_findings:
+            if not scoped or not isinstance(f, dict) or scope_mod.item_in_scope(f, job_scope, idx, allow_unreferenced=True):
+                in_findings.append(f)
+            else:
+                oos_findings += 1
+
+        raw_conflicts = list(report.get("conflicts") or [])
+        in_conflicts = []
+        for c in raw_conflicts:
+            if not scoped or not isinstance(c, dict) or scope_mod.item_in_scope(c, job_scope, idx, allow_unreferenced=True):
+                in_conflicts.append(c)
+            else:
+                oos_conflicts += 1
+
+        # Deduplicate needs_human while filtering out-of-scope vendor escalations when scoped.
         raw_human = report.get("needs_human") or []
         if isinstance(raw_human, str):
             raw_human = [raw_human]
-        needs_human = list(dict.fromkeys(str(x) for x in raw_human if x))
+        needs_human = []
+        for x in raw_human:
+            sx = str(x or "").strip()
+            if not sx or sx in needs_human:
+                continue
+            if scoped and not scope_mod.item_in_scope(sx, job_scope, idx):
+                oos_escalations += 1
+            else:
+                needs_human.append(sx)
 
         # Surface prompt-injection alerts detected in read_inbox calls even if a planner omitted them.
         security_alerts = []
@@ -199,14 +229,16 @@ class Agent:
                     if al not in security_alerts:
                         security_alerts.append(al)
                     msg = f"possible prompt injection in {al['email_id']} ({al.get('submittal_id', '')}): matched {', '.join(al.get('matches', []))}"
-                    if not any(f"possible prompt injection in {al['email_id']}" in h for h in needs_human):
+                    if scoped and not scope_mod.item_in_scope(msg, job_scope, idx):
+                        oos_escalations += 1
+                    elif not any(f"possible prompt injection in {al['email_id']}" in h for h in needs_human):
                         needs_human.append(msg)
 
         for iw in ingest.get_human_warnings(config.work()):
             if iw not in needs_human:
                 needs_human.append(iw)
 
-        # Collect authoritative specialist & workflow outcomes so partial/recomputed LLM summaries never drop risks, shortages, chases, or escalations.
+        # Collect authoritative specialist & workflow outcomes, scoped to job entities when applicable.
         sched_by_sid = {}
         latest_shortfall = None
         latest_chase_wf = None
@@ -227,29 +259,38 @@ class Agent:
         raw_risks = list(report.get("schedule_risks") or [])
         risk_by_sid = {}
         extra_risks = []
+        assumed_sids = []
+        for sid, sp in sched_by_sid.items():
+            lvl = sp.get("level")
+            in_sp = (not scoped) or scope_mod.item_in_scope(sp, job_scope, idx)
+            if in_sp:
+                if lvl in ("consumes_float", "delays_activity"):
+                    risk_by_sid[sid] = dict(sp)
+                    if sp.get("assumed_return_date"):
+                        assumed_sids.append(sid)
+                elif lvl == "unknown" and sp.get("needs_human"):
+                    if not any(sid in h and ("missing" in h.lower() or "lead time" in h.lower() or "not estimating" in h.lower()) for h in needs_human):
+                        needs_human.append(f"{sid}: {sp.get('why', 'missing data')} (confidence {sp.get('confidence', 0.4)}); not estimated")
+            else:
+                if lvl in ("consumes_float", "delays_activity"):
+                    oos_risks += 1
+                elif lvl == "unknown" and sp.get("needs_human"):
+                    oos_escalations += 1
+
         for r in raw_risks:
             if not isinstance(r, dict):
                 continue
             sid = r.get("submittal_id")
             if sid and sid in sched_by_sid:
-                # Specialist result for evaluated ID is the single source of truth.
-                sp = sched_by_sid[sid]
-                if sp.get("level") in ("consumes_float", "delays_activity"):
-                    risk_by_sid[sid] = dict(sp)
-            elif sid:
+                continue  # Already handled authoritatively from specialist output above
+            if scoped and not scope_mod.item_in_scope(r, job_scope, idx, allow_unreferenced=(not sid)):
+                oos_risks += 1
+                continue
+            if sid:
                 risk_by_sid[sid] = dict(r)
             else:
                 extra_risks.append(r)
-        assumed_sids = []
-        for sid, sp in sched_by_sid.items():
-            lvl = sp.get("level")
-            if lvl in ("consumes_float", "delays_activity"):
-                risk_by_sid[sid] = dict(sp)
-                if sp.get("assumed_return_date"):
-                    assumed_sids.append(sid)
-            elif lvl == "unknown" and sp.get("needs_human"):
-                if not any(sid in h and ("missing" in h.lower() or "lead time" in h.lower() or "not estimating" in h.lower()) for h in needs_human):
-                    needs_human.append(f"{sid}: {sp.get('why', 'missing data')} (confidence {sp.get('confidence', 0.4)}); not estimated")
+
         if assumed_sids and not any("assumed" in h.lower() or "no vendor date" in h.lower() or "firm" in h.lower() for h in needs_human):
             needs_human.append(
                 f"No vendor date yet for {', '.join(sorted(assumed_sids))}: "
@@ -268,59 +309,85 @@ class Agent:
         raw_shortages = list(report.get("shortages") or [])
         if latest_shortfall is not None:
             sp_short_map = {}
+            oos_short_keys = set()
             for it in latest_shortfall.get("items") or []:
                 if isinstance(it, dict) and it.get("po_id"):
-                    sp_short_map[(str(it["po_id"]), str(it.get("line", "")))] = dict(it)
+                    key = (str(it["po_id"]), str(it.get("line", "")))
+                    if (not scoped) or scope_mod.item_in_scope(it, job_scope, idx):
+                        sp_short_map[key] = dict(it)
+                    else:
+                        oos_short_keys.add(key)
+                        oos_shortages += 1
             llm_short_extras = []
             for s in raw_shortages:
                 if not isinstance(s, dict):
                     continue
                 k = (str(s.get("po_id", "")), str(s.get("line", "")))
-                if k not in sp_short_map and s.get("po_id"):
-                    # Check without "Line " prefix too before keeping LLM extra.
-                    clean_line = str(s.get("line", "")).lower().replace("line", "").replace("#", "").strip()
-                    if (k[0], clean_line) not in sp_short_map:
-                        llm_short_extras.append(s)
+                clean_line = str(s.get("line", "")).lower().replace("line", "").replace("#", "").strip()
+                if k in sp_short_map or (k[0], clean_line) in sp_short_map:
+                    continue
+                if k in oos_short_keys or (k[0], clean_line) in oos_short_keys:
+                    continue  # Already counted out-of-scope from specialist
+                if scoped and not scope_mod.item_in_scope(s, job_scope, idx, allow_unreferenced=(not s.get("po_id"))):
+                    oos_shortages += 1
+                elif s.get("po_id"):
+                    llm_short_extras.append(s)
             merged_shortages = list(sp_short_map.values()) + llm_short_extras
+
             for u in latest_shortfall.get("unmatched_deliveries") or []:
                 did = str(u.get("delivery_id") or "")
-                if did and not any(did in h for h in needs_human):
-                    needs_human.append(
-                        f"Unmatched delivery {did} ({u.get('po_id', '')} line {u.get('line', '')}): {u.get('why', 'no matching PO')}"
-                    )
+                msg = f"Unmatched delivery {did} ({u.get('po_id', '')} line {u.get('line', '')}): {u.get('why', 'no matching PO')}"
+                if scoped and not scope_mod.item_in_scope(msg, job_scope, idx):
+                    oos_escalations += 1
+                elif did and not any(did in h for h in needs_human):
+                    needs_human.append(msg)
+
             for anom in latest_shortfall.get("anomalies") or []:
                 if anom.get("needs_human"):
                     did = str(anom.get("delivery_id") or "")
                     poid = str(anom.get("po_id") or "")
                     atype = str(anom.get("type") or "")
+                    msg = anom.get("why") or ""
+                    if not msg:
+                        continue
+                    if scoped and not scope_mod.item_in_scope(msg, job_scope, idx):
+                        oos_escalations += 1
+                        continue
                     already = (did and any(did in h for h in needs_human)) or (poid and atype and any(poid in h and atype in h for h in needs_human))
-                    if not already and anom.get("why"):
-                        needs_human.append(anom["why"])
+                    if not already:
+                        needs_human.append(msg)
         else:
-            merged_shortages = raw_shortages
+            merged_shortages = []
+            for s in raw_shortages:
+                if not isinstance(s, dict):
+                    continue
+                if scoped and not scope_mod.item_in_scope(s, job_scope, idx, allow_unreferenced=(not s.get("po_id"))):
+                    oos_shortages += 1
+                else:
+                    merged_shortages.append(s)
 
         if latest_chase_wf is not None:
             for esc in latest_chase_wf.get("escalations") or []:
                 if esc.startswith("possible prompt injection in "):
                     continue
-                if esc not in needs_human:
+                if scoped and not scope_mod.item_in_scope(esc, job_scope, idx):
+                    oos_escalations += 1
+                elif esc not in needs_human:
                     needs_human.append(esc)
 
-        # Deduplicate sources cleanly, ensuring sources from merged specialist items are included.
-        for item in merged_risks + merged_shortages:
+        # Collect and deduplicate sources across kept report items + executed actions.
+        sources = list(report.get("sources") or [])
+        for item in in_findings + merged_risks + merged_shortages + in_conflicts:
             if isinstance(item, dict):
                 sources.extend(item.get("sources") or [])
+        for a in actions:
+            sources.extend(a.get("sources") or [])
         unique_sources = list(dict.fromkeys(sources))
         needs_human = list(dict.fromkeys(str(x) for x in needs_human if x))
 
         # Compute conservative confidence if not explicitly provided.
         confs = []
-        for key, items_list in (
-            ("findings", report.get("findings") or []),
-            ("schedule_risks", merged_risks),
-            ("shortages", merged_shortages),
-            ("conflicts", report.get("conflicts") or []),
-        ):
+        for items_list in (in_findings, merged_risks, merged_shortages, in_conflicts):
             for item in items_list:
                 if isinstance(item, dict) and isinstance(item.get("confidence"), (int, float)):
                     confs.append(float(item["confidence"]))
@@ -341,19 +408,42 @@ class Agent:
             "confidence": conf,
             "sources": unique_sources,
             "plan": state.get_plan(job_id),
-            "findings": report.get("findings") or [],
+            "findings": in_findings,
             "schedule_risks": merged_risks,
             "shortages": merged_shortages,
-            "conflicts": report.get("conflicts") or [],
+            "conflicts": in_conflicts,
             "security_alerts": security_alerts,
             **{k: v for k, v in report.items()
                if k not in ("schema_version", "summary", "confidence", "sources", "findings", "schedule_risks",
-                            "shortages", "conflicts", "needs_human")},
+                            "shortages", "conflicts", "needs_human", "scope", "other_project_risks_out_of_scope")},
             "needs_human": needs_human,
             "pending_approvals": [{"action_id": a["id"], "tool": a["tool"], "args": a["args"], "reason": a["reason"]}
                                   for a in pend],
             "action_counts": counts,
         }
+        if scoped:
+            oos_total = oos_risks + oos_shortages + oos_conflicts + oos_findings + oos_escalations
+            oos_parts = []
+            if oos_risks:
+                oos_parts.append(f"{oos_risks} schedule risk(s)")
+            if oos_shortages:
+                oos_parts.append(f"{oos_shortages} shortage(s)")
+            if oos_conflicts:
+                oos_parts.append(f"{oos_conflicts} conflict(s)")
+            if oos_findings:
+                oos_parts.append(f"{oos_findings} finding(s)")
+            if oos_escalations:
+                oos_parts.append(f"{oos_escalations} escalation(s)")
+            final["scope"] = job_scope
+            final["other_project_risks_out_of_scope"] = {
+                "count": oos_total,
+                "schedule_risks": oos_risks,
+                "shortages": oos_shortages,
+                "conflicts": oos_conflicts,
+                "findings": oos_findings,
+                "escalations": oos_escalations,
+                "summary": f"{oos_total} out-of-scope item(s)" + (f": {', '.join(oos_parts)}" if oos_parts else ""),
+            }
         if latest_chase_wf is not None:
             if not final.get("chased"):
                 final["chased"] = latest_chase_wf.get("chased") or []
@@ -462,7 +552,11 @@ class Agent:
                 state.add_note(act["id"], f"attempt {attempt-1} failed: {err}")
             try:
                 if act["tool"] == "update_plan":
-                    out = {"data": state.upsert_plan_step(act["job_id"], **act["args"]), "sources": []}
+                    pargs = dict(act["args"])
+                    sc_raw = pargs.pop("scope", None)
+                    if isinstance(sc_raw, dict) and scope_mod.is_scoped(sc_raw):
+                        state.set_meta(f"scope:{act['job_id']}", json.dumps(sc_raw))
+                    out = {"data": state.upsert_plan_step(act["job_id"], **pargs), "sources": []}
                 else:
                     out = spec.fn(**act["args"])
                 state.update_action(act["id"], status="done", result=out["data"], sources=out["sources"])

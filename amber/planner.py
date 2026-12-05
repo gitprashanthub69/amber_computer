@@ -31,6 +31,7 @@ You take any plain-English job and finish it using the provided tools. Rules:
 - For delivery reconciliation, call call_specialist(name='delivery_shortfall', input={}) and treat its items, unmatched_deliveries, and anomalies as the single source of truth, copying every shortage and escalating every unmatched delivery ID and anomaly ID to needs_human.
 - When multiple specialists inspect the same package/item, cross-check their outputs for disagreements (e.g. lowest bid vs spec non-compliance, or conflicting lead times). Record disagreements in conflicts, lower confidence, and flag needs_human.
 - Populate schedule_risks (only items with level consumes_float or delays_activity), shortages, and conflicts in finish_job directly from specialist outputs.
+- Scope tracking: when a job targets specific vendors, packages, submittals, purchase orders, or quotes, record the structured `scope` object (`vendors`, `package_ids`, `submittal_ids`, `po_ids`, `quote_ids`) on `update_plan` and `finish_job` so the final report stays focused on those entities. Omit `scope` (or leave all lists empty) for project-wide jobs.
 - Give a confidence (0-1) per finding and overall, and include non-empty sources on every finding. When unsure or data is missing (< 0.7), add to needs_human instead of guessing.
 - When done, call finish_job once, alone."""
 
@@ -101,6 +102,17 @@ FINISH = {
                         "confidence": {"type": "number"},
                         "sources": {"type": "array", "items": {"type": "string"}},
                     },
+                },
+            },
+            "scope": {
+                "type": "object",
+                "description": "Target entities when the job is scoped (omit or leave empty for project-wide jobs).",
+                "properties": {
+                    "vendors": {"type": "array", "items": {"type": "string"}},
+                    "package_ids": {"type": "array", "items": {"type": "string"}},
+                    "submittal_ids": {"type": "array", "items": {"type": "string"}},
+                    "po_ids": {"type": "array", "items": {"type": "string"}},
+                    "quote_ids": {"type": "array", "items": {"type": "string"}},
                 },
             },
             "needs_human": {"type": "array", "items": {"type": "string"}},
@@ -607,7 +619,7 @@ def package_conductor(day, package_id: str = "PKG-SG480"):
     pkg = package_id or "PKG-SG480"
     budget = 500000 if pkg == "PKG-SG480" else 2000000
     yield [
-        call("update_plan", {"step_key": "bid_eval", "title": f"Rank {pkg} commercial quotes & lead times", "status": "in_progress"}, "start package eval"),
+        call("update_plan", {"step_key": "bid_eval", "title": f"Rank {pkg} commercial quotes & lead times", "status": "in_progress", "scope": {"package_ids": [pkg]}}, "start package eval"),
         call("update_plan", {"step_key": "spec_check", "title": f"Verify {pkg} quote compliance vs specs", "status": "pending"}, "plan step"),
         call("update_plan", {"step_key": "sched_check", "title": f"Check {pkg} impact on schedule float", "status": "pending"}, "plan step"),
         call("update_plan", {"step_key": "reconcile", "title": "Catch specialist disagreements & request sign-off", "status": "pending"}, "plan step"),
@@ -709,6 +721,7 @@ def package_conductor(day, package_id: str = "PKG-SG480"):
         "conflicts": conflicts,
         "schedule_risks": [sched] if sched_items else [],
         "clarification_emails": [{"to": c["args"]["to"], "status": s["status"]} for c, s in zip(clarifications, sent)],
+        "scope": {"package_ids": [pkg]},
         "needs_human": needs,
     }
 
