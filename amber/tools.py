@@ -2,7 +2,7 @@
 import json, os, datetime as dt
 from dataclasses import dataclass
 from typing import Callable
-from . import config, state, security
+from . import config, state, security, replies
 from .dataset import read_table, write_table
 from .specialists import SPECIALISTS
 
@@ -105,12 +105,25 @@ def read_inbox():
     emails = [e for e in emails if e["day"] <= state.day()]
     alerts = []
     safe_emails = []
+    expected_emails = {}
+    if os.path.exists(os.path.join(config.work(), "submittals.csv")) or os.path.exists(os.path.join(config.work(), "submittals.xlsx")):
+        for sr in read_table("submittals"):
+            expected_emails[sr.get("submittal_id", "")] = sr.get("vendor_email", "")
+
     for e in emails:
         item = dict(e)
         hits = security.detect_prompt_injection(f"{e.get('subject', '')}\n{e.get('body', '')}")
         if hits:
             item["injection_warnings"] = hits
             alerts.append({"email_id": e["id"], "submittal_id": e.get("submittal_id", ""), "matches": hits})
+        item["parsed"] = replies.parse_reply(
+            subject=e.get("subject", ""),
+            body=e.get("body", ""),
+            email_date=e.get("date"),
+            email_day=e.get("day", 0),
+            sender=e.get("from", ""),
+            expected_vendor_email=expected_emails.get(e.get("submittal_id", ""), ""),
+        )
         safe_emails.append(item)
     return {
         "data": {"emails": safe_emails, "injection_alerts": alerts},

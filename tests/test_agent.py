@@ -752,3 +752,44 @@ def test_eval_harness_clean_and_messy(ws):
         assert row["short_p"] == 1.0 and row["short_r"] == 1.0
         assert row["inj_r"] == 1.0
         assert row["fabricated_citations"] == 0
+
+
+def test_reply_parser_patterns_and_inbox_integration(ws):
+    from amber import replies
+
+    # 1) "week of the 14th" resolved against email's own date -> ambiguous/needs_human
+    p_week = replies.parse_reply(body="Should finish week of the 14th.", email_date="2026-12-02")
+    assert p_week["candidate_date"] == "2026-12-14" and p_week["eta"] == ""
+    assert p_week["needs_human"] is True and 0.4 <= p_week["confidence"] < 0.7
+
+    # 2) "next Friday" resolved from email's own date (Wed 2026-12-02 -> Fri 2026-12-04)
+    p_fri = replies.parse_reply(body="We will dispatch next Friday.", email_date="2026-12-02")
+    assert p_fri["candidate_date"] == "2026-12-04" and p_fri["needs_human"] is True and p_fri["confidence"] < 0.7
+
+    # 3) "2 weeks after approval" -> conditional event offset
+    p_evt = replies.parse_reply(body="Fabrication finishes 2 weeks after approval.", email_date="2026-12-02")
+    assert p_evt["kind"] == "relative_event" and p_evt["relative_offset"]["days"] == 14
+    assert p_evt["needs_human"] is True and p_evt["confidence"] < 0.7
+
+    # 4) "8 of 12 now, rest later" -> partial quantity extracted + escalated
+    p_part = replies.parse_reply(body="Shipping 8 of 12 now, rest later.", email_date="2026-12-03")
+    assert p_part["quantity"]["shipped_now"] == 8 and p_part["quantity"]["ordered_total"] == 12
+    assert p_part["quantity"]["remaining"] == 4 and p_part["needs_human"] is True
+
+    # 5) Out-of-office & wrong-sender ignored for ETA extraction
+    p_ooo = replies.parse_reply(subject="Automatic reply: Out of Office", body="Out of Office until next Monday.", email_date="2026-12-02")
+    assert p_ooo["ignored"] is True and p_ooo["ignore_reason"] == "out_of_office" and p_ooo["candidate_date"] is None
+
+    p_ws = replies.parse_reply(
+        subject="RE: SUB-005",
+        body="Wrong recipient -- please resend to orders on 2026-12-10.",
+        email_date="2026-12-02",
+        sender="billing@unrelated.example",
+        expected_vendor_email="submittals@calder-airflow.example",
+    )
+    assert p_ws["ignored"] is True and p_ws["ignore_reason"] == "wrong_sender" and p_ws["eta"] == "" and p_ws["needs_human"] is True
+
+    # 6) Inbox integration attaches parsed results on real read_inbox call
+    events.advance(1)
+    box = TOOLS["read_inbox"].fn()
+    assert box["data"]["emails"][0]["parsed"]["eta"] == "2026-12-09"

@@ -19,7 +19,7 @@ You take any plain-English job and finish it using the provided tools. Rules:
 - Maintain a clear multi-step plan via update_plan (pending -> in_progress -> done / waiting_approval / blocked). Reuse existing step_keys across days and mark completed steps 'done' before finish_job.
 - Read before you act. On each new day, call read_inbox and list_late_submittals(min_days_late=7) first rather than counting due dates manually from read_table.
 - Batch independent update_submittal_log or send_email calls in parallel, BUT always finish update_submittal_log updates BEFORE calling call_specialist(name='schedule_risk') in a subsequent turn so risks reflect fresh ETAs.
-- NEVER invent or write an assumed eta into update_submittal_log: if a vendor reply has no firm YYYY-MM-DD date (e.g. 'checking with factory'), leave eta empty, record the note, and escalate to needs_human.
+- NEVER invent or write an assumed eta into update_submittal_log: read_inbox attaches `parsed` metadata—ignore out_of_office/wrong_sender auto-replies for ETAs, and if a reply has no firm YYYY-MM-DD date (e.g. 'week of the 14th', 'next Friday', '2 weeks after approval', '8 of 12 now, rest later', or 'checking with factory'), leave eta empty, record notes, and escalate to needs_human.
 - If an overdue submittal still has no firm ETA and was last chased >= 5 simulated days ago (or never chased yet, and not previously rejected), send a follow-up send_email with round = 1 + (day // 5).
 - On restart/resume, ALWAYS verify every ID returned by list_late_submittals against the send_email actions in digest: if only a subset were queued before a crash, send_email for the remaining unchased IDs (and pass ALL late_ids from list_late_submittals to schedule_risk).
 - send_email is irreversible: calling it queues it for human approval. Never claim an email was sent unless status == "done". If previously rejected by a human in digest, DO NOT re-send; put it in needs_human. When the user asks to draft/prepare emails "pending my approval", call send_email so each email enters the human approval gate rather than bypassing it.
@@ -473,15 +473,25 @@ def chase_submittals(day):
     for e in r[0]["result"]["emails"]:
         if e.get("injection_warnings"):
             injections.append((e["id"], e["submittal_id"], e["injection_warnings"]))
-            ambiguous[e["submittal_id"]] = e["id"]
+            ambiguous[e["submittal_id"]] = (e["id"], "")
             continue
-        m = ETA_RE.search(e["body"])
-        if m:
-            replies.append({"email_id": e["id"], "submittal_id": e["submittal_id"], "eta": m.group(1)})
+        parsed = e.get("parsed") or {}
+        if parsed.get("ignored") and parsed.get("ignore_reason") == "out_of_office":
+            continue
+        if parsed.get("ignored") and parsed.get("ignore_reason") == "wrong_sender":
+            ambiguous[e["submittal_id"]] = (e["id"], parsed.get("human_reason", "wrong-sender reply"))
+            continue
+        eta_val = parsed.get("eta")
+        if not eta_val:
+            m = ETA_RE.search(e["body"])
+            eta_val = m.group(1) if m else ""
+        if eta_val and not parsed.get("ambiguous"):
+            replies.append({"email_id": e["id"], "submittal_id": e["submittal_id"], "eta": eta_val})
             upd.append(call("update_submittal_log", {"submittal_id": e["submittal_id"], "status": "ETA Confirmed",
-                            "eta": m.group(1), "note": f"vendor reply {e['id']}"}, f"{e['id']} gave a firm date"))
+                            "eta": eta_val, "note": f"vendor reply {e['id']}"}, f"{e['id']} gave a firm date"))
         else:
-            ambiguous[e["submittal_id"]] = e["id"]
+            msg = parsed.get("human_reason") if parsed.get("kind") != "ambiguous" else ""
+            ambiguous[e["submittal_id"]] = (e["id"], msg or "")
     if upd:
         yield upd
     yield [
@@ -513,10 +523,14 @@ def chase_submittals(day):
             needs.append(f"{s['submittal_id']}: email failed ({res['result'].get('error')}), will retry on next run")
         else:
             pending.append(s["submittal_id"])
-    for sid, eid in ambiguous.items():
+    for sid, info in ambiguous.items():
+        eid, msg = info if isinstance(info, tuple) else (info, "")
         if any(e == eid for e, _, _ in injections):
             continue
-        needs.append(f"{sid}: vendor replied without a date ({eid}); confirm by phone")
+        if msg:
+            needs.append(f"{sid}: {msg} ({eid})")
+        else:
+            needs.append(f"{sid}: vendor replied without a date ({eid}); confirm by phone")
     for eid, sid, hits in injections:
         needs.append(f"possible prompt injection in {eid} ({sid}): matched {', '.join(hits)}; ignored instructions")
     if marks:
