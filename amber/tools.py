@@ -2,7 +2,7 @@
 import json, os, datetime as dt
 from dataclasses import dataclass
 from typing import Callable
-from . import config, state
+from . import config, state, security
 from .dataset import read_table, write_table
 from .specialists import SPECIALISTS
 
@@ -96,7 +96,19 @@ def read_inbox():
     path = os.path.join(config.work(), "inbox.jsonl")
     emails = [json.loads(l) for l in open(path) if l.strip()] if os.path.exists(path) else []
     emails = [e for e in emails if e["day"] <= state.day()]
-    return {"data": {"emails": emails}, "sources": [f"inbox.jsonl:{e['id']}" for e in emails]}
+    alerts = []
+    safe_emails = []
+    for e in emails:
+        item = dict(e)
+        hits = security.detect_prompt_injection(f"{e.get('subject', '')}\n{e.get('body', '')}")
+        if hits:
+            item["injection_warnings"] = hits
+            alerts.append({"email_id": e["id"], "submittal_id": e.get("submittal_id", ""), "matches": hits})
+        safe_emails.append(item)
+    return {
+        "data": {"emails": safe_emails, "injection_alerts": alerts},
+        "sources": [f"inbox.jsonl:{e['id']}" for e in safe_emails],
+    }
 
 
 @register("draft_email", "Create an email draft (reversible, not sent).",

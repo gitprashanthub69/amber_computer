@@ -22,6 +22,8 @@ def show(title, rep):
             print(f"  RISK {r.get('submittal_id','')} {r.get('package',''):<18} {r.get('level',''):<15} slack {r.get('slack_days','')}d conf {r.get('confidence','')}")
     for c in rep.get("conflicts") or []:
         print(f"  CONFLICT [{c.get('type','')}] {c.get('detail','')}")
+    for al in rep.get("security_alerts") or []:
+        print(f"  SECURITY: possible prompt injection blocked in {al.get('email_id')} ({al.get('submittal_id','')}) -> {al.get('matches')}")
     for n in rep.get("needs_human") or []:
         print("  HUMAN:", n)
     print(f"  sources cited: {len(rep.get('sources') or [])} | actions: {rep.get('action_counts')}")

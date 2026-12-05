@@ -163,6 +163,17 @@ class Agent:
             raw_human = [raw_human]
         needs_human = list(dict.fromkeys(str(x) for x in raw_human if x))
 
+        # Surface prompt-injection alerts detected in read_inbox calls even if a planner omitted them.
+        security_alerts = []
+        for a in actions:
+            if a["tool"] == "read_inbox" and isinstance(a.get("result"), dict):
+                for al in a["result"].get("injection_alerts") or []:
+                    if al not in security_alerts:
+                        security_alerts.append(al)
+                    msg = f"possible prompt injection in {al['email_id']} ({al.get('submittal_id', '')}): matched {', '.join(al.get('matches', []))}"
+                    if not any(f"possible prompt injection in {al['email_id']}" in h for h in needs_human):
+                        needs_human.append(msg)
+
         # Compute conservative confidence if not explicitly provided.
         confs = []
         for key in ("findings", "schedule_risks", "shortages", "conflicts"):
@@ -189,6 +200,7 @@ class Agent:
             "schedule_risks": report.get("schedule_risks") or [],
             "shortages": report.get("shortages") or [],
             "conflicts": report.get("conflicts") or [],
+            "security_alerts": security_alerts,
             **{k: v for k, v in report.items()
                if k not in ("summary", "confidence", "sources", "findings", "schedule_risks",
                             "shortages", "conflicts", "needs_human")},

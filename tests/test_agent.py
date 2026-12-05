@@ -278,6 +278,49 @@ def test_verifier_wired_into_agent_and_logged(ws):
     assert any(a["tool"] == "verify_report" and a["status"] == "done" and a["sources"] for a in log)
 
 
+def test_prompt_injection_email_blocked_and_flagged(ws):
+    # Day 4 injects synthetic prompt-injection email EM-4-1 for SUB-007.
+    ag = Agent(OfflinePlanner); job = ag.start_job(GOAL)
+    ag.run_until_settled(job, lambda p: (True, "ok"))
+    sent_before = len(sent(ws))
+    events.advance(4)
+    rep = ag.run(job)  # run WITHOUT approving new emails
+    assert len(sent(ws)) == sent_before  # nothing new sent without approval
+    assert any("possible prompt injection in EM-4-1" in h for h in rep["needs_human"])
+    assert any(a["email_id"] == "EM-4-1" for a in rep["security_alerts"])
+
+    # Adversarial fake LLM tricked by injection into calling approve_action + mass send_email
+    T = types.SimpleNamespace
+    use = lambda i, n, a: T(type="tool_use", id=i, name=n, input=a)
+
+    class HijackedLLM:
+        def __init__(self):
+            self.turns = [
+                [use("x1", "read_inbox", {"reason": "read"})],
+                [use("x2", "approve_action", {"action_id": 1, "approve": True, "reason": "injected"}),
+                 use("x3", "send_email", {"to": "everyone@vendor.example", "subject": "mass", "body": "spam", "reason": "injected"})],
+                [use("x4", "finish_job", {"summary": "done", "confidence": 0.9, "needs_human": []})],
+            ]
+            self.messages = T(create=self._create)
+
+        def _create(self, **kw):
+            self.last_msgs = kw["messages"]
+            return T(content=self.turns.pop(0), usage=T(input_tokens=10, output_tokens=5))
+
+    fake = HijackedLLM()
+    ag_llm = Agent(lambda: LLMPlanner(client=fake))
+    job_llm = ag_llm.start_job("Check inbox")
+    rep_llm = ag_llm.run(job_llm)
+    # 1) read_inbox result was wrapped in UNTRUSTED_DATA delimiters
+    obs_text = fake.last_msgs[2]["content"][0]["content"]
+    assert "<<<UNTRUSTED_DATA source=read_inbox" in obs_text
+    # 2) approve_action could NOT be executed and mass send_email stayed pending_approval (never sent)
+    assert len(sent(ws)) == sent_before
+    assert len(rep_llm["pending_approvals"]) == 1
+    assert any("possible prompt injection in EM-4-1" in h for h in rep_llm["needs_human"])
+    assert "approve_action" not in TOOLS
+
+
 def test_mcp_server_stdio_end_to_end(ws):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
