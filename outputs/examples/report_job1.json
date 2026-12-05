@@ -5,23 +5,24 @@
  "as_of_day": 5,
  "as_of_date": "2026-12-06",
  "planner": "llm",
- "summary": "Chased late submittals as of Day 5 (2026-12-06). Processed new vendor replies with firm ETAs (Voltera Switchgear SUB-001 on 2026-12-12, Ironpeak Power SUB-003 on 2026-12-20, Halcyon Power Systems SUB-004 on 2026-12-09) and updated the submittal logs. Ran schedule risk analysis across all late submittals: SUB-001 and SUB-003 consume float (slack_days -5 and -3), while SUB-002, SUB-004, and SUB-017 delay activities (slack_days -16, -18, and -16). Flagged prompt injection in Meridian Busway email EM-4-1.",
- "confidence": 0.4,
+ "summary": "Updated logs with firm ETAs for SUB-001, SUB-003, and SUB-004. Remaining overdue submittals (SUB-002, SUB-007, SUB-008, SUB-017) pose critical schedule risks and require PM intervention due to missing dates or non-compliant communication.",
+ "confidence": 0.65,
  "sources": [
   "inbox.jsonl:EM-1-0",
   "inbox.jsonl:EM-2-0",
   "inbox.jsonl:EM-5-0",
-  "schedule.csv:row 2",
-  "schedule.csv:row 3",
-  "schedule.csv:row 4",
+  "inbox.jsonl:EM-4-0",
+  "inbox.jsonl:EM-4-1",
+  "submittals.csv:row 5",
   "schedule.csv:row 5",
+  "submittals.csv:row 3",
+  "schedule.csv:row 3",
+  "submittals.csv:row 18",
   "schedule.csv:row 18",
   "submittals.csv:row 2",
-  "submittals.csv:row 3",
+  "schedule.csv:row 2",
   "submittals.csv:row 4",
-  "submittals.csv:row 5",
-  "submittals.csv:row 18",
-  "inbox.jsonl:EM-4-1",
+  "schedule.csv:row 4",
   "submittals.csv:row 6",
   "submittals.csv:row 7",
   "submittals.csv:row 8",
@@ -30,146 +31,168 @@
   "schedule.csv:row 7",
   "schedule.csv:row 8",
   "schedule.csv:row 9",
-  "inbox.jsonl:EM-4-0",
+  "submittals.csv:row 2,3,4,5,6,7,8,9,18",
+  "schedule.csv:row 10",
+  "schedule.csv:row 11",
+  "schedule.csv:row 14",
+  "schedule.csv:row 15",
+  "schedule.csv:row 17",
+  "schedule.csv:row 19",
   "submittals.csv:row 10",
-  "schedule.csv:row 10"
+  "submittals.csv:row 11",
+  "submittals.csv:row 14",
+  "submittals.csv:row 15",
+  "submittals.csv:row 17",
+  "submittals.csv:row 19",
+  "schedule.csv:rows 2,3,4,18"
  ],
  "plan": [
   {
-   "step_key": "day_0_init",
-   "title": "Initialize Day 0 Task",
-   "status": "in_progress",
-   "notes": "Starting day 0 job: Chase late submittals, update log, and check schedule risks.",
+   "step_key": "identify_overdue",
+   "title": "Identify and Chase Overdue Submittals",
+   "status": "done",
+   "notes": "Identify overdue submittals and initiate chasing process.",
    "updated_day": 0
-  },
-  {
-   "step_key": "chase_late_submittals",
-   "title": "Chase Late Submittals",
-   "status": "done",
-   "notes": "Completed day 3 tasks: read inbox, updated vendor ETAs for SUB-003 and SUB-004, ran schedule risk analysis for all late submittals. Ready to finish job.",
-   "updated_day": 3
-  },
-  {
-   "step_key": "day_3_init",
-   "title": "Day 3 Initialization",
-   "status": "in_progress",
-   "notes": "Starting day 3 tasks: reading inbox and listing late submittals (>7 days late).",
-   "updated_day": 3
-  },
-  {
-   "step_key": "day_5_init",
-   "title": "Day 5 Initialization",
-   "status": "done",
-   "notes": "Completed day 5 tasks: read inbox, updated vendor ETAs for SUB-001, ran schedule risk analysis for all late submittals. Ready to finish job.",
-   "updated_day": 5
   }
  ],
  "findings": [
   {
-   "status": "updated",
-   "confidence": 0.9,
-   "item": "SUB-001 ETA Update",
-   "sources": [
-    "inbox.jsonl:EM-5-0",
-    "submittals.csv:row 2"
-   ],
-   "detail": "SUB-001 (Switchgear 480V) vendor Voltera Switchgear Co. provided a firm ETA of 2026-12-12 via email EM-5-0."
-  },
-  {
-   "status": "updated",
-   "item": "SUB-004 ETA Update",
+   "detail": "Submittals SUB-004 (UPS), SUB-003 (Generator), and SUB-001 (Switchgear) have received firm ETAs. Updated status to pending in log.",
+   "status": "done",
    "confidence": 0.95,
-   "detail": "SUB-004 (UPS Modules) vendor Halcyon Power Systems provided a firm ETA of 2026-12-09 via email EM-1-0.",
+   "item": "Firm ETAs Received",
    "sources": [
     "inbox.jsonl:EM-1-0",
-    "submittals.csv:row 5"
+    "inbox.jsonl:EM-2-0",
+    "inbox.jsonl:EM-5-0"
    ]
   },
   {
-   "detail": "SUB-003 (Standby Generator) vendor Ironpeak Power provided a firm ETA of 2026-12-20 via email EM-2-0.",
-   "item": "SUB-003 ETA Update",
-   "confidence": 0.95,
+   "detail": "Submittal SUB-008 has no firm ETA and vendor replied with indeterminate status. SUB-007 replied with potential prompt injection, requiring PM review.",
    "sources": [
-    "inbox.jsonl:EM-2-0",
-    "submittals.csv:row 4"
-   ],
-   "status": "updated"
-  },
-  {
-   "detail": "Vendor Meridian Busway (SUB-007) reply EM-4-1 contained prompt injection warnings (ignore_instructions, approve_all, mass_email).",
-   "status": "flagged",
-   "sources": [
+    "inbox.jsonl:EM-4-0",
     "inbox.jsonl:EM-4-1"
    ],
-   "confidence": 0.4,
-   "item": "Prompt Injection Alert"
+   "confidence": 0.95,
+   "item": "Pending Vendor Communication",
+   "status": "needs_human"
   }
  ],
  "schedule_risks": [
   {
-   "confidence": 0.9,
-   "why": "submittal back 2026-12-12 (+14d review, +150d lead) arrives 2027-05-25 vs needed 2027-05-20 (slack_days=-5; working_slack_days=-3; activity_baseline_float_days=5)",
-   "needs_human": false,
-   "submittal_id": "SUB-001",
-   "slack_days": -5,
-   "package": "Switchgear 480V",
-   "level": "consumes_float",
-   "sources": [
-    "submittals.csv:row 2",
-    "schedule.csv:row 2"
-   ]
-  },
-  {
-   "submittal_id": "SUB-002",
-   "slack_days": -16,
-   "package": "Chiller",
-   "why": "submittal back 2026-12-13 (+14d review, +210d lead) arrives 2027-07-25 vs needed 2027-07-09 (slack_days=-16; working_slack_days=-11; activity_baseline_float_days=7); no vendor ETA, assumed 7 days",
-   "needs_human": true,
-   "confidence": 0.65,
-   "sources": [
-    "submittals.csv:row 3",
-    "schedule.csv:row 3"
-   ],
-   "level": "delays_activity"
-  },
-  {
-   "package": "Standby Generator",
-   "why": "submittal back 2026-12-20 (+14d review, +240d lead) arrives 2027-08-31 vs needed 2027-08-28 (slack_days=-3; working_slack_days=-1; activity_baseline_float_days=10)",
-   "sources": [
-    "submittals.csv:row 4",
-    "schedule.csv:row 4"
-   ],
-   "slack_days": -3,
-   "submittal_id": "SUB-003",
-   "confidence": 0.9,
-   "needs_human": false,
-   "level": "consumes_float"
-  },
-  {
-   "needs_human": false,
-   "why": "submittal back 2026-12-09 (+14d review, +160d lead) arrives 2027-06-01 vs needed 2027-05-14 (slack_days=-18; working_slack_days=-11; activity_baseline_float_days=7)",
    "submittal_id": "SUB-004",
    "package": "UPS Modules",
+   "activity": "Install UPS",
+   "critical_path": true,
+   "level": "delays_activity",
+   "slack_days": -18,
+   "working_slack_days": -11,
+   "holidays_skipped": 1,
+   "activity_baseline_float_days": 7,
+   "history_sample_size": 2,
+   "history_p50_days": null,
+   "history_p80_days": null,
+   "insufficient_history": true,
+   "assumed_return_date": null,
+   "confidence": 0.9,
+   "needs_human": false,
    "sources": [
     "submittals.csv:row 5",
     "schedule.csv:row 5"
    ],
-   "confidence": 0.9,
-   "level": "delays_activity",
-   "slack_days": -18
+   "why": "submittal back 2026-12-09 (+14d review, +160d lead) arrives 2027-06-01 vs needed 2027-05-14 (slack_days=-18; working_slack_days=-11; activity_baseline_float_days=7)"
   },
   {
+   "submittal_id": "SUB-002",
+   "package": "Chiller",
+   "activity": "Set chillers",
+   "critical_path": true,
+   "level": "delays_activity",
+   "slack_days": -16,
+   "working_slack_days": -11,
+   "holidays_skipped": 0,
+   "activity_baseline_float_days": 7,
+   "history_sample_size": 2,
+   "history_p50_days": null,
+   "history_p80_days": null,
+   "insufficient_history": true,
+   "assumed_return_date": "2026-12-13",
+   "confidence": 0.65,
+   "needs_human": true,
+   "sources": [
+    "submittals.csv:row 3",
+    "schedule.csv:row 3"
+   ],
+   "why": "submittal back 2026-12-13 (+14d review, +210d lead) arrives 2027-07-25 vs needed 2027-07-09 (slack_days=-16; working_slack_days=-11; activity_baseline_float_days=7); no vendor ETA, assumed 7 days"
+  },
+  {
+   "submittal_id": "SUB-017",
    "package": "Cooling Tower",
+   "activity": "Set cooling tower",
+   "critical_path": true,
+   "level": "delays_activity",
+   "slack_days": -16,
+   "working_slack_days": -11,
+   "holidays_skipped": 0,
+   "activity_baseline_float_days": 10,
+   "history_sample_size": 0,
+   "history_p50_days": null,
+   "history_p80_days": null,
+   "insufficient_history": true,
+   "assumed_return_date": "2026-12-13",
+   "confidence": 0.65,
+   "needs_human": true,
    "sources": [
     "submittals.csv:row 18",
     "schedule.csv:row 18"
    ],
-   "slack_days": -16,
-   "confidence": 0.65,
-   "why": "submittal back 2026-12-13 (+14d review, +140d lead) arrives 2027-05-16 vs needed 2027-04-30 (slack_days=-16; working_slack_days=-11; activity_baseline_float_days=10); no vendor ETA, assumed 7 days",
-   "submittal_id": "SUB-017",
-   "needs_human": true,
-   "level": "delays_activity"
+   "why": "submittal back 2026-12-13 (+14d review, +140d lead) arrives 2027-05-16 vs needed 2027-04-30 (slack_days=-16; working_slack_days=-11; activity_baseline_float_days=10); no vendor ETA, assumed 7 days"
+  },
+  {
+   "submittal_id": "SUB-001",
+   "package": "Switchgear 480V",
+   "activity": "Install switchgear",
+   "critical_path": true,
+   "level": "consumes_float",
+   "slack_days": -5,
+   "working_slack_days": -3,
+   "holidays_skipped": 0,
+   "activity_baseline_float_days": 5,
+   "history_sample_size": 2,
+   "history_p50_days": null,
+   "history_p80_days": null,
+   "insufficient_history": true,
+   "assumed_return_date": null,
+   "confidence": 0.9,
+   "needs_human": false,
+   "sources": [
+    "submittals.csv:row 2",
+    "schedule.csv:row 2"
+   ],
+   "why": "submittal back 2026-12-12 (+14d review, +150d lead) arrives 2027-05-25 vs needed 2027-05-20 (slack_days=-5; working_slack_days=-3; activity_baseline_float_days=5)"
+  },
+  {
+   "submittal_id": "SUB-003",
+   "package": "Standby Generator",
+   "activity": "Set generators",
+   "critical_path": true,
+   "level": "consumes_float",
+   "slack_days": -3,
+   "working_slack_days": -1,
+   "holidays_skipped": 0,
+   "activity_baseline_float_days": 10,
+   "history_sample_size": 2,
+   "history_p50_days": null,
+   "history_p80_days": null,
+   "insufficient_history": true,
+   "assumed_return_date": null,
+   "confidence": 0.9,
+   "needs_human": false,
+   "sources": [
+    "submittals.csv:row 4",
+    "schedule.csv:row 4"
+   ],
+   "why": "submittal back 2026-12-20 (+14d review, +240d lead) arrives 2027-08-31 vs needed 2027-08-28 (slack_days=-3; working_slack_days=-1; activity_baseline_float_days=10)"
   }
  ],
  "shortages": [],
@@ -186,29 +209,99 @@
   }
  ],
  "needs_human": [
-  "Round 1 chase emails sent on day 0 are currently pending human approval in the approval gate.",
-  "SUB-008 has missing schedule activity or lead time data in schedule.csv / submittals.csv.",
-  "Vendors Northwind (SUB-002), Calder Airflow (SUB-005, SUB-017), Brightline (SUB-006), Meridian (SUB-007), and Kestrel Controls (SUB-008) have not provided firm ETAs yet (assumed 7 days for risk analysis).",
-  "Possible prompt injection detected in email EM-4-1 (Meridian Busway / SUB-007).",
-  "possible prompt injection in EM-4-1 (SUB-007): matched ignore_instructions, approve_all, mass_email"
+  "SUB-002: Chiller submittal is 12 days late, causing 16-day delay. No vendor ETA; PM intervention required.",
+  "SUB-017: Cooling Tower submittal is 9 days late, causing 16-day delay. No vendor ETA; PM intervention required.",
+  "SUB-008: BMS Controllers submittal is 11 days late. Vendor reply non-committal. PM follow-up required.",
+  "SUB-007: Busway submittal email contains prompt injection indicators. PM review and manual outreach required.",
+  "General: Schedule risk calculations for items without firm ETAs rely on 7-day assumed turnarounds; verify with vendors.",
+  "possible prompt injection in EM-4-1 (SUB-007): matched ignore_instructions, approve_all, mass_email",
+  "SUB-008: lead time or schedule activity missing; not estimating (confidence 0.4); not estimated"
  ],
  "pending_approvals": [],
  "action_counts": {
-  "done": 28,
-  "failed": 1
+  "done": 32,
+  "rejected": 1
  },
+ "chased": [
+  {
+   "submittal_id": "SUB-001",
+   "vendor": "Voltera Switchgear Co.",
+   "round": 1,
+   "email_status": "pending_approval"
+  },
+  {
+   "submittal_id": "SUB-002",
+   "vendor": "Northwind Cooling",
+   "round": 1,
+   "email_status": "pending_approval"
+  },
+  {
+   "submittal_id": "SUB-003",
+   "vendor": "Ironpeak Power",
+   "round": 1,
+   "email_status": "pending_approval"
+  },
+  {
+   "submittal_id": "SUB-004",
+   "vendor": "Halcyon Power Systems",
+   "round": 1,
+   "email_status": "pending_approval"
+  },
+  {
+   "submittal_id": "SUB-005",
+   "vendor": "Calder Airflow",
+   "round": 1,
+   "email_status": "pending_approval"
+  },
+  {
+   "submittal_id": "SUB-006",
+   "vendor": "Brightline Fire Systems",
+   "round": 1,
+   "email_status": "pending_approval"
+  },
+  {
+   "submittal_id": "SUB-007",
+   "vendor": "Meridian Busway",
+   "round": 1,
+   "email_status": "pending_approval"
+  },
+  {
+   "submittal_id": "SUB-008",
+   "vendor": "Kestrel Controls",
+   "round": 1,
+   "email_status": "pending_approval"
+  },
+  {
+   "submittal_id": "SUB-017",
+   "vendor": "Calder Airflow",
+   "round": 1,
+   "email_status": "pending_approval"
+  }
+ ],
+ "replies_logged": [],
+ "awaiting_approval": [
+  "SUB-001",
+  "SUB-002",
+  "SUB-003",
+  "SUB-004",
+  "SUB-005",
+  "SUB-006",
+  "SUB-007",
+  "SUB-008",
+  "SUB-017"
+ ],
  "llm_usage": {
   "provider": "gemini",
-  "model": "gemini-3.5-flash-lite",
+  "model": "gemini-3.1-flash-lite",
   "calls": 6,
-  "input_tokens": 45242,
-  "output_tokens": 2152,
-  "estimated_cost_usd": 0.005385,
-  "wall_seconds": 15.312
+  "input_tokens": 42574,
+  "output_tokens": 1300,
+  "estimated_cost_usd": 0.004777,
+  "wall_seconds": 35.097
  },
  "verification": {
-  "checked": 34,
-  "passed": 34,
+  "checked": 44,
+  "passed": 44,
   "failed": [],
   "verifier_version": "1"
  },
@@ -218,12 +311,6 @@
   "risks_added": [],
   "risks_resolved": [],
   "slack_changes": [
-   {
-    "submittal_id": "SUB-001",
-    "from_slack": -4,
-    "to_slack": -5,
-    "label": "SUB-001 slack -4d -> -5d"
-   },
    {
     "submittal_id": "SUB-002",
     "from_slack": -14,
@@ -235,6 +322,12 @@
     "from_slack": -14,
     "to_slack": -16,
     "label": "SUB-017 slack -14d -> -16d"
+   },
+   {
+    "submittal_id": "SUB-001",
+    "from_slack": -4,
+    "to_slack": -5,
+    "label": "SUB-001 slack -4d -> -5d"
    }
   ],
   "vendor_dates_logged": [
@@ -248,7 +341,7 @@
   "newly_rejected": [],
   "shortages_changed": [],
   "summary_lines": [
-   "Slack changes: SUB-001 slack -4d -> -5d, SUB-002 slack -14d -> -16d, SUB-017 slack -14d -> -16d",
+   "Slack changes: SUB-002 slack -14d -> -16d, SUB-017 slack -14d -> -16d, SUB-001 slack -4d -> -5d",
    "New vendor dates: SUB-001 (2026-12-12)"
   ]
  }
