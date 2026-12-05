@@ -217,6 +217,24 @@ def _vendor_matches(candidate: str, scope_vendors: list[str]) -> bool:
     return False
 
 
+def _resolve_entity_vendors(sids, pos, dids, qids, vnames, index: dict) -> list[str]:
+    resolved = list(vnames)
+    for sid in sids:
+        if index["sub_vendor"].get(sid):
+            resolved.append(index["sub_vendor"][sid])
+    for po in pos:
+        if index["po_vendor"].get(po):
+            resolved.append(index["po_vendor"][po])
+    for did in dids:
+        mapped_po = index["deliv_po"].get(did, "")
+        if mapped_po and index["po_vendor"].get(mapped_po):
+            resolved.append(index["po_vendor"][mapped_po])
+    for qid in qids:
+        if index["quote_vendor"].get(qid):
+            resolved.append(index["quote_vendor"][qid])
+    return resolved
+
+
 def item_in_scope(item, scope: dict, index: dict, allow_unreferenced: bool = False) -> bool:
     """Return True if a dict item or text escalation belongs to scope (always True if unscoped)."""
     if not is_scoped(scope):
@@ -264,10 +282,14 @@ def item_in_scope(item, scope: dict, index: dict, allow_unreferenced: bool = Fal
         if allow_unreferenced and not referenced_any:
             return True
 
-        # Direct entity checks
+        # Direct entity checks (vendor restriction wins over incidental package adjacency)
+        resolved_vendors = _resolve_entity_vendors(sids, pos, dids, qids, vnames, index)
+        if sc_v and resolved_vendors and not any(_vendor_matches(vn, sc_v) for vn in resolved_vendors):
+            return False
+
         if sids & sc_sub or pos & sc_po or qids & sc_q or pids & sc_pkg:
             return True
-        if any(_vendor_matches(vn, sc_v) for vn in vnames):
+        if any(_vendor_matches(vn, sc_v) for vn in resolved_vendors):
             return True
 
         # Transitive lookups via CSV entity links
@@ -312,6 +334,11 @@ def item_in_scope(item, scope: dict, index: dict, allow_unreferenced: bool = Fal
     if not referenced_any:
         # Generic non-entity warnings (e.g. ingestion warnings like missing cost_code column) stay visible
         return True
+
+    if sc_v:
+        resolved_txt_vendors = _resolve_entity_vendors(sids, pos, dids, qids, vnames, index)
+        if resolved_txt_vendors and not any(_vendor_matches(vn, sc_v) for vn in resolved_txt_vendors):
+            return False
 
     if sids & sc_sub or pos & sc_po or qids & sc_q or pids & sc_pkg:
         return True

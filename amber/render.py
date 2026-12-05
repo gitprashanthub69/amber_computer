@@ -78,7 +78,8 @@ def _shorten_why(why: str, item: str = "", owner: str = "") -> str:
     s = re.sub(r"^Spec\s+non_compliant:\s*", "Spec fail: ", s, flags=re.I)
     s = re.sub(r"^Spec\s+incomplete:\s*", "Incomplete: ", s, flags=re.I)
     if owner and len(owner) > 4:
-        s = re.sub(rf"\b{re.escape(ascii_clean(owner))}\b\s*(?:\([^)]*\))?\s*", "", s)
+        s = re.sub(rf"(?<!\w){re.escape(ascii_clean(owner))}(?!\w)\s*(?:\([^)]*\))?\s*", "", s)
+    s = re.sub(r"^(?:quote|submittal|po)\s+[A-Z0-9-]+\s+for\s+[A-Z0-9_-]+\s+is\s+non-compliant:\s*", "", s, flags=re.I)
     s = re.sub(r"\bis non-compliant for package\s+[A-Z0-9_-]+\s+due to\s+", "", s, flags=re.I)
     s = re.sub(r"\bShort-circuit withstand rating:\s*", "", s, flags=re.I)
     s = re.sub(r"\bEnclosure rating:\s*", "", s, flags=re.I)

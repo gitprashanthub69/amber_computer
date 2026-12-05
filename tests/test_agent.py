@@ -1455,6 +1455,14 @@ def test_word_boundary_truncation_and_full_100_col_vendor_item_names(ws):
     assert any(len(ln) == 100 for ln in brief.splitlines())
     assert all(len(ln) <= 100 for ln in brief.splitlines())
 
+    # Vendor scope wins over incidental package adjacency (e.g., Meridian on PKG-SG480)
+    from amber import scope as scope_mod
+    idx = scope_mod.build_entity_index(str(ws))
+    sc = {"vendors": ["Voltera Switchgear Co."], "package_ids": ["PKG-SG480"]}
+    assert scope_mod.item_in_scope({"quote_id": "Q-01", "package_id": "PKG-SG480"}, sc, idx) is True
+    assert scope_mod.item_in_scope({"quote_id": "Q-03", "vendor": "Meridian Busway", "package_id": "PKG-SG480"}, sc, idx) is False
+
+
 
 
 
