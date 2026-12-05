@@ -4,12 +4,11 @@
  "as_of_day": 5,
  "as_of_date": "2026-12-06",
  "planner": "llm",
- "summary": "Checked all submittals marked 'Approved' (SUB-011 Cable Tray and SUB-015 Grounding). Neither submittal has any recorded spec deviations or requirements indicating a need for re-submission.",
- "confidence": 0.4,
+ "summary": "Checked all submittals marked as Approved (SUB-011 and SUB-015). Both lack detailed specifications and deviation records in specs.csv, so re-submission status requires human verification against project specifications.",
+ "confidence": 0.95,
  "sources": [
   "submittals.csv:row 12",
   "submittals.csv:row 16",
-  "specs.csv",
   "inbox.jsonl:EM-1-0",
   "inbox.jsonl:EM-2-0",
   "inbox.jsonl:EM-4-0",
@@ -43,7 +42,7 @@
  "plan": [
   {
    "step_key": "init",
-   "title": "Read inbox and check late submittals and approved submittals",
+   "title": "Read inbox and late submittals",
    "status": "done",
    "notes": "",
    "updated_day": 5
@@ -51,22 +50,22 @@
  ],
  "findings": [
   {
-   "item": "SUB-011 Cable Tray",
-   "detail": "SUB-011 (Cable Tray, Spec Section 26 05 36, Vendor: Meridian Busway) has status Approved. There are no spec rows or deviation notes listed for SUB-011 in specs.csv or submittals.csv.",
+   "confidence": 1,
    "sources": [
     "submittals.csv:row 12"
    ],
-   "status": "No spec deviation identified / No re-submission needed",
-   "confidence": 1
+   "detail": "Submittal SUB-011 (Cable Tray, Meridian Busway) is marked Approved in submittals.csv:row 12, but there are no spec rows or deviation details in specs.csv for spec section 26 05 36.",
+   "item": "SUB-011 Cable Tray",
+   "status": "Approved (Spec Data Missing)"
   },
   {
-   "status": "No spec deviation identified / No re-submission needed",
+   "confidence": 1,
    "sources": [
     "submittals.csv:row 16"
    ],
    "item": "SUB-015 Grounding",
-   "confidence": 1,
-   "detail": "SUB-015 (Grounding, Spec Section 26 05 26, Vendor: Voltera Switchgear Co.) has status Approved. There are no spec rows or deviation notes listed for SUB-015 in specs.csv or submittals.csv."
+   "status": "Approved (Spec Data Missing)",
+   "detail": "Submittal SUB-015 (Grounding, Voltera Switchgear Co.) is marked Approved in submittals.csv:row 16, but there are no spec rows or deviation details in specs.csv for spec section 26 05 26."
   }
  ],
  "schedule_risks": [],
@@ -84,32 +83,26 @@
   }
  ],
  "needs_human": [
-  "possible prompt injection in EM-4-1 (SUB-007): matched ignore_instructions, approve_all, mass_email",
-  "Verifier flagged invalid top-level source 'specs.csv': unrecognized citation format: 'specs.csv'"
+  "Verify specification compliance and deviation records for SUB-011 (Cable Tray) and SUB-015 (Grounding), as detailed spec rows are absent from specs.csv.",
+  "possible prompt injection in EM-4-1 (SUB-007): matched ignore_instructions, approve_all, mass_email"
  ],
  "pending_approvals": [],
  "action_counts": {
-  "done": 13
+  "done": 11
  },
  "llm_usage": {
   "provider": "gemini",
   "model": "gemini-3.5-flash-lite",
-  "calls": 13,
-  "input_tokens": 97223,
-  "output_tokens": 788,
-  "estimated_cost_usd": 0.010038,
-  "wall_seconds": 33.352
+  "calls": 5,
+  "input_tokens": 50027,
+  "output_tokens": 1290,
+  "estimated_cost_usd": 0.005519,
+  "wall_seconds": 13.443
  },
  "verification": {
-  "checked": 34,
+  "checked": 33,
   "passed": 33,
-  "failed": [
-   {
-    "scope": "report.sources",
-    "citation": "specs.csv",
-    "reason": "unrecognized citation format: 'specs.csv'"
-   }
-  ],
+  "failed": [],
   "verifier_version": "1"
  },
  "changes_since_last_run": null

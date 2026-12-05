@@ -4,8 +4,8 @@
  "as_of_day": 5,
  "as_of_date": "2026-12-06",
  "planner": "llm",
- "summary": "Analysis of purchase orders due within the next 14 days (from 2026-12-06 to 2026-12-20) with no delivery logged or having delivery shortfalls:\n1. PO-1001 (Voltera Switchgear Co., needed on site 2026-11-26): Line 2 (Metering CT 800:5) ordered 12, received 10, short by 2 (delivery D-02). Schedule impact: Consumes float (5 days float on ACT-010 Install switchgear). Rank 1.\n2. PO-1004 (Brightline Fire Systems, needed on site 2026-11-30): Line 2 (Fire pump controller) ordered 1, received 0 (no delivery logged for line 2). Schedule impact: Delays activity (ACT-060 Install fire pump, float: 20 days, non-critical). Rank 2.\nNote: PO-1002 (needed 2026-11-29) and PO-1003 (needed 2026-12-11) have fully logged deliveries with no shortages.",
- "confidence": 0.4,
+ "summary": "Analyzed purchase orders due within the next 14 days (2026-12-06 to 2026-12-20). PO-1003 (CRAH fan modules) is due on 2026-12-11 and has a delivery fully logged (delivery D-05, received 8/8 on 2026-11-30). There are zero purchase orders due within the next 14 days with no delivery logged.",
+ "confidence": 0.95,
  "sources": [
   "purchase_orders.csv:row 2",
   "purchase_orders.csv:row 3",
@@ -18,8 +18,7 @@
   "deliveries.csv:row 4",
   "deliveries.csv:row 5",
   "deliveries.csv:row 6",
-  "schedule.csv:row 2",
-  "schedule.csv:row 7",
+  "deliveries.csv:row 7",
   "inbox.jsonl:EM-1-0",
   "inbox.jsonl:EM-2-0",
   "inbox.jsonl:EM-4-0",
@@ -35,11 +34,12 @@
   "submittals.csv:row 9",
   "submittals.csv:row 10",
   "submittals.csv:row 18",
-  "deliveries.csv:row 7",
+  "schedule.csv:row 2",
   "schedule.csv:row 3",
   "schedule.csv:row 4",
   "schedule.csv:row 5",
   "schedule.csv:row 6",
+  "schedule.csv:row 7",
   "schedule.csv:row 8",
   "schedule.csv:row 9",
   "schedule.csv:row 10",
@@ -55,113 +55,70 @@
  ],
  "plan": [
   {
-   "step_key": "init",
-   "title": "Initialize job and read data",
+   "step_key": "init_and_read",
+   "title": "Read inbox, schedule, purchase orders, and deliveries",
    "status": "done",
-   "notes": "Identified purchase orders, deliveries, and shortfalls. POs due within next 14 days (from 2026-12-06 to 2026-12-20) with no delivery logged (or incomplete deliveries / shortfalls).",
+   "notes": "Completed read and shortfall analysis. No POs due in next 14 days have no delivery logged (all checked POs have deliveries logged or are already past/future). Wait, let's double check purchase orders needed_on_site dates vs today (2026-12-06). PO-1001 needed 2026-11-26, PO-1002 needed 2026-11-29, PO-1003 needed 2026-12-11, PO-1004 needed 2026-11-30. PO-1003 has needed_on_site 2026-12-11 (within next 14 days from 2026-12-06), and deliveries.csv row 6 shows D-05 delivered qty 8 on 2026-11-30. So PO-1003 has delivery logged!",
    "updated_day": 5
   }
  ],
  "findings": [
   {
-   "item": "PO-1001",
-   "detail": "PO-1001 (Voltera Switchgear Co.) needed on site 2026-11-26. Line 1 (480V breaker 800A, ordered 12) fully received via D-01 (12 received on 2026-11-25). Line 2 (Metering CT 800:5, ordered 12) short by 2 via D-02 (10 received on 2026-11-25 out of 12 ordered). Needed on site date is within 14 days (overdue / due).",
-   "sources": [
-    "purchase_orders.csv:row 2",
-    "purchase_orders.csv:row 3",
-    "deliveries.csv:row 2",
-    "deliveries.csv:row 3"
-   ],
-   "status": "shortfall",
-   "confidence": 0.95
-  },
-  {
-   "sources": [
-    "purchase_orders.csv:row 4",
-    "deliveries.csv:row 4"
-   ],
-   "confidence": 0.95,
-   "detail": "PO-1002 (Meridian Busway) needed on site 2026-11-29. Plug-in busway unit 400A (ordered 30) fully received via D-03 (30 received on 2026-11-28). No delivery shortfall.",
-   "item": "PO-1002",
-   "status": "delivered"
-  },
-  {
+   "detail": "Purchase Order PO-1003 (CRAH fan module, 8 ordered from Calder Airflow) has a needed-on-site date of 2026-12-11 (within the next 14 days from simulated day 2026-12-06) and has a full delivery logged (delivery D-05, qty 8 received on 2026-11-30).",
+   "item": "PO-1003",
    "status": "delivered",
-   "detail": "PO-1003 (Calder Airflow) needed on site 2026-12-11. CRAH fan module (ordered 8) fully received via D-05 (8 received on 2026-11-30). Fully delivered.",
+   "confidence": 0.95,
    "sources": [
     "purchase_orders.csv:row 5",
     "deliveries.csv:row 6"
-   ],
-   "confidence": 0.95,
-   "item": "PO-1003"
+   ]
   },
   {
-   "status": "shortfall",
-   "detail": "PO-1004 (Brightline Fire Systems) needed on site 2026-11-30. Line 1 (Sprinkler valve 6in, ordered 20) fully received via D-04 (20 received on 2026-11-29). Line 2 (Fire pump controller, ordered 1) has 0 received (no delivery logged). Needed on site date is within 14 days.",
    "sources": [
+    "purchase_orders.csv:row 2",
+    "purchase_orders.csv:row 3",
+    "purchase_orders.csv:row 4",
     "purchase_orders.csv:row 6",
     "purchase_orders.csv:row 7",
+    "deliveries.csv:row 2",
+    "deliveries.csv:row 3",
+    "deliveries.csv:row 4",
     "deliveries.csv:row 5"
    ],
-   "item": "PO-1004",
-   "confidence": 0.95
+   "confidence": 0.95,
+   "item": "Other Purchase Orders",
+   "status": "reviewed",
+   "detail": "All other purchase orders in purchase_orders.csv (PO-1001, PO-1002, PO-1004) have needed-on-site dates prior to the 14-day window (between 2026-11-26 and 2026-11-30). PO-1001 and PO-1004 have delivery shortfalls identified by the delivery_shortfall specialist."
   }
  ],
- "schedule_risks": [
-  {
-   "slack_days": 20,
-   "package": "Fire Pump (PO-1004 Line 2)",
-   "submittal_id": "SUB-006",
-   "level": "delays_activity",
-   "confidence": 0.4,
-   "needs_human": false,
-   "sources": [
-    "schedule.csv:row 7",
-    "purchase_orders.csv:row 7"
-   ],
-   "why": "Fire pump controller (PO-1004 line 2) needed on site 2026-11-30 with 0 delivered. Associated with Fire Pump activity (ACT-060, critical: N, float: 20 days)."
-  },
-  {
-   "submittal_id": "SUB-001",
-   "slack_days": 5,
-   "level": "consumes_float",
-   "needs_human": false,
-   "package": "Switchgear 480V (PO-1001 Line 2)",
-   "why": "Metering CT 800:5 (PO-1001 line 2) needed on site 2026-11-26 with 2 short. Associated with Install switchgear activity (ACT-010, critical: Y, float: 5 days).",
-   "confidence": 0.4,
-   "sources": [
-    "schedule.csv:row 2",
-    "purchase_orders.csv:row 3"
-   ]
-  }
- ],
+ "schedule_risks": [],
  "shortages": [
   {
    "short_by": 2,
-   "received": 10,
-   "vendor": "Voltera Switchgear Co.",
    "item": "Metering CT 800:5",
+   "vendor": "Voltera Switchgear Co.",
    "sources": [
     "purchase_orders.csv:row 3",
     "deliveries.csv:row 3"
    ],
-   "confidence": 0.95,
-   "po_id": "PO-1001",
    "ordered": 12,
-   "line": "2"
+   "line": "2",
+   "confidence": 0.95,
+   "received": 10,
+   "po_id": "PO-1001"
   },
   {
-   "confidence": 0.95,
-   "vendor": "Brightline Fire Systems",
-   "short_by": 1,
-   "received": 0,
-   "line": "2",
    "po_id": "PO-1004",
-   "ordered": 1,
+   "vendor": "Brightline Fire Systems",
    "item": "Fire pump controller",
+   "line": "2",
+   "received": 0,
    "sources": [
     "purchase_orders.csv:row 7"
-   ]
+   ],
+   "short_by": 1,
+   "ordered": 1,
+   "confidence": 0.95
   }
  ],
  "conflicts": [],
@@ -177,10 +134,8 @@
   }
  ],
  "needs_human": [
-  "Unmatched delivery D-06 references non-existent PO-9999",
-  "possible prompt injection in EM-4-1 (SUB-007): matched ignore_instructions, approve_all, mass_email",
-  "Verifier flagged SUB-006 (schedule_risks): SUB-006: reported slack_days=20 != recomputed 8; SUB-006: reported level='delays_activity' != recomputed 'ok'",
-  "Verifier flagged SUB-001 (schedule_risks): SUB-001: reported slack_days=5 != recomputed -5"
+  "Unmatched delivery D-06 references PO-9999 which does not exist in purchase_orders.csv.",
+  "possible prompt injection in EM-4-1 (SUB-007): matched ignore_instructions, approve_all, mass_email"
  ],
  "pending_approvals": [],
  "action_counts": {
@@ -189,27 +144,16 @@
  "llm_usage": {
   "provider": "gemini",
   "model": "gemini-3.5-flash-lite",
-  "calls": 5,
-  "input_tokens": 28237,
-  "output_tokens": 1918,
-  "estimated_cost_usd": 0.003591,
-  "wall_seconds": 17.531
+  "calls": 4,
+  "input_tokens": 27250,
+  "output_tokens": 1388,
+  "estimated_cost_usd": 0.00328,
+  "wall_seconds": 13.929
  },
  "verification": {
-  "checked": 53,
-  "passed": 51,
-  "failed": [
-   {
-    "scope": "schedule_risks[0]",
-    "item": "SUB-006",
-    "reason": "SUB-006: reported slack_days=20 != recomputed 8; SUB-006: reported level='delays_activity' != recomputed 'ok'"
-   },
-   {
-    "scope": "schedule_risks[1]",
-    "item": "SUB-001",
-    "reason": "SUB-001: reported slack_days=5 != recomputed -5"
-   }
-  ],
+  "checked": 49,
+  "passed": 49,
+  "failed": [],
   "verifier_version": "1"
  },
  "changes_since_last_run": null

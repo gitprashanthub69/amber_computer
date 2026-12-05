@@ -46,7 +46,8 @@ def _append(name, rec):
         f.write(json.dumps(rec) + "\n")
 
 
-@register("read_table", "Read a project table: submittals, schedule, purchase_orders, deliveries, specs or quotes.",
+@register("read_table", "Read a project table: submittals, schedule, purchase_orders, deliveries, specs or quotes. "
+          "Note: schedule.csv 'float_days' is baseline activity float, NOT slack_days—call call_specialist('schedule_risk') for slack_days.",
           {"table": {"type": "string", "enum": TABLES}}, ["table"])
 def read_table_tool(table):
     rows = read_table(table)
@@ -172,7 +173,7 @@ def update_plan_tool(step_key, title, status, notes=""):
     raise RuntimeError("update_plan must be executed via Agent.execute so job_id is bound")
 
 
-@register("call_specialist", "Call a specialist agent. Available: " + "; ".join(
+@register("call_specialist", "Call a deterministic specialist agent (use schedule_risk for slack_days = float remaining, negative means late). Available: " + "; ".join(
     f"{k}(takes {v['takes']}, returns {v['returns']})" for k, v in SPECIALISTS.items()),
           {"name": {"type": "string", "enum": list(SPECIALISTS)},
            "input": {"type": "object",

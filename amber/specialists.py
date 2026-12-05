@@ -57,11 +57,13 @@ def schedule_risk(p):
         conf = 0.9 if has_eta else 0.65
         items.append({
             "submittal_id": sid, "package": s["package"], "activity": a["activity"],
-            "critical_path": a["critical"] == "Y", "level": level, "slack_days": slack, "float_days": flt,
+            "critical_path": a["critical"] == "Y", "level": level, "slack_days": slack,
+            "activity_baseline_float_days": flt,
             "assumed_return_date": None if has_eta else config.date_of(ret).isoformat(),
             "confidence": conf, "needs_human": conf < HUMAN_BELOW, "sources": src,
             "why": f"submittal back {config.date_of(ret)} (+{s['review_days']}d review, +{s['lead_time_days']}d lead)"
                    f" arrives {config.date_of(arrive)} vs needed {a['needed_on_site']}"
+                   f" (slack_days={slack}; activity_baseline_float_days={flt})"
                    + ("" if has_eta else "; no vendor ETA, assumed 7 days"),
         })
     return {"specialist": "schedule_risk", "items": items}
@@ -191,7 +193,7 @@ def bid_and_lead_time(p):
 
 SPECIALISTS = {
     "schedule_risk": {"fn": schedule_risk, "takes": {"submittal_ids": "list[str] (optional)"},
-                      "returns": "items[{submittal_id, level, slack_days, confidence, needs_human, sources}]"},
+                      "returns": "items[{submittal_id, level (ok|consumes_float|delays_activity), slack_days (float remaining vs needed_on_site; negative means late), activity_baseline_float_days (schedule.csv activity float), confidence, needs_human, sources}]"},
     "delivery_shortfall": {"fn": delivery_shortfall, "takes": {},
                            "returns": "items[shortages], unmatched_deliveries[]"},
     "spec_compliance": {"fn": spec_compliance, "takes": {"package_id": "str (e.g. PKG-SG480)"},

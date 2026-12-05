@@ -494,3 +494,77 @@ def test_mcp_server_stdio_end_to_end(ws):
                 assert log["count"] >= 10
 
     asyncio.run(run_mcp())
+
+
+def test_schedule_risk_unambiguous_field_names(ws):
+    res = TOOLS["call_specialist"].fn(name="schedule_risk", input={"submittal_ids": ["SUB-001", "SUB-006"]})
+    by_id = {it["submittal_id"]: it for it in res["data"]["items"]}
+    assert "activity_baseline_float_days" in by_id["SUB-001"]
+    assert "float_days" not in by_id["SUB-001"]
+    assert by_id["SUB-001"]["slack_days"] == -1 and by_id["SUB-001"]["level"] == "consumes_float"
+    assert by_id["SUB-006"]["activity_baseline_float_days"] == 20 and by_id["SUB-006"]["level"] == "ok"
+    assert "negative means late" in TOOLS["call_specialist"].description
+    assert "NOT slack_days" in TOOLS["read_table"].description
+
+
+def test_planner_rejects_bare_citation_once_then_moves_to_needs_human(ws):
+    T = types.SimpleNamespace
+    use = lambda i, n, a: T(type="tool_use", id=i, name=n, input=a)
+
+    # Case A: model fixes bare 'specs.csv' after 1 rejection
+    class FixOnRetryLLM:
+        def __init__(self):
+            self.turns = [
+                [use("f1", "finish_job", {
+                    "summary": "checked",
+                    "confidence": 0.9,
+                    "sources": ["specs.csv"],
+                    "findings": [{"item": "Q-01", "detail": "checked", "confidence": 0.9, "sources": ["specs.csv"]}],
+                    "needs_human": [],
+                })],
+                [use("f2", "finish_job", {
+                    "summary": "checked",
+                    "confidence": 0.9,
+                    "sources": ["specs.csv:row 2"],
+                    "findings": [{"item": "Q-01", "detail": "checked", "confidence": 0.9, "sources": ["specs.csv:row 2"]}],
+                    "needs_human": [],
+                })],
+            ]
+            self.messages = T(create=self._create)
+
+        def _create(self, **kw):
+            return T(content=self.turns.pop(0), usage=T(input_tokens=10, output_tokens=5))
+
+    ag_a = Agent(lambda: LLMPlanner(client=FixOnRetryLLM()))
+    rep_a = ag_a.run(ag_a.start_job("Check Q-01 spec"))
+    assert ag_a.planner.usage["calls"] == 2
+    assert len(rep_a["findings"]) == 1 and rep_a["findings"][0]["sources"] == ["specs.csv:row 2"]
+    assert rep_a["verification"]["failed"] == []
+
+    # Case B: model keeps bare 'specs.csv' on retry -> asks only once, then moves claim to needs_human
+    class StubbornLLM:
+        def __init__(self):
+            bad_payload = {
+                "summary": "checked",
+                "confidence": 0.9,
+                "sources": ["specs.csv"],
+                "findings": [{"item": "SUB-011", "detail": "no spec row", "confidence": 0.9, "sources": ["specs.csv"]}],
+                "needs_human": [],
+            }
+            self.turns = [
+                [use("b1", "finish_job", bad_payload)],
+                [use("b2", "finish_job", bad_payload)],
+            ]
+            self.messages = T(create=self._create)
+
+        def _create(self, **kw):
+            return T(content=self.turns.pop(0), usage=T(input_tokens=10, output_tokens=5))
+
+    ag_b = Agent(lambda: LLMPlanner(client=StubbornLLM()))
+    rep_b = ag_b.run(ag_b.start_job("Check SUB-011"))
+    assert ag_b.planner.usage["calls"] == 2
+    assert rep_b["findings"] == []
+    assert "specs.csv" not in rep_b["sources"]
+    assert rep_b["confidence"] <= 0.65
+    assert any("SUB-011" in h and "needs_human" in h for h in rep_b["needs_human"])
+    assert rep_b["verification"]["failed"] == []
