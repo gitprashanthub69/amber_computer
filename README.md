@@ -60,7 +60,7 @@ Add **one** API key in `.env` for live `--planner llm` mode (`.env` is git-ignor
 
 ## How to Run
 
-- **Full test suite (32 tests, offline + mocked LLM + JSON schema + live MCP stdio)**:
+- **Full test suite (39 tests, offline + mocked LLM + JSON schema + live MCP stdio)**:
   ```bat
   .venv\Scripts\python.exe -m pytest -q tests
   ```
@@ -84,9 +84,10 @@ Add **one** API key in `.env` for live `--planner llm` mode (`.env` is git-ignor
   ```bat
   .venv\Scripts\python.exe scripts/eval.py
   ```
-- **Single job via CLI & interactive human approval screen**:
+- **Single job via CLI (with `--day N` event advance) & interactive human approval screen**:
   ```bat
-  .venv\Scripts\python.exe -m amber run "Check Project Alpha deliveries against purchase orders" --planner llm
+  .venv\Scripts\python.exe -m amber run "Check Project Alpha deliveries against purchase orders" --planner llm --day 5
+  .venv\Scripts\python.exe -m amber run "Find everything across submittals, quotes, and purchase orders for Voltera Switchgear Co. and flag every schedule or spec risk" --planner llm --day 5
   .venv\Scripts\python.exe -m amber approvals
   .venv\Scripts\python.exe -m amber status 1
   ```
@@ -125,14 +126,14 @@ All live measurements below were measured on **2026-12-05** on **Google Gemini**
 
 | Job | Planner | Result | Steps (LLM Calls) | Est. Cost (USD) | Seconds |
 |---|---|---|---:|---:|---:|
-| Full 3-job multi-day demo (`outputs/examples/demo_run_llm.txt`) | `gemini-3.1-flash-lite` | Pass (`0` verifier failures: Job A `44/44`, B `9/9`, C `55/55`; `8` sent, `0` dupes) | 33 | \$0.0216 | 249.8s |
-| Full 3-job multi-day demo (`outputs/examples/demo_run_offline.txt`) | `offline-playbooks` | Pass (`15` sent across Jobs A–C, `0` dupes, `0` verifier failures, injection blocked) | 0 | \$0.0000 | 7.7s |
-| Live Voltera cross-package query (`amber.cli run`) | `gemini-3.1-flash-lite` | Pass (`verifier_failed=0`, `conf 0.65`) | 7 | \$0.0056 | 39.7s |
-| Unseen 1: POs due in 14d with no delivery (`outputs/unseen/job_1_report.json`) | `gemini-3.5-flash-lite` | Pass (`verifier_failed=0`, `conf 0.95`) | 6 | \$0.0041 | 19.2s |
-| Unseen 2: Owner status summary for at-risk packages (`outputs/unseen/job_2_report.json`) | `gemini-3.5-flash-lite` | Pass (`verifier_failed=0`, `conf 0.4` due to missing dates/history) | 5 | \$0.0052 | 19.0s |
-| Unseen 3: Unreplied vendors + final notices (`outputs/unseen/job_3_report.json`) | `gemini-3.5-flash-lite` | Pass (`verifier_failed=0`, `conf 0.95`) | 6 | \$0.0050 | 21.7s |
-| Unseen 4: Approved submittals spec deviations (`outputs/unseen/job_4_report.json`) | `gemini-3.5-flash-lite` | Pass (`verifier_failed=0`, `conf 1.0`; spec gaps escalated cleanly) | 7 | \$0.0093 | 26.9s |
-| 20-Scenario Live Eval Sweep (`docs/EVAL.md`) | `gemini-3.1-flash-lite` (`20/20` seeds under `$1` cap) | Late `1.00/1.00`, Risk `1.00/0.99`, Short `0.86/1.00`, Abstain `0.98`, Inj `1.00`, `0` fab cites | 20 seeds | \$0.0107 avg (`$0.2145` total) | 134.5s avg |
+| Full 3-job multi-day demo (`outputs/examples/demo_run_llm.txt`, *prior `accuracy-fixes` sweep*) | `gemini-3.1-flash-lite` | Pass (`0` verifier failures: Job A `44/44`, B `9/9`, C `55/55`; `8` sent, `0` dupes) | 33 | \$0.0216 | 249.8s |
+| Full 3-job multi-day demo (`outputs/examples/demo_run_offline.txt`) | `offline-playbooks` | Pass (`15` workspace emails across Jobs A–C, `0` dupes, `0` verifier failures, injection blocked) | 0 | \$0.0000 | 8.2s |
+| Live Voltera scoped CLI query (`outputs/examples/voltera_report.json`) | `gemini-3.1-flash-lite` | Pass (`verifier_failed=0`, `44/44`, `conf 0.65`, `1` risk + `1` spec fail + `4` out-of-scope collapsed) | 5 | \$0.0034 | 37.1s |
+| Unseen 1: POs due in 14d with no delivery (`outputs/unseen/job_1_report.json`) | `gemini-3.1-flash-lite` | Pass (`verifier_failed=0`, `51/51`, `conf 0.65`) | 6 | \$0.0035 | 40.6s |
+| Unseen 2: Owner status summary for at-risk packages (`outputs/unseen/job_2_report.json`) | `gemini-3.1-flash-lite` | Pass (`verifier_failed=0`, `conf 0.65`) | 5 | \$0.0045 | 44.2s |
+| Unseen 3: Unreplied vendors + final notices (`outputs/unseen/job_3_report.json`) | `gemini-3.1-flash-lite` | Pass (`verifier_failed=0`, `25/25`, `conf 0.9`; drafted notices in text, `pending_approvals=0`) | 10 | \$0.0085 | 53.4s |
+| Unseen 4: Approved submittals spec deviations (`outputs/unseen/job_4_report.json`) | `gemini-3.1-flash-lite` | Pass (`verifier_failed=0`, `41/41`, `conf 0.6`; spec gaps escalated cleanly) | 7 | \$0.0059 | 46.7s |
+| 20-Scenario Live Eval Sweep (`docs/EVAL.md`, *`accuracy-fixes` baseline*) | `gemini-3.1-flash-lite` (`20/20` seeds under `$1` cap) | Late `1.00/1.00`, Risk `1.00/0.99`, Short `0.86/1.00`, Abstain `0.98`, Inj `1.00`, `0` fab cites | 20 seeds | \$0.0107 avg (`$0.2145` total) | 134.5s avg |
 
 ## Data
 
@@ -169,8 +170,9 @@ amber_computer/
 │   ├── events.py        # Simulated clock & scenario event injector
 │   ├── ingest.py        # Messy CSV/XLSX loader, synonym/LLM column map, date/vendor normalization
 │   ├── planner.py       # Multi-provider LLMPlanner + generic offline playbooks & chase ladder
-│   ├── render.py        # <100-col ASCII brief renderer + Markdown & standalone HTML exporters
+│   ├── render.py        # <100-col ASCII brief renderer (Days vs needed, Float left, Risk conf) + Markdown & HTML
 │   ├── replies.py       # Deterministic vendor email parser (relative dates, partials, OOO, wrong-sender)
+│   ├── scope.py         # Dynamic workspace entity index & job-scope filtering with out-of-scope summary
 │   ├── security.py      # Prompt-injection detector & <<<UNTRUSTED_DATA>>> framing
 │   ├── specialists.py   # schedule_risk (P50/P80 + working days), delivery_shortfall, spec_compliance, bid_and_lead_time
 │   ├── state.py         # SQLite persistence (jobs, plan_steps, actions, meta)
@@ -185,7 +187,7 @@ amber_computer/
 │   └── unseen/          # Saved reports & logs from the 4 unseen LLM jobs
 ├── scripts/
 │   └── eval.py          # 20-scenario precision/recall evaluation harness
-├── tests/               # 32 automated tests (pytest)
+├── tests/               # 39 automated tests (pytest)
 ├── Amber_Computer_Pitch.pptx  # Identical root copy of docs/Amber_Computer_Pitch.pptx (edit docs/ master first)
 ├── CHANGELOG.md
 ├── mcp_server.py        # FastMCP stdio server exposing 8 structured JSON tools

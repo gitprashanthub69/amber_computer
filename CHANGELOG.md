@@ -2,6 +2,20 @@
 
 All notable changes are recorded strictly against verified code and test runs in this repository.
 
+## Scope Filtering, Risk & UX Clarity (`v0.2.2` — branch `scope-fixes`)
+
+- **Dynamic Job Scope Filtering & Collapsed Out-of-Scope Reporting (`a7d33fc`)**
+  - Added [`amber/scope.py`](amber/scope.py) and structured `scope` fields on `update_plan` / `finish_job` (`amber/tools.py`, `amber/planner.py`).
+  - Updated `Agent._build_final_report` in [`amber/agent.py`](amber/agent.py) to merge only specialist risks, shortages, conflicts, and escalations matching the job's scope while preserving unscoped project-wide jobs and emitting `"other_project_risks_out_of_scope"` (plus one collapsed summary line in ASCII/HTML briefs).
+- **Verdict & DO TODAY Conflicts / Spec Ranking (`f882693`)**
+  - Updated `_plain_verdict` and `_build_do_today` in [`amber/render.py`](amber/render.py) so spec non-compliance (e.g., `Q-01`) and specialist conflicts appear in both `VERDICT` and ranked `DO TODAY` items.
+- **Job vs Workspace Email Footer & Lateness Certainty Semantics (`232fc55`, `6c8e303`)**
+  - Split brief footers into `Emails sent this job: N | workspace total: M | duplicates: 0` (read-only jobs report `0`).
+  - Separated deterministic `Late: certain (date-based)` facts from schedule risk forecast confidence (`Risk conf`) in `DO TODAY`, approval cards (`amber/approvals.py`), and [`docs/CONFIDENCE.md`](docs/CONFIDENCE.md).
+- **Risk Table Clarity, Vendor Display Names & `--day N` CLI (`e6a905d`, `803aa45`)**
+  - Added `"float_left_days"` in [`amber/specialists.py`](amber/specialists.py), renamed `"Slack"` -> `"Days vs needed"` + `"Float left"`, resolved full vendor display names from workspace tables, widened `DO TODAY` `Item`/`Why` columns within `96` cols, added `--day N` to `amber.cli run` (`amber/cli.py`), and surfaced `"no events applied yet"` on un-advanced workspaces (`amber/events.py`).
+- **Verification (`39` pytest tests, live Voltera & 4 unseen jobs):** Refreshed `outputs/examples/` (`voltera_*`, `demo_run_offline.txt`) and `outputs/unseen/` (`verifier_failed=0` across all jobs).
+
 ## Accuracy & Live-Eval Hardening (`v0.2.1` — branch `accuracy-fixes`)
 
 - **Specialist Single Source of Truth & Risk Recall Fix (`0acd51e`)**

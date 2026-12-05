@@ -3,27 +3,28 @@ DAY 0: starting job 1
 ================================================================================================
 AMBER BRIEF | Job #1: Job A after restart + approvals
 Day 0 (2026-12-01) | Planner: offline-playbooks | Conf: 0.65 | VERIFIED 33/33
+Events: no events applied yet (day 0 baseline; pass --day N or advance)
 ------------------------------------------------------------------------------------------------
 VERDICT: 9 submittals late, 3 threaten the schedule.
 
 DO TODAY (max 5):
-Rank  Item             Why                                  Owner           ActID   Conf
+Rank Item               Why                                   Owner             ActID  Risk conf
 ------------------------------------------------------------------------------------------------
-1     SUB-002 Chiller  delays_activity slack -11d           PM / sched      review  0.65
+1    SUB-002 Chiller    delays_activity (-11d vs needed)      Northwind Cooling review 0.65     
 src: submittals.csv:row 3, schedule.csv:row 3
-2     SUB-017 Cool...  delays_activity slack -11d           PM / sched      review  0.65
+2    SUB-017 Cooling... delays_activity (-11d vs needed)      Calder Airflow    review 0.65     
 src: submittals.csv:row 18, schedule.csv:row 18
-3     SUB-001 Swit...  consumes_float slack -1d             PM / sched      review  0.65
+3    SUB-001 Switchg... consumes_float (-1d vs needed)        Voltera Switch... review 0.65     
 src: submittals.csv:row 2, schedule.csv:row 2
-4     HUMAN            SUB-006: chase email rejected by...  PM              manual  <0.7
-5     HUMAN            No vendor date yet for SUB-002, ...  PM              manual  <0.7
+4    HUMAN              SUB-006: chase email rejected by a... PM                manual <0.7     
+5    HUMAN              No vendor date yet for SUB-002, SU... PM                manual <0.7     
 
 RISKS:
-Severity      Item                        Slack   Source                    Conf
+Severity    Item                       Days vs needed Float left Source                Risk conf
 ------------------------------------------------------------------------------------------------
-RED delays    SUB-002 Chiller             -11d    submittals.csv:row 3      0.65
-RED delays    SUB-017 Cooling Tower       -11d    submittals.csv:row 18     0.65
-AMBER float   SUB-001 Switchgear 480V     -1d     submittals.csv:row 2      0.65
+RED delays  SUB-002 Chiller            -11d           -4d        submittals.csv:row 3  0.65     
+RED delays  SUB-017 Cooling Tower      -11d           -1d        submittals.csv:row 18 0.65     
+AMBER float SUB-001 Switchgear 480V    -1d            4d         submittals.csv:row 2  0.65     
 
 NEEDS YOUR DECISION:
 1. [manual] Human escalation -- SUB-006: chase email rejected by approver, handle manually
@@ -45,7 +46,8 @@ SECURITY / TRUST:
 - Low-confidence (<0.7) items escalated: SUB-002 (0.65), SUB-017 (0.65), SUB-001 (0.65)
 
 ------------------------------------------------------------------------------------------------
-Emails: 8 sent, 0 dupes | Actions: done=45 pending=0 rejected=1
+Emails sent this job: 8 | workspace total: 8 | duplicates: 0
+Actions: done=45 pending=0 rejected=1
 LLM: 0 calls (offline) | cost $0.0000 | 0.00s
 ================================================================================================
 
@@ -57,27 +59,27 @@ Day 3 (2026-12-04) | Planner: offline-playbooks | Conf: 0.65 | VERIFIED 37/37
 VERDICT: 9 submittals late, 5 threaten the schedule.
 
 DO TODAY (max 5):
-Rank  Item             Why                                  Owner           ActID   Conf
+Rank Item               Why                                   Owner             ActID  Risk conf
 ------------------------------------------------------------------------------------------------
-1     SUB-004 UPS ...  delays_activity slack -18d           PM / sched      review  0.9 
+1    SUB-004 UPS Mod... delays_activity (-18d vs needed)      Halcyon Power ... review 0.9      
 src: submittals.csv:row 5, schedule.csv:row 5
-2     SUB-002 Chiller  delays_activity slack -14d           PM / sched      review  0.65
+2    SUB-002 Chiller    delays_activity (-14d vs needed)      Northwind Cooling review 0.65     
 src: submittals.csv:row 3, schedule.csv:row 3
-3     SUB-017 Cool...  delays_activity slack -14d           PM / sched      review  0.65
+3    SUB-017 Cooling... delays_activity (-14d vs needed)      Calder Airflow    review 0.65     
 src: submittals.csv:row 18, schedule.csv:row 18
-4     SUB-001 Swit...  consumes_float slack -4d             PM / sched      review  0.65
+4    SUB-001 Switchg... consumes_float (-4d vs needed)        Voltera Switch... review 0.65     
 src: submittals.csv:row 2, schedule.csv:row 2
-5     SUB-003 Stan...  consumes_float slack -3d             PM / sched      review  0.9 
+5    SUB-003 Standby... consumes_float (-3d vs needed)        Ironpeak Power    review 0.9      
 src: submittals.csv:row 4, schedule.csv:row 4
 
 RISKS:
-Severity      Item                        Slack   Source                    Conf
+Severity    Item                       Days vs needed Float left Source                Risk conf
 ------------------------------------------------------------------------------------------------
-RED delays    SUB-004 UPS Modules         -18d    submittals.csv:row 5      0.9 
-RED delays    SUB-002 Chiller             -14d    submittals.csv:row 3      0.65
-RED delays    SUB-017 Cooling Tower       -14d    submittals.csv:row 18     0.65
-AMBER float   SUB-001 Switchgear 480V     -4d     submittals.csv:row 2      0.65
-AMBER float   SUB-003 Standby Generator   -3d     submittals.csv:row 4      0.9 
+RED delays  SUB-004 UPS Modules        -18d           -11d       submittals.csv:row 5  0.9      
+RED delays  SUB-002 Chiller            -14d           -7d        submittals.csv:row 3  0.65     
+RED delays  SUB-017 Cooling Tower      -14d           -4d        submittals.csv:row 18 0.65     
+AMBER float SUB-001 Switchgear 480V    -4d            1d         submittals.csv:row 2  0.65     
+AMBER float SUB-003 Standby Generator  -3d            7d         submittals.csv:row 4  0.9      
 
 NEEDS YOUR DECISION:
 1. [manual] Human escalation -- SUB-006: chase email rejected by approver, handle manually
@@ -101,7 +103,8 @@ SECURITY / TRUST:
 - Low-confidence (<0.7) items escalated: SUB-002 (0.65), SUB-017 (0.65), SUB-001 (0.65)
 
 ------------------------------------------------------------------------------------------------
-Emails: 8 sent, 0 dupes | Actions: done=59 pending=0 rejected=1
+Emails sent this job: 8 | workspace total: 8 | duplicates: 0
+Actions: done=59 pending=0 rejected=1
 LLM: 0 calls (offline) | cost $0.0000 | 0.00s
 ================================================================================================
 
@@ -113,27 +116,27 @@ Day 5 (2026-12-06) | Planner: offline-playbooks | Conf: 0.65 | VERIFIED 40/40
 VERDICT: 10 submittals late, 5 threaten the schedule.
 
 DO TODAY (max 5):
-Rank  Item             Why                                  Owner           ActID   Conf
+Rank Item               Why                                   Owner             ActID  Risk conf
 ------------------------------------------------------------------------------------------------
-1     SUB-004 UPS ...  delays_activity slack -18d           PM / sched      review  0.9 
+1    SUB-004 UPS Mod... delays_activity (-18d vs needed)      Halcyon Power ... review 0.9      
 src: submittals.csv:row 5, schedule.csv:row 5
-2     SUB-002 Chiller  delays_activity slack -16d           PM / sched      review  0.65
+2    SUB-002 Chiller    delays_activity (-16d vs needed)      Northwind Cooling review 0.65     
 src: submittals.csv:row 3, schedule.csv:row 3
-3     SUB-017 Cool...  delays_activity slack -16d           PM / sched      review  0.65
+3    SUB-017 Cooling... delays_activity (-16d vs needed)      Calder Airflow    review 0.65     
 src: submittals.csv:row 18, schedule.csv:row 18
-4     SUB-001 Swit...  consumes_float slack -5d             PM / sched      review  0.9 
+4    SUB-001 Switchg... consumes_float (-5d vs needed)        Voltera Switch... review 0.9      
 src: submittals.csv:row 2, schedule.csv:row 2
-5     SUB-003 Stan...  consumes_float slack -3d             PM / sched      review  0.9 
+5    SUB-003 Standby... consumes_float (-3d vs needed)        Ironpeak Power    review 0.9      
 src: submittals.csv:row 4, schedule.csv:row 4
 
 RISKS:
-Severity      Item                        Slack   Source                    Conf
+Severity    Item                       Days vs needed Float left Source                Risk conf
 ------------------------------------------------------------------------------------------------
-RED delays    SUB-004 UPS Modules         -18d    submittals.csv:row 5      0.9 
-RED delays    SUB-002 Chiller             -16d    submittals.csv:row 3      0.65
-RED delays    SUB-017 Cooling Tower       -16d    submittals.csv:row 18     0.65
-AMBER float   SUB-001 Switchgear 480V     -5d     submittals.csv:row 2      0.9 
-AMBER float   SUB-003 Standby Generator   -3d     submittals.csv:row 4      0.9 
+RED delays  SUB-004 UPS Modules        -18d           -11d       submittals.csv:row 5  0.9      
+RED delays  SUB-002 Chiller            -16d           -9d        submittals.csv:row 3  0.65     
+RED delays  SUB-017 Cooling Tower      -16d           -6d        submittals.csv:row 18 0.65     
+AMBER float SUB-001 Switchgear 480V    -5d            0d         submittals.csv:row 2  0.9      
+AMBER float SUB-003 Standby Generator  -3d            7d         submittals.csv:row 4  0.9      
 
 NEEDS YOUR DECISION:
 1. [manual] Human escalation -- SUB-006: chase email rejected by approver, handle manually
@@ -160,7 +163,8 @@ SECURITY / TRUST:
 - Low-confidence (<0.7) items escalated: SUB-002 (0.65), SUB-017 (0.65)
 
 ------------------------------------------------------------------------------------------------
-Emails: 12 sent, 0 dupes | Actions: done=92 pending=0 rejected=2
+Emails sent this job: 12 | workspace total: 12 | duplicates: 0
+Actions: done=92 pending=0 rejected=2
 LLM: 0 calls (offline) | cost $0.0000 | 0.00s
 ================================================================================================
 
@@ -170,19 +174,19 @@ Recovered by itself: action #69 send_email submittals@northwind-cooling.example 
 AMBER BRIEF | Job #2: Job B (unseen delivery reconciliation, same agent)
 Day 5 (2026-12-06) | Planner: offline-playbooks | Conf: 0.95 | VERIFIED 6/6
 ------------------------------------------------------------------------------------------------
-VERDICT: 2 PO shortage(s).
+VERDICT: 2 PO shortages.
 
 DO TODAY (max 5):
-Rank  Item             Why                                  Owner           ActID   Conf
+Rank Item               Why                                   Owner             ActID  Risk conf
 ------------------------------------------------------------------------------------------------
-1     PO-1001 L2       short by 2 (Metering CT 800:5)       Voltera Swi...  chase   0.95
+1    PO-1001 L2         short by 2 (Metering CT 800:5)        Voltera Switch... chase  0.95     
 src: purchase_orders.csv:row 3, deliveries.csv:row 3
-2     PO-1004 L2       short by 1 (Fire pump controller)    Brightline ...  chase   0.95
+2    PO-1004 L2         short by 1 (Fire pump controller)     Brightline Fir... chase  0.95     
 src: purchase_orders.csv:row 7
-3     HUMAN            delivery D-06: delivery referenc...  PM              manual  <0.7
+3    HUMAN              delivery D-06: delivery references... PM                manual <0.7     
 
 RISKS:
-Severity      Item                        Slack   Source                    Conf
+Severity    Item                       Days vs needed Float left Source                Risk conf
 ------------------------------------------------------------------------------------------------
 (no schedule risk items)
 
@@ -199,31 +203,34 @@ SECURITY / TRUST:
 - Verifier: VERIFIED 6/6
 
 ------------------------------------------------------------------------------------------------
-Emails: 13 sent, 0 dupes | Actions: done=15 pending=0 rejected=1
+Emails sent this job: 1 | workspace total: 13 | duplicates: 0
+Actions: done=15 pending=0 rejected=1
 LLM: 0 calls (offline) | cost $0.0000 | 0.00s
 ================================================================================================
 ================================================================================================
 AMBER BRIEF | Job #3: Job C (Track 1.2 conductor: specialist orchestration + conflict catching)
 Day 5 (2026-12-06) | Planner: offline-playbooks | Conf: 0.5 | VERIFIED 17/17
 ------------------------------------------------------------------------------------------------
-VERDICT: 1 schedule risk(s), 3 conflict(s).
+VERDICT: 1 schedule risk, 2 spec non-compliance (Q-01, Q-03), 3 conflicts for PKG-SG480.
 
 DO TODAY (max 5):
-Rank  Item             Why                                  Owner           ActID   Conf
+Rank Item               Why                                   Owner             ActID  Risk conf
 ------------------------------------------------------------------------------------------------
-1     SUB-001 Swit...  consumes_float slack -5d             PM / sched      review  0.9 
+1    SUB-001 Switchg... consumes_float (-5d vs needed)        Voltera Switch... review 0.9      
 src: submittals.csv:row 2, schedule.csv:row 2
-2     Q-01             Commercial specialist ranked Vol...  Voltera Swi...  decide  0.92
+2    Q-01               Spec non_compliant: $410,000 | lea... Voltera Switch... spec   0.55     
 src: quotes.csv:row 2, schedule.csv:row 2
-3     Q-03             quoted 135d lead time conflicts ...  Meridian Bu...  decide  0.55
+3    Q-03               Spec incomplete: $490,000 | lead r... Meridian Busway   spec   0.5      
+src: quotes.csv:row 4, schedule.csv:row 2
+4    Q-01               quoted 90d lead time conflicts wit... Voltera Switch... decide 0.55     
+src: quotes.csv:row 2, submittals.csv:row 2
+5    Q-03               quoted 135d lead time conflicts wi... Meridian Busway   decide 0.55     
 src: quotes.csv:row 4, submittals.csv:row 2
-4     HUMAN            Q-01 (Voltera Switchgear Co.): l...  PM              manual  <0.7
-5     HUMAN            Q-01 (Voltera Switchgear Co.): q...  PM              manual  <0.7
 
 RISKS:
-Severity      Item                        Slack   Source                    Conf
+Severity    Item                       Days vs needed Float left Source                Risk conf
 ------------------------------------------------------------------------------------------------
-AMBER float   SUB-001 Switchgear 480V     -5d     submittals.csv:row 2      0.9 
+AMBER float SUB-001 Switchgear 480V    -5d            0d         submittals.csv:row 2  0.9      
 
 NEEDS YOUR DECISION:
 1. [manual] Human escalation -- Q-01 (Voltera Switchgear Co.): lowest bid ($410,000) fails
@@ -267,9 +274,10 @@ SECURITY / TRUST:
   Busway (0.5), Q-01 (0.55), Q-03 (0.55)
 
 ------------------------------------------------------------------------------------------------
-Emails: 15 sent, 0 dupes | Actions: done=28 pending=0 rejected=0
+Emails sent this job: 2 | workspace total: 15 | duplicates: 0
+Actions: done=28 pending=0 rejected=0
 LLM: 0 calls (offline) | cost $0.0000 | 0.00s
 ================================================================================================
 
-Wall time 7.69s. LLM usage: n/a (offline planner)
+Wall time 8.15s. LLM usage: n/a (offline planner)
 Wrote outputs/report_job*.json, outputs/action_log_job*.jsonl, and outputs/brief_job_*.{md,html}

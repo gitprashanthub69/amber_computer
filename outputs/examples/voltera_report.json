@@ -1,0 +1,154 @@
+{
+ "schema_version": "1.0",
+ "job_id": 1,
+ "goal": "Find everything across submittals, quotes, and purchase orders for Voltera Switchgear Co. and flag every schedule or spec risk",
+ "as_of_day": 5,
+ "as_of_date": "2026-12-06",
+ "planner": "llm",
+ "summary": "Voltera Switchgear Co. records were reviewed. SUB-001 (Package PKG-SG480) is non-compliant for specifications and currently carries a schedule risk (slack_days=-6). No other direct procurement or spec issues found for Voltera.",
+ "confidence": 0.65,
+ "sources": [
+  "quotes.csv:row 2",
+  "specs.csv:row 2",
+  "specs.csv:row 3",
+  "submittals.csv:row 2",
+  "schedule.csv:row 2",
+  "submittals.csv:row 10",
+  "submittals.csv:row 16",
+  "purchase_orders.csv:row 2",
+  "purchase_orders.csv:row 3",
+  "quotes.csv:row 8",
+  "quotes.csv:row 3",
+  "quotes.csv:row 4",
+  "specs.csv:row 4",
+  "specs.csv:row 5",
+  "specs.csv:row 6",
+  "schedule.csv:row 10",
+  "schedule.csv:row 11",
+  "schedule.csv:row 14",
+  "schedule.csv:row 15",
+  "schedule.csv:row 17",
+  "schedule.csv:row 18",
+  "schedule.csv:row 19",
+  "schedule.csv:row 3",
+  "schedule.csv:row 4",
+  "schedule.csv:row 5",
+  "schedule.csv:row 6",
+  "schedule.csv:row 7",
+  "schedule.csv:row 8",
+  "schedule.csv:row 9",
+  "submittals.csv:row 11",
+  "submittals.csv:row 14",
+  "submittals.csv:row 15",
+  "submittals.csv:row 17",
+  "submittals.csv:row 18",
+  "submittals.csv:row 19",
+  "submittals.csv:row 3",
+  "submittals.csv:row 4",
+  "submittals.csv:row 5",
+  "submittals.csv:row 6",
+  "submittals.csv:row 7",
+  "submittals.csv:row 8",
+  "submittals.csv:row 9"
+ ],
+ "plan": [
+  {
+   "step_key": "initial_investigation",
+   "title": "Investigate Voltera Switchgear Co. records",
+   "status": "in_progress",
+   "notes": "",
+   "updated_day": 5
+  }
+ ],
+ "findings": [
+  {
+   "status": "non_compliant",
+   "confidence": 0.95,
+   "detail": "Voltera Switchgear Co. (SUB-001 / Quote Q-01) is non-compliant for package PKG-SG480 due to short-circuit withstand rating (42 kAIC vs 65 kAIC) and enclosure rating (NEMA 1 indoor vs NEMA 3R outdoor).",
+   "sources": [
+    "quotes.csv:row 2",
+    "specs.csv:row 2",
+    "specs.csv:row 3"
+   ],
+   "item": "PKG-SG480 Compliance"
+  }
+ ],
+ "schedule_risks": [
+  {
+   "submittal_id": "SUB-001",
+   "package": "Switchgear 480V",
+   "activity": "Install switchgear",
+   "critical_path": true,
+   "level": "delays_activity",
+   "slack_days": -6,
+   "working_slack_days": -4,
+   "holidays_skipped": 0,
+   "activity_baseline_float_days": 5,
+   "float_left_days": -1,
+   "history_sample_size": 2,
+   "history_p50_days": null,
+   "history_p80_days": null,
+   "insufficient_history": true,
+   "assumed_return_date": "2026-12-13",
+   "confidence": 0.65,
+   "needs_human": true,
+   "sources": [
+    "submittals.csv:row 2",
+    "schedule.csv:row 2"
+   ],
+   "why": "submittal back 2026-12-13 (+14d review, +150d lead) arrives 2027-05-26 vs needed 2027-05-20 (slack_days=-6; working_slack_days=-4; activity_baseline_float_days=5); no vendor ETA, assumed 7 days"
+  }
+ ],
+ "shortages": [],
+ "conflicts": [],
+ "security_alerts": [],
+ "needs_human": [
+  "Schedule risk: SUB-001 (Switchgear 480V) is late (slack_days=-6). SUB-002, SUB-004, and SUB-017 are also significantly delayed.",
+  "Voltera Switchgear Co. record SUB-001/Q-01 is non-compliant for package PKG-SG480.",
+  "No vendor date yet for SUB-001: risk figures assume a 7-day return (confidence 0.65), confirm before acting"
+ ],
+ "pending_approvals": [],
+ "action_counts": {
+  "done": 5
+ },
+ "emails_sent_job": 0,
+ "events_applied": true,
+ "scope": {
+  "vendors": [
+   "Voltera Switchgear Co."
+  ],
+  "package_ids": [],
+  "submittal_ids": [
+   "SUB-001",
+   "SUB-009",
+   "SUB-015"
+  ],
+  "po_ids": [],
+  "quote_ids": []
+ },
+ "other_project_risks_out_of_scope": {
+  "count": 4,
+  "schedule_risks": 3,
+  "shortages": 0,
+  "conflicts": 0,
+  "findings": 0,
+  "escalations": 1,
+  "summary": "4 out-of-scope item(s): 3 schedule risk(s), 1 escalation(s)"
+ },
+ "llm_usage": {
+  "provider": "gemini",
+  "model": "gemini-3.1-flash-lite",
+  "calls": 5,
+  "input_tokens": 30857,
+  "output_tokens": 699,
+  "estimated_cost_usd": 0.003365,
+  "wall_seconds": 37.1
+ },
+ "verification": {
+  "checked": 44,
+  "passed": 44,
+  "failed": [],
+  "verifier_version": "1"
+ },
+ "changes_since_last_run": null
+}

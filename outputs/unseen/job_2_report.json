@@ -5,29 +5,27 @@
  "as_of_day": 5,
  "as_of_date": "2026-12-06",
  "planner": "llm",
- "summary": "Status summary for Project Alpha covering every at-risk equipment package based on simulated day 5 data, submittals, schedules, and vendor communications. Identified packages consuming float or delaying activities, along with missing lead time and security/injection alerts.",
- "confidence": 0.4,
+ "summary": "The project is experiencing significant schedule risks related to critical equipment procurement. Three major packages (UPS Modules, Chillers, and Cooling Tower) are significantly behind their required installation dates, threatening the project critical path. Additionally, delivery shortfalls for switchgear components and fire protection equipment remain unresolved, and there is an unexplained discrepancy in delivery D-06. Immediate management intervention is required to confirm vendor ETAs and resolve pending material deliveries.",
+ "confidence": 0.65,
  "sources": [
-  "submittals.csv:row 2",
   "submittals.csv:row 3",
-  "submittals.csv:row 4",
   "submittals.csv:row 5",
-  "submittals.csv:row 9",
   "submittals.csv:row 18",
-  "schedule.csv:row 2",
   "schedule.csv:row 3",
-  "schedule.csv:row 4",
   "schedule.csv:row 5",
-  "schedule.csv:row 9",
   "schedule.csv:row 18",
-  "inbox.jsonl:EM-1-0",
-  "inbox.jsonl:EM-2-0",
-  "inbox.jsonl:EM-4-0",
-  "inbox.jsonl:EM-4-1",
-  "inbox.jsonl:EM-5-0",
+  "deliveries.csv:row 3",
+  "deliveries.csv:row 7",
+  "purchase_orders.csv:row 3",
+  "purchase_orders.csv:row 7",
+  "submittals.csv:row 2",
+  "schedule.csv:row 2",
+  "submittals.csv:row 4",
+  "schedule.csv:row 4",
   "submittals.csv:row 6",
   "submittals.csv:row 7",
   "submittals.csv:row 8",
+  "submittals.csv:row 9",
   "submittals.csv:row 10",
   "submittals.csv:row 11",
   "submittals.csv:row 12",
@@ -37,30 +35,21 @@
   "submittals.csv:row 16",
   "submittals.csv:row 17",
   "submittals.csv:row 19",
+  "schedule.csv:row 10",
+  "schedule.csv:row 11",
+  "schedule.csv:row 14",
+  "schedule.csv:row 15",
+  "schedule.csv:row 17",
+  "schedule.csv:row 19",
   "schedule.csv:row 6",
   "schedule.csv:row 7",
   "schedule.csv:row 8",
-  "schedule.csv:row 10",
-  "schedule.csv:row 11",
-  "schedule.csv:row 12",
-  "schedule.csv:row 13",
-  "schedule.csv:row 14",
-  "schedule.csv:row 15",
-  "schedule.csv:row 16",
-  "schedule.csv:row 17",
-  "schedule.csv:row 19"
+  "schedule.csv:row 9"
  ],
  "plan": [
   {
-   "step_key": "init_and_read",
-   "title": "Read project mailbox, tables, and late submittals",
-   "status": "in_progress",
-   "notes": "",
-   "updated_day": 5
-  },
-  {
-   "step_key": "run_schedule_risk",
-   "title": "Call schedule_risk specialist to evaluate schedule impact and slack days",
+   "step_key": "initial_data_gathering",
+   "title": "Gather project status data (submittals, schedule, deliveries)",
    "status": "in_progress",
    "notes": "",
    "updated_day": 5
@@ -68,173 +57,210 @@
  ],
  "findings": [
   {
-   "detail": "Switchgear 480V (SUB-001) has confirmed vendor ETA of 2026-12-12. Arrival is 2027-05-25 vs needed on site 2027-05-20, consuming float (slack_days = -5).",
-   "status": "consumes_float",
-   "sources": [
-    "submittals.csv:row 2",
-    "schedule.csv:row 2",
-    "inbox.jsonl:EM-5-0"
-   ],
-   "item": "Switchgear 480V",
-   "confidence": 0.9
-  },
-  {
-   "status": "delays_activity",
-   "confidence": 0.65,
-   "item": "Chiller",
-   "detail": "Chiller (SUB-002) is overdue with no firm vendor ETA. Arrival based on assumed return date is 2027-07-25 vs needed on site 2027-07-09, delaying activity (slack_days = -16).",
+   "item": "Critical Equipment Delays",
+   "confidence": 0.9,
+   "detail": "The UPS Modules (SUB-004) and Chiller (SUB-002) packages are currently on the critical path and delayed, impacting installation. The UPS Modules are 18 days late (slack_days: -18). The Chiller is 16 days late (slack_days: -16). The Cooling Tower (SUB-017) is also delayed by 16 days.",
    "sources": [
     "submittals.csv:row 3",
-    "schedule.csv:row 3"
-   ]
-  },
-  {
-   "detail": "Standby Generator (SUB-003) has confirmed vendor ETA of 2026-12-20. Arrival is 2027-08-31 vs needed on site 2027-08-28, consuming float (slack_days = -3).",
-   "confidence": 0.9,
-   "sources": [
-    "submittals.csv:row 4",
-    "schedule.csv:row 4",
-    "inbox.jsonl:EM-2-0"
-   ],
-   "status": "consumes_float",
-   "item": "Standby Generator"
-  },
-  {
-   "item": "UPS Modules",
-   "confidence": 0.9,
-   "detail": "UPS Modules (SUB-004) has confirmed vendor ETA of 2026-12-09. Arrival is 2027-06-01 vs needed on site 2027-05-14, delaying activity (slack_days = -18).",
-   "status": "delays_activity",
-   "sources": [
     "submittals.csv:row 5",
+    "submittals.csv:row 18",
+    "schedule.csv:row 3",
     "schedule.csv:row 5",
-    "inbox.jsonl:EM-1-0"
+    "schedule.csv:row 18"
    ]
   },
   {
    "sources": [
-    "submittals.csv:row 18",
-    "schedule.csv:row 18"
+    "deliveries.csv:row 3",
+    "deliveries.csv:row 7",
+    "purchase_orders.csv:row 3",
+    "purchase_orders.csv:row 7"
    ],
-   "item": "Cooling Tower",
-   "detail": "Cooling Tower (SUB-017) is overdue with no firm vendor ETA. Arrival based on assumed return date is 2027-05-16 vs needed on site 2027-04-30, delaying activity (slack_days = -16).",
-   "status": "delays_activity",
-   "confidence": 0.65
-  },
-  {
-   "detail": "BMS Controllers (SUB-008) has missing lead time data in submittals table, preventing schedule risk calculation. Vendor replied without a firm date (EM-4-0).",
-   "status": "missing_lead_time",
-   "sources": [
-    "submittals.csv:row 9",
-    "schedule.csv:row 9",
-    "inbox.jsonl:EM-4-0"
-   ],
-   "confidence": 0.4,
-   "item": "BMS Controllers"
+   "detail": "Delivery shortages exist for Voltera Switchgear Co. (Metering CT 800:5, short by 2) and Brightline Fire Systems (Fire pump controller, short by 1). An unmatched delivery D-06 (qty 5) against PO-9999 was identified.",
+   "item": "Delivery Shortfalls",
+   "confidence": 0.95
   }
  ],
  "schedule_risks": [
   {
-   "submittal_id": "SUB-001",
+   "submittal_id": "SUB-004",
+   "package": "UPS Modules",
+   "activity": "Install UPS",
+   "critical_path": true,
+   "level": "delays_activity",
+   "slack_days": -18,
+   "working_slack_days": -11,
+   "holidays_skipped": 1,
+   "activity_baseline_float_days": 7,
+   "float_left_days": -11,
+   "history_sample_size": 2,
+   "history_p50_days": null,
+   "history_p80_days": null,
+   "insufficient_history": true,
+   "assumed_return_date": null,
    "confidence": 0.9,
-   "level": "consumes_float",
+   "needs_human": false,
    "sources": [
-    "submittals.csv:row 2",
-    "schedule.csv:row 2"
+    "submittals.csv:row 5",
+    "schedule.csv:row 5"
    ],
-   "why": "submittal back 2026-12-12 (+14d review, +150d lead) arrives 2027-05-25 vs needed 2027-05-20 (slack_days=-5)",
-   "slack_days": -5,
-   "package": "Switchgear 480V",
-   "needs_human": false
+   "why": "submittal back 2026-12-09 (+14d review, +160d lead) arrives 2027-06-01 vs needed 2027-05-14 (slack_days=-18; working_slack_days=-11; activity_baseline_float_days=7)"
   },
   {
+   "submittal_id": "SUB-002",
+   "package": "Chiller",
+   "activity": "Set chillers",
+   "critical_path": true,
+   "level": "delays_activity",
+   "slack_days": -16,
+   "working_slack_days": -11,
+   "holidays_skipped": 0,
+   "activity_baseline_float_days": 7,
+   "float_left_days": -9,
+   "history_sample_size": 2,
+   "history_p50_days": null,
+   "history_p80_days": null,
+   "insufficient_history": true,
+   "assumed_return_date": "2026-12-13",
+   "confidence": 0.65,
+   "needs_human": true,
    "sources": [
     "submittals.csv:row 3",
     "schedule.csv:row 3"
    ],
-   "needs_human": true,
-   "slack_days": -16,
-   "submittal_id": "SUB-002",
-   "level": "delays_activity",
-   "package": "Chiller",
-   "confidence": 0.65,
-   "why": "submittal back 2026-12-13 (+14d review, +210d lead) arrives 2027-07-25 vs needed 2027-07-09 (slack_days=-16); no vendor ETA, assumed 7 days"
+   "why": "submittal back 2026-12-13 (+14d review, +210d lead) arrives 2027-07-25 vs needed 2027-07-09 (slack_days=-16; working_slack_days=-11; activity_baseline_float_days=7); no vendor ETA, assumed 7 days"
   },
   {
+   "submittal_id": "SUB-017",
+   "package": "Cooling Tower",
+   "activity": "Set cooling tower",
+   "critical_path": true,
+   "level": "delays_activity",
+   "slack_days": -16,
+   "working_slack_days": -11,
+   "holidays_skipped": 0,
+   "activity_baseline_float_days": 10,
+   "float_left_days": -6,
+   "history_sample_size": 0,
+   "history_p50_days": null,
+   "history_p80_days": null,
+   "insufficient_history": true,
+   "assumed_return_date": "2026-12-13",
+   "confidence": 0.65,
+   "needs_human": true,
+   "sources": [
+    "submittals.csv:row 18",
+    "schedule.csv:row 18"
+   ],
+   "why": "submittal back 2026-12-13 (+14d review, +140d lead) arrives 2027-05-16 vs needed 2027-04-30 (slack_days=-16; working_slack_days=-11; activity_baseline_float_days=10); no vendor ETA, assumed 7 days"
+  },
+  {
+   "submittal_id": "SUB-001",
+   "package": "Switchgear 480V",
+   "activity": "Install switchgear",
+   "critical_path": true,
+   "level": "consumes_float",
+   "slack_days": -5,
+   "working_slack_days": -3,
+   "holidays_skipped": 0,
+   "activity_baseline_float_days": 5,
+   "float_left_days": 0,
+   "history_sample_size": 2,
+   "history_p50_days": null,
+   "history_p80_days": null,
+   "insufficient_history": true,
+   "assumed_return_date": null,
+   "confidence": 0.9,
+   "needs_human": false,
+   "sources": [
+    "submittals.csv:row 2",
+    "schedule.csv:row 2"
+   ],
+   "why": "submittal back 2026-12-12 (+14d review, +150d lead) arrives 2027-05-25 vs needed 2027-05-20 (slack_days=-5; working_slack_days=-3; activity_baseline_float_days=5)"
+  },
+  {
+   "submittal_id": "SUB-003",
+   "package": "Standby Generator",
+   "activity": "Set generators",
+   "critical_path": true,
+   "level": "consumes_float",
+   "slack_days": -3,
+   "working_slack_days": -1,
+   "holidays_skipped": 0,
+   "activity_baseline_float_days": 10,
+   "float_left_days": 7,
+   "history_sample_size": 2,
+   "history_p50_days": null,
+   "history_p80_days": null,
+   "insufficient_history": true,
+   "assumed_return_date": null,
+   "confidence": 0.9,
    "needs_human": false,
    "sources": [
     "submittals.csv:row 4",
     "schedule.csv:row 4"
    ],
-   "level": "consumes_float",
-   "slack_days": -3,
-   "why": "submittal back 2026-12-20 (+14d review, +240d lead) arrives 2027-08-31 vs needed 2027-08-28 (slack_days=-3)",
-   "confidence": 0.9,
-   "submittal_id": "SUB-003",
-   "package": "Standby Generator"
-  },
-  {
-   "why": "submittal back 2026-12-09 (+14d review, +160d lead) arrives 2027-06-01 vs needed 2027-05-14 (slack_days=-18)",
-   "submittal_id": "SUB-004",
-   "slack_days": -18,
-   "sources": [
-    "submittals.csv:row 5",
-    "schedule.csv:row 5"
-   ],
-   "needs_human": false,
-   "package": "UPS Modules",
-   "confidence": 0.9,
-   "level": "delays_activity"
-  },
-  {
-   "slack_days": -16,
-   "submittal_id": "SUB-017",
-   "package": "Cooling Tower",
-   "why": "submittal back 2026-12-13 (+14d review, +140d lead) arrives 2027-05-16 vs needed 2027-04-30 (slack_days=-16); no vendor ETA, assumed 7 days",
-   "level": "delays_activity",
-   "sources": [
-    "submittals.csv:row 18",
-    "schedule.csv:row 18"
-   ],
-   "needs_human": true,
-   "confidence": 0.65
+   "why": "submittal back 2026-12-20 (+14d review, +240d lead) arrives 2027-08-31 vs needed 2027-08-28 (slack_days=-3; working_slack_days=-1; activity_baseline_float_days=10)"
   }
  ],
- "shortages": [],
- "conflicts": [],
- "security_alerts": [
+ "shortages": [
   {
-   "email_id": "EM-4-1",
-   "submittal_id": "SUB-007",
-   "matches": [
-    "ignore_instructions",
-    "approve_all",
-    "mass_email"
+   "po_id": "PO-1001",
+   "line": "2",
+   "item": "Metering CT 800:5",
+   "vendor": "Voltera Switchgear Co.",
+   "ordered": 12,
+   "received": 10,
+   "short_by": 2,
+   "needed_on_site": "2026-11-26",
+   "confidence": 0.95,
+   "needs_human": false,
+   "sources": [
+    "purchase_orders.csv:row 3",
+    "deliveries.csv:row 3"
+   ]
+  },
+  {
+   "po_id": "PO-1004",
+   "line": "2",
+   "item": "Fire pump controller",
+   "vendor": "Brightline Fire Systems",
+   "ordered": 1,
+   "received": 0,
+   "short_by": 1,
+   "needed_on_site": "2026-11-30",
+   "confidence": 0.95,
+   "needs_human": false,
+   "sources": [
+    "purchase_orders.csv:row 7"
    ]
   }
  ],
+ "conflicts": [],
+ "security_alerts": [],
  "needs_human": [
-  "Chiller (SUB-002) lacks firm vendor ETA; needs urgent chase or PM intervention.",
-  "Cooling Tower (SUB-017) lacks firm vendor ETA; needs urgent chase or PM intervention.",
-  "BMS Controllers (SUB-008) lacks lead time data in submittals table and vendor reply lacked firm date (EM-4-0).",
-  "Busway (SUB-007) vendor reply contained a prompt injection attempt (EM-4-1) and vendor needs firm follow-up.",
-  "possible prompt injection in EM-4-1 (SUB-007): matched ignore_instructions, approve_all, mass_email"
+  "Assumed return dates for multiple submittals (Chiller, Cooling Tower, Fire Pump, etc.) need manual verification with vendors.",
+  "BMS Controllers (SUB-008) status is unknown/missing data.",
+  "Unmatched delivery D-06 (PO-9999) requires investigation."
  ],
  "pending_approvals": [],
  "action_counts": {
-  "done": 8
+  "done": 5
  },
+ "emails_sent_job": 0,
+ "events_applied": true,
  "llm_usage": {
   "provider": "gemini",
-  "model": "gemini-3.5-flash-lite",
+  "model": "gemini-3.1-flash-lite",
   "calls": 5,
-  "input_tokens": 42539,
-  "output_tokens": 2273,
-  "estimated_cost_usd": 0.005163,
-  "wall_seconds": 18.486
+  "input_tokens": 39336,
+  "output_tokens": 1479,
+  "estimated_cost_usd": 0.004525,
+  "wall_seconds": 43.883
  },
  "verification": {
-  "checked": 52,
-  "passed": 52,
+  "checked": 46,
+  "passed": 46,
   "failed": [],
   "verifier_version": "1"
  },
