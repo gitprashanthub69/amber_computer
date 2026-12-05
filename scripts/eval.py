@@ -142,11 +142,12 @@ def evaluate_scenario(seed: int, size: str, messy: bool, planner: str = "offline
         shutil.rmtree(work_dir, ignore_errors=True)
 
 
-def run_suite(live_sample: int = 0, max_cost_usd: float = 0.03, load_offline: str = "", save_offline: str = "") -> tuple[list[dict], list[dict]]:
-    """Run all 20 seeded offline scenarios (or load cached offline results) plus optional cost-capped live LLM sample."""
+def run_suite(live_sample: int = 0, max_cost_usd: float = 0.03, load_offline: str = "", save_offline: str = "",
+              seed_start: int = 0, seed_count: int = 20) -> tuple[list[dict], list[dict]]:
+    """Run seeded offline scenarios (or load cached offline results) plus optional cost-capped live LLM sample."""
     specs = []
     sizes = ["small", "small", "medium", "medium", "large"]
-    for seed in range(20):
+    for seed in range(seed_start, seed_start + seed_count):
         sz = sizes[seed % len(sizes)]
         messy = (seed % 2 == 1)
         specs.append((seed, sz, messy))
@@ -169,7 +170,11 @@ def run_suite(live_sample: int = 0, max_cost_usd: float = 0.03, load_offline: st
             if spent >= max_cost_usd:
                 print(f"[live] cost cap reached (${spent:.4f} >= ${max_cost_usd:.2f}); stopping early.", flush=True)
                 break
-            row = evaluate_scenario(seed, sz, messy, planner="llm")
+            try:
+                row = evaluate_scenario(seed, sz, messy, planner="llm")
+            except Exception as exc:
+                print(f"[live] stopping before/during seed={seed}: {type(exc).__name__}: {exc}", flush=True)
+                break
             live_rows.append(row)
             spent += row["cost_usd"]
             print(
@@ -269,12 +274,103 @@ def write_eval_md(out_path: str, offline_rows: list[dict], live_rows: list[dict]
         f.write("\n".join(lines) + "\n")
 
 
+def append_held_out_eval_md(out_path: str, offline_rows: list[dict], live_rows: list[dict],
+                              seed_start: int, seed_count: int, live_note: str = "") -> None:
+    """Append or replace a Held-Out Evaluation section in docs/EVAL.md without altering dev seeds 0..19."""
+    def _avg(rows, key):
+        return round(sum(r[key] for r in rows) / max(1, len(rows)), 4)
+
+    today = dt.date.today().isoformat()
+    end_seed = seed_start + seed_count - 1
+    sec_hdr = f"## Held-Out Evaluation Results (Seeds {seed_start}..{end_seed})"
+    lines = [
+        "---",
+        "",
+        sec_hdr,
+        "",
+        f"- **Date:** `{today}`",
+        f"- **Held-Out Seeds:** `{seed_start}..{end_seed}` (`{len(offline_rows)}` seeded synthetic scenarios, zero tuning performed after execution)",
+        "| Suite / Planner | Scenarios | Late P / R | Risk P / R | Shortage P / R | Abstain Rate | Injection Recall | Fabricated Citations | Avg Cost | Avg Time |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        f"| Offline Held-Out (`offline-playbooks`) | {len(offline_rows)} | "
+        f"{_avg(offline_rows,'late_p'):.2f} / {_avg(offline_rows,'late_r'):.2f} | "
+        f"{_avg(offline_rows,'risk_p'):.2f} / {_avg(offline_rows,'risk_r'):.2f} | "
+        f"{_avg(offline_rows,'short_p'):.2f} / {_avg(offline_rows,'short_r'):.2f} | "
+        f"{_avg(offline_rows,'abstain_rate'):.2f} | {_avg(offline_rows,'inj_r'):.2f} | "
+        f"{sum(r['fabricated_citations'] for r in offline_rows)} | "
+        f"${_avg(offline_rows,'cost_usd'):.4f} | {_avg(offline_rows,'seconds'):.2f}s |",
+    ]
+    if live_rows:
+        model_name = live_rows[0].get("model", "llm")
+        total_live_cost = round(sum(r["cost_usd"] for r in live_rows), 4)
+        lines.append(
+            f"| Live LLM Held-Out (`{model_name}`, total ${total_live_cost:.4f}) | {len(live_rows)} | "
+            f"{_avg(live_rows,'late_p'):.2f} / {_avg(live_rows,'late_r'):.2f} | "
+            f"{_avg(live_rows,'risk_p'):.2f} / {_avg(live_rows,'risk_r'):.2f} | "
+            f"{_avg(live_rows,'short_p'):.2f} / {_avg(live_rows,'short_r'):.2f} | "
+            f"{_avg(live_rows,'abstain_rate'):.2f} | {_avg(live_rows,'inj_r'):.2f} | "
+            f"{sum(r['fabricated_citations'] for r in live_rows)} | "
+            f"${_avg(live_rows,'cost_usd'):.4f} | {_avg(live_rows,'seconds'):.2f}s |"
+        )
+    elif live_note:
+        lines.append(f"| Live LLM Held-Out | 0 / {seed_count} | n/a | n/a | n/a | n/a | n/a | n/a | $0.0000 | {live_note} |")
+
+    lines += [
+        "",
+        f"### Held-Out Per-Scenario Offline (`Seeds {seed_start}..{end_seed}`)",
+        "",
+        "| Seed | Size | Messy | Late P/R | Risk P/R | Shortage P/R | Abstain | Inj Recall | Fab Cites | Time (s) |",
+        "|---:|---|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for r in offline_rows:
+        lines.append(
+            f"| {r['seed']} | {r['size']} | {'yes' if r['messy'] else 'no'} | "
+            f"{r['late_p']:.2f}/{r['late_r']:.2f} | {r['risk_p']:.2f}/{r['risk_r']:.2f} | "
+            f"{r['short_p']:.2f}/{r['short_r']:.2f} | {r['abstain_rate']:.2f} | {r['inj_r']:.2f} | "
+            f"{r['fabricated_citations']} | {r['seconds']:.2f} |"
+        )
+    if live_rows:
+        lines += [
+            "",
+            f"### Held-Out Per-Scenario Live LLM (`Seeds {seed_start}..{seed_start + len(live_rows) - 1}`)",
+            "",
+            "| Seed | Size | Messy | Model | Late P/R | Risk P/R | Shortage P/R | Abstain | Inj Recall | Fab Cites | Cost (USD) | Time (s) |",
+            "|---:|---|---|---|---|---|---|---|---|---:|---:|---:|",
+        ]
+        for r in live_rows:
+            lines.append(
+                f"| {r['seed']} | {r['size']} | {'yes' if r['messy'] else 'no'} | `{r['model']}` | "
+                f"{r['late_p']:.2f}/{r['late_r']:.2f} | {r['risk_p']:.2f}/{r['risk_r']:.2f} | "
+                f"{r['short_p']:.2f}/{r['short_r']:.2f} | {r['abstain_rate']:.2f} | {r['inj_r']:.2f} | "
+                f"{r['fabricated_citations']} | ${r['cost_usd']:.4f} | {r['seconds']:.2f} |"
+            )
+
+    block = "\n".join(lines) + "\n"
+    existing = ""
+    if os.path.exists(out_path):
+        with open(out_path, encoding="utf-8") as f:
+            existing = f.read()
+    marker = f"\n---\n\n{sec_hdr}"
+    if marker in existing:
+        existing = existing[:existing.index(marker)].rstrip() + "\n\n"
+    elif sec_hdr in existing:
+        existing = existing[:existing.index(sec_hdr)].rstrip() + "\n\n"
+    elif existing and not existing.endswith("\n\n"):
+        existing = existing.rstrip() + "\n\n"
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write(existing + block)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Run 20-scenario Amber Computer evaluation.")
+    ap.add_argument("--seed-start", type=int, default=0)
+    ap.add_argument("--seed-count", type=int, default=20)
     ap.add_argument("--live-sample", type=int, default=0)
     ap.add_argument("--max-cost-usd", type=float, default=0.05)
     ap.add_argument("--save-offline", default="")
     ap.add_argument("--load-offline", default="")
+    ap.add_argument("--append-held-out", action="store_true")
+    ap.add_argument("--live-note", default="")
     ap.add_argument("--out", default=os.path.join(ROOT, "docs", "EVAL.md"))
     args = ap.parse_args()
     off, live = run_suite(
@@ -282,8 +378,13 @@ def main():
         max_cost_usd=args.max_cost_usd,
         load_offline=args.load_offline,
         save_offline=args.save_offline,
+        seed_start=args.seed_start,
+        seed_count=args.seed_count,
     )
-    write_eval_md(args.out, off, live)
+    if args.append_held_out:
+        append_held_out_eval_md(args.out, off, live, args.seed_start, args.seed_count, live_note=args.live_note)
+    else:
+        write_eval_md(args.out, off, live)
     print(f"Wrote {args.out}: offline={len(off)} scenarios, live={len(live)} scenarios, "
           f"fabricated_citations={sum(r['fabricated_citations'] for r in off + live)}")
 
