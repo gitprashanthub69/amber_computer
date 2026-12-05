@@ -209,6 +209,7 @@ class Agent:
             conf = round(min(float(conf), min(confs)), 2)
 
         final = {
+            "schema_version": "1.0",
             "job_id": job_id,
             "goal": job["goal"],
             "as_of_day": state.day(),
@@ -224,7 +225,7 @@ class Agent:
             "conflicts": report.get("conflicts") or [],
             "security_alerts": security_alerts,
             **{k: v for k, v in report.items()
-               if k not in ("summary", "confidence", "sources", "findings", "schedule_risks",
+               if k not in ("schema_version", "summary", "confidence", "sources", "findings", "schedule_risks",
                             "shortages", "conflicts", "needs_human")},
             "needs_human": needs_human,
             "pending_approvals": [{"action_id": a["id"], "tool": a["tool"], "args": a["args"], "reason": a["reason"]}

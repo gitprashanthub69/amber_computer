@@ -838,3 +838,74 @@ def test_escalation_ladder_cooldown_history_p50_p80_and_working_days(ws):
     brief = render.render_brief(rep)
     assert "draft:" in brief and "src:" in brief
     assert all(len(ln) < 100 for ln in brief.splitlines())
+
+
+def test_schema_contract_and_package_entrypoints(ws, tmp_path, monkeypatch):
+    import jsonschema
+    import subprocess
+    import sys
+    import mcp_server
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, "docs", "report.schema.json"), encoding="utf-8") as f:
+        schema = json.load(f)
+
+    # 1) All 3 offline Agent jobs conform to docs/report.schema.json with schema_version == "1.0"
+    for goal in (
+        GOAL,
+        "Check Project Alpha deliveries against the purchase orders and flag shortages",
+        "Evaluate the 480V switchgear quotes against project specs and schedule",
+    ):
+        ag = Agent(OfflinePlanner)
+        rep = ag.run_until_settled(ag.start_job(goal), lambda p: (True, "ok"))
+        assert rep["schema_version"] == "1.0"
+        assert rep["verification"]["failed"] == []
+        jsonschema.validate(instance=rep, schema=schema)
+
+    # 2) MCP run_job and job_status preserve schema_version and conform to schema
+    mcp_res = mcp_server.run_job(goal="Check Project Alpha deliveries against POs", planner="offline")
+    assert mcp_res["schema_version"] == "1.0"
+    assert mcp_res["verification"]["failed"] == []
+    jsonschema.validate(instance=mcp_res, schema=schema)
+    mcp_stat = mcp_server.job_status(mcp_res["job_id"])
+    assert mcp_stat["report"]["schema_version"] == "1.0"
+    jsonschema.validate(instance=mcp_stat["report"], schema=schema)
+
+    # 3) Package entrypoints: `python -m amber demo` and `python -m amber run ... --data-dir data_alt --json`
+    py_path = root + (os.pathsep + os.environ["PYTHONPATH"] if os.environ.get("PYTHONPATH") else "")
+    demo_ws = tmp_path / "demo_ws"
+    demo_out = tmp_path / "demo_out"
+    env = dict(os.environ, AMBER_WORK=str(demo_ws), PYTHONPATH=py_path)
+    p_demo = subprocess.run(
+        [sys.executable, "-m", "amber", "demo", "--planner", "offline", "--out-dir", str(demo_out)],
+        cwd=str(tmp_path),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p_demo.returncode == 0, p_demo.stderr
+    assert "duplicates: 0" in p_demo.stdout
+    rep_file = demo_out / "report_job1.json"
+    assert rep_file.exists() and (demo_out / "brief_job_1.html").exists()
+    rep_json = json.loads(rep_file.read_text(encoding="utf-8"))
+    assert rep_json["schema_version"] == "1.0"
+    jsonschema.validate(instance=rep_json, schema=schema)
+
+    cli_ws = tmp_path / "cli_ws"
+    env_cli = dict(os.environ, AMBER_WORK=str(cli_ws), PYTHONPATH=py_path)
+    p_run = subprocess.run(
+        [sys.executable, "-m", "amber", "run", "Check deliveries against POs",
+         "--planner", "offline", "--data-dir", os.path.join(root, "data_alt"), "--json"],
+        cwd=str(tmp_path),
+        env=env_cli,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p_run.returncode == 0, p_run.stderr
+    cli_rep = json.loads(p_run.stdout)
+    assert cli_rep["schema_version"] == "1.0"
+    assert len(cli_rep["shortages"]) >= 1
+    jsonschema.validate(instance=cli_rep, schema=schema)
+

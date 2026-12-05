@@ -1,15 +1,20 @@
-"""CLI: python -m amber.cli reset | jobs | run "goal" | status JOB | plan JOB | approvals | approvals-ui | pending | approve ID | reject ID | advance N | log JOB"""
+"""CLI: python -m amber demo | reset | jobs | run "goal" | status JOB | plan JOB | approvals | approvals-ui | pending | approve ID | reject ID | advance N | log JOB"""
 import argparse, json
 from functools import partial
-from . import dataset, state, events, approvals, render
+from . import approvals, dataset, demo, events, render, state
 from .agent import Agent, export_log, make_planner
 
 
 def main():
-    """CLI entrypoint for running jobs, reviewing pending approvals, and inspecting logs."""
+    """CLI entrypoint for running demos, jobs, approvals, and inspecting audit logs."""
     render.ensure_utf8_stdio()
     ap = argparse.ArgumentParser(prog="amber")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    dm = sub.add_parser("demo")
+    dm.add_argument("--planner", default="offline", choices=["offline", "auto", "llm"])
+    dm.add_argument("--data-dir", default=None)
+    dm.add_argument("--messy", action="store_true")
+    dm.add_argument("--out-dir", default="outputs")
     rs = sub.add_parser("reset")
     rs.add_argument("--data-dir", default=None)
     rs.add_argument("--messy", action="store_true")
@@ -38,6 +43,9 @@ def main():
     sub.add_parser("advance").add_argument("days", type=int)
     sub.add_parser("log").add_argument("job", type=int)
     a = ap.parse_args()
+    if a.cmd == "demo":
+        demo.run_demo(planner=a.planner, data_dir=a.data_dir, messy=a.messy, out_dir=a.out_dir)
+        return
     state.init()
     if a.cmd == "reset":
         dataset.reset_workspace(messy=a.messy, data_dir=a.data_dir); state.init(); print("workspace reset (day 0)")
