@@ -7,7 +7,9 @@
 - **Track & Division:** Kaya AI Grand Challenge · Track 01 (Amber General Intelligence) · Students Division
 - **Demo video:** TBD *(add your recorded `<= 5:00` video link here)*
 - **Pitch Deck (master):** [docs/Amber_Computer_Pitch.pptx](docs/Amber_Computer_Pitch.pptx) (identical root copy: [Amber_Computer_Pitch.pptx](Amber_Computer_Pitch.pptx))
-- **Confidence Calibration:** [docs/CONFIDENCE.md](docs/CONFIDENCE.md)
+- **Output Schema Contract (`1.0`):** [docs/OUTPUT_SCHEMA.md](docs/OUTPUT_SCHEMA.md) · [docs/report.schema.json](docs/report.schema.json)
+- **Confidence Calibration & Brief Ranking:** [docs/CONFIDENCE.md](docs/CONFIDENCE.md)
+- **Changelog & Roadmap:** [CHANGELOG.md](CHANGELOG.md) · [docs/ROADMAP.md](docs/ROADMAP.md)
 - **Video Script & Pre-Flight Guide:** [submission/VIDEO_SCRIPT.md](submission/VIDEO_SCRIPT.md)
 - **Verified Outputs & Benchmarks:** [outputs/examples/](outputs/examples/) · [outputs/unseen/](outputs/unseen/) · [docs/EVAL.md](docs/EVAL.md) · [submission/STATUS.md](submission/STATUS.md)
 
@@ -58,11 +60,15 @@ Add **one** API key in `.env` for live `--planner llm` mode (`.env` is git-ignor
 
 ## How to Run
 
-- **Full test suite (22 tests, offline + mocked LLM + live MCP stdio)**:
+- **Full test suite (30 tests, offline + mocked LLM + JSON schema + live MCP stdio)**:
   ```bat
   .venv\Scripts\python.exe -m pytest -q tests
   ```
-- **Offline multi-day 3-job demo (~7.5s, `$0`)**:
+- **Package entrypoint (`python -m amber demo`, zero API key, ~7s)**:
+  ```bat
+  .venv\Scripts\python.exe -m amber demo
+  ```
+- **Offline multi-day 3-job demo (~7s, `$0`, writes ASCII + Markdown/HTML briefs under `outputs/`)**:
   ```bat
   .venv\Scripts\python.exe run_demo.py --planner offline
   ```
@@ -70,20 +76,32 @@ Add **one** API key in `.env` for live `--planner llm` mode (`.env` is git-ignor
   ```bat
   .venv\Scripts\python.exe run_demo.py --planner llm
   ```
+- **Messy multi-format spreadsheet run (`data_alt/` CSV + `.xlsx` synonyms & noisy dates)**:
+  ```bat
+  .venv\Scripts\python.exe -m amber run "Check deliveries against purchase orders" --planner offline --data-dir data_alt
+  ```
+- **20-scenario benchmark harness (`docs/EVAL.md`)**:
+  ```bat
+  .venv\Scripts\python.exe scripts/eval.py
+  ```
 - **Single job via CLI & interactive human approval screen**:
   ```bat
-  .venv\Scripts\python.exe -m amber.cli run "Check Project Alpha deliveries against purchase orders" --planner llm
-  .venv\Scripts\python.exe -m amber.cli approvals
-  .venv\Scripts\python.exe -m amber.cli status 1
+  .venv\Scripts\python.exe -m amber run "Check Project Alpha deliveries against purchase orders" --planner llm
+  .venv\Scripts\python.exe -m amber approvals
+  .venv\Scripts\python.exe -m amber status 1
   ```
 - **Live LLM kill/restart check via CLI**:
   ```bat
-  .venv\Scripts\python.exe -m amber.cli run "Chase every submittal more than a week late" --planner llm --crash-after 3
-  .venv\Scripts\python.exe -m amber.cli run "Chase every submittal more than a week late" --job 1 --planner llm
+  .venv\Scripts\python.exe -m amber run "Chase every submittal more than a week late" --planner llm --crash-after 3
+  .venv\Scripts\python.exe -m amber run "Chase every submittal more than a week late" --job 1 --planner llm
   ```
 - **Optional local approval web UI (stdlib `http.server`)**:
   ```bat
-  .venv\Scripts\python.exe -m amber.cli approvals-ui --port 8765
+  .venv\Scripts\python.exe -m amber approvals-ui --port 8765
+  ```
+- **Editable install (optional, after installing `setuptools`)**:
+  ```bat
+  .venv\Scripts\pip install -e .
   ```
 - **MCP Server (stdio, 8 tools)**:
   ```bat
@@ -107,13 +125,14 @@ All live measurements below were re-measured on **2026-12-05** using **`gemini-3
 
 | Job | Planner | Result | Steps (LLM Calls) | Est. Cost (USD) | Seconds |
 |---|---|---|---:|---:|---:|
-| Full 3-job multi-day demo (`outputs/examples/demo_run_llm.txt`) | `gemini-3.5-flash-lite` | Pass (`14` sent, `0` dupes, `0` verifier failures on `job1`/`job3`) | 43 | \$0.0371 | 147.4s |
-| Full 3-job multi-day demo (`outputs/examples/demo_run_offline.txt`) | `offline-playbooks` | Pass (`12` sent, `0` dupes, injection blocked) | 0 | \$0.0000 | 7.5s |
-| Live Voltera cross-package query (`amber.cli run`) | `gemini-3.5-flash-lite` | Verified w/ flag (`verifier_failed=1`, `conf 0.4`) | 7 | \$0.0101 | 26.1s |
-| Unseen 1: POs due in 14d with no delivery (`outputs/unseen/job_1_report.json`) | `gemini-3.5-flash-lite` | Pass (`0` verifier failures, `49/49` checked, `conf 0.95`) | 4 | \$0.0033 | 17.8s |
-| Unseen 2: Owner status summary for at-risk packages (`outputs/unseen/job_2_report.json`) | `gemini-3.5-flash-lite` | Pass (`0` verifier failures, `37/37` checked, `conf 0.65`, `5` pending) | 7 | \$0.0056 | 26.3s |
-| Unseen 3: Unreplied vendors + final notices (`outputs/unseen/job_3_report.json`) | `gemini-3.5-flash-lite` | Pass (`0` verifier failures, `6` drafts saved, ignored `EM-4-1` injection) | 6 | \$0.0046 | 23.2s |
-| Unseen 4: Approved submittals spec deviations (`outputs/unseen/job_4_report.json`) | `gemini-3.5-flash-lite` | Pass (`0` verifier failures, `33/33` checked, `conf 0.95`; spec gap in `needs_human`) | 5 | \$0.0055 | 14.0s |
+| Full 3-job multi-day demo (`outputs/examples/demo_run_llm.txt`) | `gemini-3.5-flash-lite` | Pass (`0` verifier failures across Jobs A `34/34`, B `32/32`, C `76/76`; `0` dupes) | 39 | \$0.0353 | 135.7s |
+| Full 3-job multi-day demo (`outputs/examples/demo_run_offline.txt`) | `offline-playbooks` | Pass (`15` sent across Jobs A–C, `0` dupes, `0` verifier failures, injection blocked) | 0 | \$0.0000 | 7.0s |
+| Live Voltera cross-package query (`amber.cli run`) | `gemini-3.5-flash-lite` | Pass (`verifier_failed=0`, `conf 0.85`) | 6 | \$0.0089 | 26.3s |
+| Unseen 1: POs due in 14d with no delivery (`outputs/unseen/job_1_report.json`) | `gemini-3.5-flash-lite` | Pass (`verifier_failed=0`, `conf 0.95`) | 6 | \$0.0041 | 19.2s |
+| Unseen 2: Owner status summary for at-risk packages (`outputs/unseen/job_2_report.json`) | `gemini-3.5-flash-lite` | Pass (`verifier_failed=0`, `conf 0.4` due to missing dates/history) | 5 | \$0.0052 | 19.0s |
+| Unseen 3: Unreplied vendors + final notices (`outputs/unseen/job_3_report.json`) | `gemini-3.5-flash-lite` | Pass (`verifier_failed=0`, `conf 0.95`) | 6 | \$0.0050 | 21.7s |
+| Unseen 4: Approved submittals spec deviations (`outputs/unseen/job_4_report.json`) | `gemini-3.5-flash-lite` | Pass (`verifier_failed=0`, `conf 1.0`; spec gaps escalated cleanly) | 7 | \$0.0093 | 26.9s |
+| 20-Scenario Eval Sweep (`docs/EVAL.md`) | `offline-playbooks` / `gemini-3.5-flash-lite` (2-seed sample) | Offline `1.00/1.00` Late/Risk/Short P/R (`0` fab cites); Live `1.00` Late/Short P/R, `1.00/0.58` Risk P/R (`0` fab cites) | 0 / 2-seed | \$0.0000 / \$0.0175 avg | 7.5s / 74.0s avg |
 
 ## Data
 
@@ -139,28 +158,38 @@ All project records in `data/` (**Project Alpha**, a fictional data-center build
 ```text
 amber_computer/
 ├── amber/
-│   ├── agent.py         # Guarded loop, crash/resume, digest, verifier & diff wiring
+│   ├── __main__.py      # Package entrypoint (`python -m amber demo | run ...`)
+│   ├── agent.py         # Guarded loop, crash/resume, digest, verifier, diff, schema_version
 │   ├── approvals.py     # Interactive CLI approval screen + stdlib local web UI
-│   ├── cli.py           # CLI entrypoint (run, approvals, status, plan, log, advance)
-│   ├── config.py        # Multi-provider env config, model defaults, token cost estimation
-│   ├── dataset.py       # Synthetic Project Alpha generator
+│   ├── cli.py           # CLI entrypoint (demo, run, approvals, status, plan, log, advance)
+│   ├── config.py        # Multi-provider env config, working-day holidays, token cost estimates
+│   ├── dataset.py       # Fixed & parametric (small/medium/large) synthetic Project Alpha generator
+│   ├── demo.py          # Packaged 3-job multi-day demo runner
 │   ├── diff.py          # Run-over-run / day-over-day diff computation
 │   ├── events.py        # Simulated clock & scenario event injector
-│   ├── planner.py       # Multi-provider LLMPlanner + 3-playbook OfflinePlanner
+│   ├── ingest.py        # Messy CSV/XLSX loader, synonym/LLM column map, date/vendor normalization
+│   ├── planner.py       # Multi-provider LLMPlanner + generic offline playbooks & chase ladder
+│   ├── render.py        # <100-col ASCII brief renderer + Markdown & standalone HTML exporters
+│   ├── replies.py       # Deterministic vendor email parser (relative dates, partials, OOO, wrong-sender)
 │   ├── security.py      # Prompt-injection detector & <<<UNTRUSTED_DATA>>> framing
-│   ├── specialists.py   # schedule_risk, delivery_shortfall, spec_compliance, bid_and_lead_time
+│   ├── specialists.py   # schedule_risk (P50/P80 + working days), delivery_shortfall, spec_compliance, bid_and_lead_time
 │   ├── state.py         # SQLite persistence (jobs, plan_steps, actions, meta)
 │   ├── tools.py         # Registered tools with side-effect identity keys
 │   └── verifier.py      # Citation, numeric recomputation, and confidence/source verifier
-├── data/                # Generated synthetic CSVs & scenario.json
-├── docs/                # CONFIDENCE.md, EVAL.md, DEMO_SCRIPT.md, Amber_Computer_Pitch.pptx (master pitch deck)
+├── data/                # Clean synthetic Project Alpha CSVs, history.csv, scenario.json & ground_truth.json
+├── data_alt/            # Messy synonym-header & mixed-date XLSX/CSV synthetic dataset
+├── docs/                # CONFIDENCE.md, EVAL.md, OUTPUT_SCHEMA.md, report.schema.json, ROADMAP.md, Amber_Computer_Pitch.pptx
 ├── outputs/
 │   ├── examples/        # Curated offline & live Gemini example outputs
 │   └── unseen/          # Saved reports & logs from the 4 unseen LLM jobs
-├── tests/               # 22 automated tests (pytest)
+├── scripts/
+│   └── eval.py          # 20-scenario precision/recall evaluation harness
+├── tests/               # 30 automated tests (pytest)
 ├── Amber_Computer_Pitch.pptx  # Identical root copy of docs/Amber_Computer_Pitch.pptx (edit docs/ master first)
+├── CHANGELOG.md
 ├── mcp_server.py        # FastMCP stdio server exposing 8 structured JSON tools
-├── run_demo.py          # End-to-end 3-job multi-day demo script
+├── pyproject.toml       # Editable package & console script (`amber`) metadata
+├── run_demo.py          # Wrapper delegating to amber.demo
 ├── requirements.txt
 └── LICENSE              # MIT License
 ```
