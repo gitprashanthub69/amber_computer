@@ -144,11 +144,12 @@ amber_computer/
 │   ├── tools.py         # Registered tools with side-effect identity keys
 │   └── verifier.py      # Citation, numeric recomputation, and confidence/source verifier
 ├── data/                # Generated synthetic CSVs & scenario.json
-├── docs/                # CONFIDENCE.md, DEMO_SCRIPT.md, Amber_Computer_Pitch.pptx
+├── docs/                # CONFIDENCE.md, DEMO_SCRIPT.md, Amber_Computer_Pitch.pptx (master pitch deck)
 ├── outputs/
 │   ├── examples/        # Curated offline & live Gemini example outputs
 │   └── unseen/          # Saved reports & logs from the 4 unseen LLM jobs
 ├── tests/               # 22 automated tests (pytest)
+├── Amber_Computer_Pitch.pptx  # Identical root copy of docs/Amber_Computer_Pitch.pptx (edit docs/ master first)
 ├── mcp_server.py        # FastMCP stdio server exposing 8 structured JSON tools
 ├── run_demo.py          # End-to-end 3-job multi-day demo script
 ├── requirements.txt
