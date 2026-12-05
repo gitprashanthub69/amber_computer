@@ -1,0 +1,33 @@
+order_id,vendor,category,promised_days,actual_days,completed_date,notes
+HIST-001,Voltera Switchgear Co.,Switchgear,165,164,2026-11-04,on time
+HIST-002,Northwind Cooling,Chiller,225,234,2026-07-14,+9d slip
+HIST-003,Ironpeak Power,Standby Generator,230,243,2026-09-25,+13d slip
+HIST-004,Halcyon Power Systems,UPS Modules,175,201,2026-10-03,+26d slip
+HIST-005,Calder Airflow,CRAH Units,100,119,2026-10-31,+19d slip
+HIST-006,Brightline Fire Systems,Fire Pump,55,65,2026-07-28,+10d slip
+HIST-007,Meridian Busway,Busway,50,74,2026-01-12,+24d slip
+HIST-008,Kestrel Controls,BMS Controllers,65,92,2026-08-07,+27d slip
+HIST-009,Voltera Switchgear Co.,Transformer,195,234,2026-04-16,+39d slip
+HIST-010,Northwind Cooling,PDUs,65,85,2026-01-19,+20d slip
+HIST-011,Ironpeak Power,Cable Tray,45,37,2026-08-27,on time
+HIST-012,Halcyon Power Systems,Lighting,70,102,2026-05-26,+32d slip
+HIST-013,Calder Airflow,Switchgear,150,151,2026-07-29,+1d slip
+HIST-014,Brightline Fire Systems,Chiller,210,208,2026-09-30,on time
+HIST-015,Meridian Busway,Standby Generator,240,251,2026-05-17,+11d slip
+HIST-016,Kestrel Controls,UPS Modules,160,168,2026-10-25,+8d slip
+HIST-017,Voltera Switchgear Co.,CRAH Units,105,126,2026-02-15,+21d slip
+HIST-018,Northwind Cooling,Fire Pump,55,84,2026-10-07,+29d slip
+HIST-019,Ironpeak Power,Busway,70,80,2025-12-30,+10d slip
+HIST-020,Halcyon Power Systems,BMS Controllers,90,105,2026-01-25,+15d slip
+HIST-021,Calder Airflow,Transformer,170,179,2026-10-24,+9d slip
+HIST-022,Brightline Fire Systems,PDUs,90,96,2026-06-21,+6d slip
+HIST-023,Meridian Busway,Cable Tray,30,36,2026-09-26,+6d slip
+HIST-024,Kestrel Controls,Lighting,55,77,2026-03-29,+22d slip
+HIST-025,Voltera Switchgear Co.,Switchgear,165,180,2026-08-25,+15d slip
+HIST-026,Northwind Cooling,Chiller,210,224,2026-08-01,+14d slip
+HIST-027,Ironpeak Power,Standby Generator,255,277,2025-12-20,+22d slip
+HIST-028,Halcyon Power Systems,UPS Modules,145,147,2026-02-16,+2d slip
+HIST-029,Calder Airflow,CRAH Units,105,112,2026-08-25,+7d slip
+HIST-030,Brightline Fire Systems,Fire Pump,70,99,2026-07-01,+29d slip
+HIST-031,Meridian Busway,Busway,75,102,2026-07-27,+27d slip
+HIST-032,Kestrel Controls,BMS Controllers,95,107,2026-10-19,+12d slip

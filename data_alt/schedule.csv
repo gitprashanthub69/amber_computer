@@ -1,0 +1,19 @@
+Act_ID,Task_Name,ROS_Date,Total_Float,Crit
+ACT-010,Install switchgear,20/05/27,5,Y
+ACT-020,Set chillers,9-Jul-2027,7,Y
+ACT-030,Set generators,46627,10,Y
+ACT-040,Install UPS,2027-06-04,7,Y
+ACT-050,Install CRAH units,30/04/27,14,N
+ACT-060,Install fire pump,11-Mar-2027,20,N
+ACT-070,Install busway,46447,5,Y
+ACT-080,Install BMS controllers,2027-06-19,15,N
+ACT-015,Set transformers,19/07/27,5,Y
+ACT-045,Install PDUs,10-May-2027,10,N
+ACT-011,Install cable tray,46437,10,N
+ACT-012,Install valves,2027-03-01,12,N
+ACT-013,Install lighting,31/03/27,15,N
+ACT-061,Install fire alarm,10-Apr-2027,10,N
+ACT-014,Grounding grid,46417,10,N
+ACT-021,Insulate pipes,2027-04-20,12,N
+ACT-025,Set cooling tower,30/04/27,10,Y
+ACT-051,Install louvers,31-Mar-2027,10,N

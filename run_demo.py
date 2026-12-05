@@ -23,12 +23,14 @@ def main():
     render.ensure_utf8_stdio()
     ap = argparse.ArgumentParser()
     ap.add_argument("--planner", default="auto", choices=["auto", "offline", "llm"])
+    ap.add_argument("--data-dir", default=None)
+    ap.add_argument("--messy", action="store_true")
     args = ap.parse_args()
     factory = partial(make_planner, args.planner)
     os.makedirs("outputs", exist_ok=True)
 
     t0 = time.time()
-    dataset.reset_workspace(); state.init()
+    dataset.reset_workspace(messy=args.messy, data_dir=args.data_dir); state.init()
     usage_totals = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "estimated_cost_usd": 0.0, "wall_seconds": 0.0, "provider": None, "model": None}
 
     def accum_usage(rep):

@@ -60,8 +60,7 @@ def search_records(query):
     q = (query or "").strip().lower()
     hits, srcs = [], []
     for t in TABLES:
-        p = os.path.join(config.work(), f"{t}.csv")
-        if not os.path.exists(p):
+        if not any(os.path.exists(os.path.join(config.work(), f"{t}.{ext}")) for ext in ("csv", "xlsx")):
             continue
         for r in read_table(t):
             if any(q in str(v).lower() for k, v in r.items() if k != "_row"):

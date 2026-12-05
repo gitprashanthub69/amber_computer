@@ -1,0 +1,12 @@
+quote_id,package_id,submittal_id,vendor,vendor_email,price_usd,quoted_lead_days,short_circuit_kaic,enclosure,main_bus,trip_unit,witness_test_docs,spec_values,exclusions
+Q-01,PKG-SG480,SUB-001,Voltera Switchgear Co.,quotes@voltera-switchgear.example,410000,90,42 kAIC,NEMA 1 indoor,4000 A copper,LSI + Arc Flash Maintenance Mode,Included,{},Excluded NEMA 3R weatherproof enclosure; quoted 42 kAIC instead of 65 kAIC
+Q-02,PKG-SG480,SUB-001,Ironpeak Power,quotes@ironpeak-power.example,465000,150,65 kAIC,NEMA 3R outdoor,4000 A copper,LSI + Arc Flash Maintenance Mode,Included,{},None
+Q-03,PKG-SG480,SUB-001,Meridian Busway,quotes@meridian-busway.example,490000,135,65 kAIC,NEMA 3R outdoor,4000 A copper,,Missing,{},Trip unit details and witness test curves omitted
+Q-11,PKG-CHILLER,SUB-002,Calder Airflow,quotes@calder-airflow.example,680000,160,,,,,Included,"{""capacity_tons"": ""450 tons"", ""efficiency_kw_ton"": ""0.68 kW/ton"", ""refrigerant"": ""R-134a""}",450 tons capacity only; R-134a high-GWP refrigerant
+Q-12,PKG-CHILLER,SUB-002,Northwind Cooling,quotes@northwind-cooling.example,735000,210,,,,,Included,"{""capacity_tons"": ""520 tons"", ""efficiency_kw_ton"": ""0.59 kW/ton"", ""refrigerant"": ""R-1234ze""}",None
+Q-13,PKG-CHILLER,SUB-002,Halcyon Power Systems,quotes@halcyon-power-systems.example,760000,195,,,,,Missing,"{""capacity_tons"": ""510 tons"", ""efficiency_kw_ton"": ""0.60 kW/ton"", ""refrigerant"": ""R-1234ze""}",AHRI test certificate pending
+Q-21,PKG-GEN,SUB-003,Voltera Switchgear Co.,quotes@voltera-switchgear.example,890000,180,,,,,Included,"{""rating_kw"": ""1750 kW"", ""emissions"": ""Tier 2 only"", ""sound_dba"": ""82 dBA""}",Derated 1750 kW; Tier 2 emissions only
+Q-22,PKG-GEN,SUB-003,Ironpeak Power,quotes@ironpeak-power.example,960000,240,,,,,Included,"{""rating_kw"": ""2000 kW"", ""emissions"": ""EPA Tier 4 Final"", ""sound_dba"": ""72 dBA""}",None
+Q-23,PKG-GEN,SUB-003,Halcyon Power Systems,quotes@halcyon-power-systems.example,985000,225,,,,,Missing,"{""rating_kw"": ""2000 kW"", ""emissions"": ""EPA Tier 4 Final"", ""sound_dba"": ""74 dBA""}",Witness test schedule unconfirmed
+Q-31,PKG-UPS,SUB-004,Meridian Busway,quotes@meridian-busway.example,510000,110,,,,,Included,"{""capacity_kva"": ""650 kVA"", ""efficiency_pct"": ""95.2%"", ""runtime_min"": ""10 min""}",650 kVA module / 10 min battery only
+Q-32,PKG-UPS,SUB-004,Halcyon Power Systems,quotes@halcyon-power-systems.example,565000,160,,,,,Included,"{""capacity_kva"": ""750 kVA"", ""efficiency_pct"": ""97.1%"", ""runtime_min"": ""15 min""}",None

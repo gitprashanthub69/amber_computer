@@ -1,6 +1,6 @@
 """Agent loop: plan -> execute (guarded) -> observe -> verify -> repeat. State lives in SQLite, so any run can resume."""
 import json
-from . import config, state, verifier, diff
+from . import config, state, verifier, diff, ingest
 from .tools import TOOLS, TransientToolError
 from .planner import LLMPlanner, OfflinePlanner
 
@@ -191,6 +191,10 @@ class Agent:
                     msg = f"possible prompt injection in {al['email_id']} ({al.get('submittal_id', '')}): matched {', '.join(al.get('matches', []))}"
                     if not any(f"possible prompt injection in {al['email_id']}" in h for h in needs_human):
                         needs_human.append(msg)
+
+        for iw in ingest.get_human_warnings(config.work()):
+            if iw not in needs_human:
+                needs_human.append(iw)
 
         # Compute conservative confidence if not explicitly provided.
         confs = []

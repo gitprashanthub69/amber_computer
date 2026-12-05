@@ -1,0 +1,18 @@
+spec_id,package_id,spec_section,requirement,required_value,mandatory,field,rule
+SPEC-01,PKG-SG480,26 13 00,Short-circuit withstand rating,>= 65 kAIC,Y,short_circuit_kaic,kaic_min
+SPEC-02,PKG-SG480,26 13 00,Enclosure rating,NEMA 3R outdoor,Y,enclosure,contains
+SPEC-03,PKG-SG480,26 13 00,Main bus rating,4000 A copper,Y,main_bus,contains
+SPEC-04,PKG-SG480,26 13 00,Breaker trip unit,LSI + Arc Flash Maintenance Mode,Y,trip_unit,contains
+SPEC-05,PKG-SG480,26 13 00,Factory witness test & curves,Included,Y,witness_test_docs,exact_ci
+SPEC-11,PKG-CHILLER,23 64 16,Cooling capacity,>= 500 tons,Y,capacity_tons,min_num
+SPEC-12,PKG-CHILLER,23 64 16,Full-load efficiency,<= 0.62 kW/ton,Y,efficiency_kw_ton,max_num
+SPEC-13,PKG-CHILLER,23 64 16,Low-GWP refrigerant,R-1234ze,Y,refrigerant,contains
+SPEC-14,PKG-CHILLER,23 64 16,AHRI performance test,Included,Y,witness_test_docs,exact_ci
+SPEC-21,PKG-GEN,26 32 13,Standby prime rating,>= 2000 kW,Y,rating_kw,min_num
+SPEC-22,PKG-GEN,26 32 13,Emissions certification,EPA Tier 4 Final,Y,emissions,contains
+SPEC-23,PKG-GEN,26 32 13,Sound attenuation level,<= 75 dBA,Y,sound_dba,max_num
+SPEC-24,PKG-GEN,26 32 13,Load-bank witness test,Included,Y,witness_test_docs,exact_ci
+SPEC-31,PKG-UPS,26 33 53,UPS module capacity,>= 750 kVA,Y,capacity_kva,min_num
+SPEC-32,PKG-UPS,26 33 53,Double-conversion efficiency,>= 96.5%,Y,efficiency_pct,min_num
+SPEC-33,PKG-UPS,26 33 53,Full-load battery runtime,>= 15 min,Y,runtime_min,min_num
+SPEC-34,PKG-UPS,26 33 53,Factory witness test,Included,Y,witness_test_docs,exact_ci

@@ -3,7 +3,7 @@ import csv
 import json
 import os
 import re
-from . import config, state, specialists
+from . import config, ingest, state, specialists
 from .dataset import read_table
 
 VERIFIER_VERSION = "1"
@@ -21,11 +21,8 @@ QUOTED_LEAD_RE = re.compile(r"quoted\s+(\d+)\s*d(?:ay)?s?\s+lead", re.I)
 
 
 def _csv_row_count(filename: str, work_dir: str) -> int | None:
-    path = os.path.join(work_dir, filename)
-    if not os.path.exists(path):
-        return None
-    with open(path) as f:
-        return sum(1 for _ in csv.DictReader(f))
+    stem, _ = os.path.splitext(filename)
+    return ingest.count_table_rows(stem, work_dir)
 
 
 def _inbox_ids(work_dir: str) -> set[str]:
@@ -84,12 +81,16 @@ def verify_citation(cite: str, work_dir: str | None = None) -> tuple[bool, str]:
     return False, f"unrecognized citation format: {c!r}"
 
 
+def _has_table(work_dir: str, stem: str) -> bool:
+    return any(os.path.exists(os.path.join(work_dir, f"{stem}.{ext}")) for ext in ("csv", "xlsx"))
+
+
 def _build_baselines(work_dir: str) -> dict:
-    sub_ids = [r["submittal_id"] for r in read_table("submittals")] if os.path.exists(os.path.join(work_dir, "submittals.csv")) else []
+    sub_ids = [r["submittal_id"] for r in read_table("submittals")] if _has_table(work_dir, "submittals") else []
     sched_items = specialists.schedule_risk({"submittal_ids": sub_ids})["items"] if sub_ids else []
-    short_items = specialists.delivery_shortfall({})["items"] if os.path.exists(os.path.join(work_dir, "purchase_orders.csv")) else []
-    quotes = read_table("quotes") if os.path.exists(os.path.join(work_dir, "quotes.csv")) else []
-    spec_items = specialists.spec_compliance({"package_id": ""})["items"] if quotes and os.path.exists(os.path.join(work_dir, "specs.csv")) else []
+    short_items = specialists.delivery_shortfall({})["items"] if _has_table(work_dir, "purchase_orders") else []
+    quotes = read_table("quotes") if _has_table(work_dir, "quotes") else []
+    spec_items = specialists.spec_compliance({"package_id": ""})["items"] if quotes and _has_table(work_dir, "specs") else []
     bid_items = specialists.bid_and_lead_time({"package_id": ""})["items"] if quotes else []
     return {
         "schedule": {it["submittal_id"]: it for it in sched_items},

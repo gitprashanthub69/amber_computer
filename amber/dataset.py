@@ -5,13 +5,14 @@ All vendors, emails, people, phones, and numbers are 100% invented synthetic dat
 by sampling promised vs actual completion durations around category baselines plus vendor bias.
 `ground_truth.json`: written for eval harness & tests only -- never read by the agent or specialists."""
 import csv
+import datetime as dt
 import json
 import os
 import random
 import re
 import shutil
 import sys
-from . import config
+from . import config, ingest
 
 TABLE_HEADERS = {
     "submittals": [
@@ -281,20 +282,96 @@ def _compute_ground_truth(sub_rows, sched_rows, po_rows, del_rows, sc_events, ex
     }
 
 
-def build(dest: str, seed: int | None = None, size: str = "fixed"):
+def _messify_dir(dest: str, seed: int = 0):
+    """Rewrite CSVs in dest with renamed synonym headers, mixed date formats, fuzzy vendors, blanks & dupes."""
+    renames = {
+        "submittals": {"submittal_id": "Sub_ID", "package": "Equipment_Package", "spec_section": "CSI_Section",
+                       "vendor": "Supplier", "vendor_email": "Contact_Email", "due_date": "Target_Date",
+                       "status": "Review_Status", "activity_id": "Sched_ID", "lead_time_days": "Fab_Lead_Days"},
+        "schedule": {"activity_id": "Act_ID", "activity": "Task_Name", "needed_on_site": "ROS_Date",
+                     "float_days": "Total_Float", "critical": "Crit"},
+        "purchase_orders": {"po_id": "PO_Number", "line": "Line_No", "item": "Part", "vendor": "Vendor_Name",
+                            "qty_ordered": "Order_Qty", "uom": "Unit", "needed_on_site": "Delivery_Due"},
+        "deliveries": {"delivery_id": "GRN", "po_id": "PO_Ref", "line": "PO_Line", "qty_received": "Rcvd_Qty",
+                       "date": "Rcvd_Date", "signed_by": "Receiver", "note": "Damage_Note"},
+    }
+    vendor_alias = {
+        "Voltera Switchgear Co.": "VOLTERA SWGR Co.",
+        "Northwind Cooling": "Northwind Cooling Inc.",
+        "Ironpeak Power": "IRONPEAK PWR",
+        "Halcyon Power Systems": "Halcyon Pwr Sys",
+        "Calder Airflow": "Calder Airflow Co",
+        "Brightline Fire Systems": "Brightline Fire Sys.",
+        "Meridian Busway": "MERIDIAN BUSWAY",
+        "Kestrel Controls": "Kestrel Ctrls",
+    }
+
+    def _messy_date(iso_str: str, idx: int) -> str:
+        if not iso_str:
+            return ""
+        d = dt.date.fromisoformat(iso_str)
+        mode = idx % 4
+        if mode == 0:
+            return d.strftime("%d/%m/%y")
+        if mode == 1:
+            txt = d.strftime("%d-%b") if d.year == config.START.year else d.strftime("%d-%b-%Y")
+            return txt[1:] if txt.startswith("0") else txt
+        if mode == 2:
+            return str((d - dt.date(1899, 12, 30)).days)
+        return iso_str
+
+    for tname, col_map in renames.items():
+        path = os.path.join(dest, f"{tname}.csv")
+        if not os.path.exists(path):
+            continue
+        with open(path, encoding="utf-8", newline="") as f:
+            rows = list(csv.DictReader(f))
+        if not rows:
+            continue
+        orig_cols = list(rows[0].keys())
+        new_cols = [col_map.get(c, c) for c in orig_cols]
+        if tname == "submittals":
+            new_cols.append("cost_code")
+        out_rows = []
+        for idx, r in enumerate(rows):
+            nr = {}
+            for oc in orig_cols:
+                nc = col_map.get(oc, oc)
+                val = r[oc]
+                if oc == "vendor" and val in vendor_alias:
+                    val = vendor_alias[val]
+                elif oc in ("due_date", "needed_on_site", "date", "po_date") and val:
+                    val = _messy_date(val, idx)
+                nr[nc] = val
+            if tname == "submittals":
+                nr["cost_code"] = f"CC-{100 + idx}"
+            out_rows.append(nr)
+        with open(path, "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=new_cols)
+            w.writeheader()
+            w.writerows(out_rows)
+            if tname == "deliveries" and out_rows:
+                w.writerow({c: "" for c in new_cols})
+                w.writerow(out_rows[0])
+
+
+def build(dest: str, seed: int | None = None, size: str = "fixed", messy: bool = False):
     """Generate synthetic Project Alpha CSVs, scenario.json, history.csv, and hidden ground_truth.json.
 
     Defaults (`seed=None, size='fixed'`) preserve the canonical fixed Project Alpha dataset used by
     existing tests and the demo. Pass `seed=<int>` or `size in ('small', 'medium', 'large')` for a
-    parametric dataset (~18 / ~60 / ~200 submittals) with edge cases and unlabeled injection variants."""
+    parametric dataset (~18 / ~60 / ~200 submittals) with edge cases and unlabeled injection variants.
+    Pass `messy=True` to rewrite headers and values with realistic spreadsheet inconsistencies."""
     os.makedirs(dest, exist_ok=True)
     if seed is None and size == "fixed":
         _build_fixed(dest)
-        return
-    rng = random.Random(0 if seed is None else seed)
-    counts = {"small": 18, "medium": 60, "large": 200, "fixed": 18}
-    n_subs = counts.get(size, 18)
-    _build_parametric(dest, rng, n_subs, size)
+    else:
+        rng = random.Random(0 if seed is None else seed)
+        counts = {"small": 18, "medium": 60, "large": 200, "fixed": 18}
+        n_subs = counts.get(size, 18)
+        _build_parametric(dest, rng, n_subs, size)
+    if messy:
+        _messify_dir(dest, seed=0 if seed is None else seed)
 
 
 def _build_fixed(dest: str):
@@ -466,9 +543,8 @@ def _build_parametric(dest: str, rng: random.Random, n_subs: int, size_label: st
 
 
 def read_table(name: str) -> list[dict]:
-    """Read a CSV table from active workspace, attaching 1-based CSV row index `_row`."""
-    with open(os.path.join(config.work(), f"{name}.csv"), encoding="utf-8") as f:
-        return [{**r, "_row": i + 2} for i, r in enumerate(csv.DictReader(f))]
+    """Read a CSV/XLSX table via robust ingestion, normalizing headers/dates/vendors and attaching `_row`."""
+    return ingest.load_table(name, config.work())
 
 
 def write_table(name: str, rows: list[dict], fieldnames: list[str] | None = None):
@@ -493,11 +569,40 @@ def write_table(name: str, rows: list[dict], fieldnames: list[str] | None = None
             w.writerows(cleaned)
 
 
-def reset_workspace(seed: int | None = None, size: str = "fixed"):
-    """Delete and rebuild the active workspace from synthetic seed data."""
+def seed_from_dir(data_dir: str, dest: str | None = None) -> str:
+    """Copy workspace data files (excluding hidden ground_truth.json) from data_dir into dest."""
+    target = dest or config.work()
+    if os.path.abspath(data_dir) == os.path.abspath(target):
+        return target
+    shutil.rmtree(target, ignore_errors=True)
+    os.makedirs(target, exist_ok=True)
+    for fn in os.listdir(data_dir):
+        if fn == "ground_truth.json":
+            continue
+        src = os.path.join(data_dir, fn)
+        if os.path.isfile(src) and (fn.endswith((".csv", ".xlsx", ".jsonl")) or fn == "scenario.json"):
+            shutil.copyfile(src, os.path.join(target, fn))
+    if not os.path.exists(os.path.join(target, "inbox.jsonl")):
+        with open(os.path.join(target, "inbox.jsonl"), "w", encoding="utf-8"):
+            pass
+    return target
+
+
+def reset_workspace(seed: int | None = None, size: str = "fixed", messy: bool = False, data_dir: str | None = None):
+    """Delete and rebuild the active workspace from synthetic seed data or an input data_dir."""
+    if data_dir:
+        seed_from_dir(data_dir, config.work())
+        return
     shutil.rmtree(config.work(), ignore_errors=True)
-    build(config.work(), seed=seed, size=size)
+    build(config.work(), seed=seed, size=size, messy=messy)
 
 
 if __name__ == "__main__":
-    build(sys.argv[1] if len(sys.argv) > 1 else "data")
+    import argparse
+    ap = argparse.ArgumentParser(description="Generate synthetic Project Alpha dataset.")
+    ap.add_argument("dest", nargs="?", default="data")
+    ap.add_argument("--seed", type=int, default=None)
+    ap.add_argument("--size", default="fixed", choices=["fixed", "small", "medium", "large"])
+    ap.add_argument("--messy", action="store_true")
+    args = ap.parse_args()
+    build(args.dest, seed=args.seed, size=args.size, messy=args.messy)

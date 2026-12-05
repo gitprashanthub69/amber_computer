@@ -20,10 +20,13 @@ _ensure_ready()
 
 
 @mcp.tool()
-def run_job(goal: str, job_id: int = 0, planner: str = "auto") -> dict:
+def run_job(goal: str, job_id: int = 0, planner: str = "auto", data_dir: str = "") -> dict:
     """Start (or resume with job_id) a construction procurement job described in plain English.
+    Optional data_dir seeds the workspace from a custom CSV/XLSX directory for fresh jobs.
     Returns structured JSON with confidence, sources, plan, findings, needs_human, and pending_approvals.
     Irreversible actions (sending email) are queued until approve_action is called."""
+    if data_dir and not job_id:
+        dataset.reset_workspace(data_dir=data_dir)
     _ensure_ready()
     ag = Agent(partial(make_planner, planner))
     return ag.run(job_id or ag.start_job(goal))

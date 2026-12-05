@@ -107,7 +107,7 @@ def delivery_shortfall(p):
         got = [d for d in dels if (d["po_id"], str(d["line"])) == key]
         rec = sum(int(d["qty_received"]) for d in got)
         short = info["ordered"] - rec
-        due = config.day_of(info["needed"]) <= today
+        due = bool(info["needed"]) and config.day_of(info["needed"]) <= today
         srcs = [f"purchase_orders.csv:row {x['_row']}" for x in info["rows"]] + [f"deliveries.csv:row {d['_row']}" for d in got]
         if short > 0 and (got or due):
             items.append({"po_id": r["po_id"], "line": str(r["line"]), "item": r["item"], "vendor": r["vendor"],

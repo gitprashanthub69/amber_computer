@@ -10,13 +10,16 @@ def main():
     render.ensure_utf8_stdio()
     ap = argparse.ArgumentParser(prog="amber")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("reset")
+    rs = sub.add_parser("reset")
+    rs.add_argument("--data-dir", default=None)
+    rs.add_argument("--messy", action="store_true")
     sub.add_parser("jobs")
     r = sub.add_parser("run")
     r.add_argument("goal")
     r.add_argument("--job", type=int)
     r.add_argument("--planner", default="auto", choices=["auto", "offline", "llm"])
     r.add_argument("--crash-after", type=int, default=None)
+    r.add_argument("--data-dir", default=None)
     r.add_argument("--json", action="store_true", help="Print raw JSON report instead of brief")
     sub.add_parser("plan").add_argument("job", type=int)
     sub.add_parser("status").add_argument("job", type=int)
@@ -37,11 +40,13 @@ def main():
     a = ap.parse_args()
     state.init()
     if a.cmd == "reset":
-        dataset.reset_workspace(); state.init(); print("workspace reset (day 0)")
+        dataset.reset_workspace(messy=a.messy, data_dir=a.data_dir); state.init(); print("workspace reset (day 0)")
     elif a.cmd == "jobs":
         print(json.dumps([{"id": j["id"], "status": j["status"], "planner": j["planner"], "goal": j["goal"]}
                           for j in state.list_jobs()], indent=1))
     elif a.cmd == "run":
+        if a.data_dir and not a.job:
+            dataset.reset_workspace(data_dir=a.data_dir); state.init()
         ag = Agent(partial(make_planner, a.planner), crash_after=a.crash_after)
         job = a.job or ag.start_job(a.goal)
         rep = ag.run(job)

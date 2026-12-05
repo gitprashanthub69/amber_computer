@@ -1,0 +1,19 @@
+Sub_ID,Equipment_Package,CSI_Section,Supplier,Contact_Email,Target_Date,Review_Status,Sched_ID,review_days,Fab_Lead_Days,eta,notes,revision,date_submitted,date_returned,reviewer,contact_name,vendor_phone,cost_code
+SUB-001,Switchgear 480V,26 13 00,VOLTERA SWGR Co.,submittals@voltera-switchgear.example,16/11/26,Pending,ACT-010,14,150,,,Rev 0,2026-11-13,,A. Patel,P. Mehta,555-0192,CC-100
+SUB-002,Chiller,23 64 16,Northwind Cooling Inc.,submittals@northwind-cooling.example,19-Nov,Pending,ACT-020,14,210,,,Rev 0,2026-11-16,,J. Reyes,R. Chen,555-0194,CC-101
+SUB-003,Standby Generator,26 32 13,IRONPEAK PWR,submittals@ironpeak-power.example,46347,Pending,ACT-030,14,240,,,Rev 0,2026-11-18,,M. Brooks,P. Mehta,555-0142,CC-102
+SUB-004,UPS Modules,26 33 53,Halcyon Pwr Sys,submittals@halcyon-power-systems.example,2026-11-22,Pending,ACT-040,14,160,,,Rev 0,2026-11-19,,K. Nair,L. Kim,555-0197,CC-103
+SUB-005,CRAH Units,23 81 23,Calder Airflow Co,submittals@calder-airflow.example,23/11/26,Pending,ACT-050,10,90,,,Rev 0,2026-11-20,,A. Patel,N. Vance,555-0193,CC-104
+SUB-006,Fire Pump,21 30 00,Brightline Fire Sys.,submittals@brightline-fire-systems.example,11-Nov,Pending,ACT-060,10,70,,,Rev 0,2026-11-08,,J. Reyes,P. Mehta,555-0196,CC-105
+SUB-007,Busway,26 25 00,MERIDIAN BUSWAY,submittals@meridian-busway.example,46349,Pending,ACT-070,10,60,,,Rev 0,2026-11-20,,M. Brooks,T. Okafor,555-0146,CC-106
+SUB-008,BMS Controllers,25 50 00,Kestrel Ctrls,submittals@kestrel-controls.example,2026-11-20,Pending,ACT-080,10,,,,Rev 0,2026-11-17,,K. Nair,P. Mehta,555-0194,CC-107
+SUB-009,Transformer,26 12 19,VOLTERA SWGR Co.,submittals@voltera-switchgear.example,28/11/26,Pending,ACT-015,14,180,,,Rev 0,2026-11-25,,A. Patel,P. Mehta,555-0192,CC-108
+SUB-010,PDUs,26 27 00,Halcyon Pwr Sys,submittals@halcyon-power-systems.example,6-Dec,Pending,ACT-045,10,75,,,Rev 0,,,J. Reyes,L. Kim,555-0197,CC-109
+SUB-011,Cable Tray,26 05 36,MERIDIAN BUSWAY,submittals@meridian-busway.example,46327,Approved,ACT-011,7,45,,,Rev 1,2026-10-29,2026-11-03,M. Brooks,T. Okafor,555-0146,CC-110
+SUB-012,Plumbing Valves,22 05 23,Calder Airflow Co,submittals@calder-airflow.example,2026-11-11,Received,ACT-012,7,30,,,Rev 1,2026-11-08,2026-11-13,K. Nair,N. Vance,555-0193,CC-111
+SUB-013,Lighting,26 51 00,Kestrel Ctrls,submittals@kestrel-controls.example,11/12/26,Pending,ACT-013,7,55,,,Rev 0,,,A. Patel,P. Mehta,555-0194,CC-112
+SUB-014,Fire Alarm,28 31 00,Brightline Fire Sys.,submittals@brightline-fire-systems.example,29-Nov,Pending,ACT-061,10,60,,,Rev 0,2026-11-26,,J. Reyes,P. Mehta,555-0196,CC-113
+SUB-015,Grounding,26 05 26,VOLTERA SWGR Co.,submittals@voltera-switchgear.example,46317,Approved,ACT-014,7,20,,,Rev 1,2026-10-19,2026-10-24,M. Brooks,P. Mehta,555-0192,CC-114
+SUB-016,Pipe Insulation,22 07 19,Northwind Cooling Inc.,submittals@northwind-cooling.example,2026-12-21,Pending,ACT-021,7,35,,,Rev 0,,,K. Nair,R. Chen,555-0194,CC-115
+SUB-017,Cooling Tower,23 65 00,Calder Airflow Co,submittals@calder-airflow.example,22/11/26,Pending,ACT-025,14,140,,,Rev 0,2026-11-19,,A. Patel,N. Vance,555-0193,CC-116
+SUB-018,Louvers,23 37 13,Calder Airflow Co,submittals@calder-airflow.example,30-Nov,Pending,ACT-051,7,50,,,Rev 0,2026-11-27,,J. Reyes,N. Vance,555-0193,CC-117

@@ -657,3 +657,83 @@ def test_multi_package_conductor_chiller_and_gen(ws):
         lambda p: (True, "ok"),
     )
     assert rep_gen["recommended_award"]["quote_id"] == "Q-22"
+
+
+def test_messy_ingestion_xlsx_equivalence_and_llm_fallback(ws, tmp_path, monkeypatch):
+    import zipfile
+    from amber import ingest
+
+    # 1) Date normalization (ISO, DD/MM/YY, "5-Dec", Excel serial) + fuzzy vendor + header mapping
+    assert ingest.normalize_date("2026-12-05") == "2026-12-05"
+    assert ingest.normalize_date("05/12/26") == "2026-12-05"
+    assert ingest.normalize_date("5-Dec") == "2026-12-05"
+    assert ingest.normalize_date("46361") == "2026-12-05"
+    assert ingest.normalize_date("N/A") == ""
+
+    v1, c1, _ = ingest.normalize_vendor("VOLTERA SWGR Co.")
+    v2, c2, _ = ingest.normalize_vendor("Voltera Switchgear")
+    assert v1 == "Voltera Switchgear Co." and c1 >= 0.85
+    assert v2 == "Voltera Switchgear Co." and c2 >= 0.85
+
+    hmap, hlogs, unmapped = ingest.map_headers(
+        ["Sub_ID", "Supplier", "Mystery_ETA_Col", "Strange_Extra"],
+        "submittals",
+        llm_mapper=lambda unm, missing, tbl: {"Mystery_ETA_Col": "eta"},
+    )
+    assert hmap["Sub_ID"] == "submittal_id" and hmap["Mystery_ETA_Col"] == "eta"
+    assert unmapped == ["Strange_Extra"]
+    assert any(l["method"] == "synonym" for l in hlogs) and any(l["method"] == "llm_fallback" for l in hlogs)
+
+    # 2) Pure-stdlib minimal XLSX ingestion check
+    xdir = tmp_path / "xlsx_dir"
+    xdir.mkdir()
+    xlsx_path = xdir / "schedule.xlsx"
+    sheet_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+        '<row r="1">'
+        '<c r="A1" t="inlineStr"><is><t>Act_ID</t></is></c>'
+        '<c r="B1" t="inlineStr"><is><t>Task_Name</t></is></c>'
+        '<c r="C1" t="inlineStr"><is><t>ROS_Date</t></is></c>'
+        '<c r="D1" t="inlineStr"><is><t>Total_Float</t></is></c>'
+        '<c r="E1" t="inlineStr"><is><t>Crit</t></is></c>'
+        '</row>'
+        '<row r="2">'
+        '<c r="A2" t="inlineStr"><is><t>ACT-900</t></is></c>'
+        '<c r="B2" t="inlineStr"><is><t>Set Test Gear</t></is></c>'
+        '<c r="C2" t="inlineStr"><is><t>05/12/26</t></is></c>'
+        '<c r="D2"><v>5</v></c>'
+        '<c r="E2" t="inlineStr"><is><t>Y</t></is></c>'
+        '</row></sheetData></worksheet>'
+    )
+    with zipfile.ZipFile(xlsx_path, "w") as zf:
+        zf.writestr("xl/worksheets/sheet1.xml", sheet_xml)
+    xrows = ingest.load_table("schedule", str(xdir))
+    assert len(xrows) == 1 and xrows[0]["activity_id"] == "ACT-900" and xrows[0]["needed_on_site"] == "2026-12-05"
+
+    # 3) Clean vs messy data_alt/ equivalence with zero code changes
+    clean_dir = tmp_path / "clean_data"
+    alt_dir = tmp_path / "data_alt"
+    dataset.build(str(clean_dir))
+    dataset.build(str(alt_dir), messy=True)
+
+    ws_clean = tmp_path / "ws_clean"
+    monkeypatch.setenv("AMBER_WORK", str(ws_clean))
+    dataset.reset_workspace(data_dir=str(clean_dir)); state.init()
+    rep_clean_a = Agent(OfflinePlanner).run_until_settled(Agent(OfflinePlanner).start_job(GOAL), lambda p: (True, "ok"))
+    rep_clean_b = Agent(OfflinePlanner).run_until_settled(Agent(OfflinePlanner).start_job("Check deliveries vs POs"), lambda p: (True, "ok"))
+
+    ws_alt = tmp_path / "ws_alt"
+    monkeypatch.setenv("AMBER_WORK", str(ws_alt))
+    dataset.reset_workspace(data_dir=str(alt_dir)); state.init()
+    rep_alt_a = Agent(OfflinePlanner).run_until_settled(Agent(OfflinePlanner).start_job(GOAL), lambda p: (True, "ok"))
+    rep_alt_b = Agent(OfflinePlanner).run_until_settled(Agent(OfflinePlanner).start_job("Check deliveries vs POs"), lambda p: (True, "ok"))
+
+    assert [(r["submittal_id"], r["level"], r["slack_days"]) for r in rep_clean_a["schedule_risks"]] == [
+        (r["submittal_id"], r["level"], r["slack_days"]) for r in rep_alt_a["schedule_risks"]
+    ]
+    assert [(s["po_id"], s["line"], s["short_by"]) for s in rep_clean_b["shortages"]] == [
+        (s["po_id"], s["line"], s["short_by"]) for s in rep_alt_b["shortages"]
+    ]
+    assert (ws_alt / "ingestion_log.json").exists()
+    assert any("cost_code" in h for h in rep_alt_a["needs_human"])
