@@ -1,7 +1,7 @@
 import asyncio, json, os, sys, types
 import pytest
-from amber import dataset, state, events
-from amber.agent import Agent, SimulatedCrash
+from amber import dataset, state, events, verifier
+from amber.agent import Agent, SimulatedCrash, export_log
 from amber.planner import OfflinePlanner, LLMPlanner
 from amber.tools import TOOLS
 
@@ -215,6 +215,67 @@ def test_llm_nudges_when_model_outputs_plain_text_instead_of_finish_job(ws):
     assert rep["summary"] == "structured ok"
     assert len(rep["findings"]) == 1
     assert "model stopped without calling finish_job" not in rep["needs_human"]
+
+
+def test_verifier_catches_fake_source_wrong_number_and_missing_confidence(ws):
+    bad_report = {
+        "sources": ["submittals.csv:row 2", "submittals.csv:row 999", "nonexistent.csv:row 2"],
+        "confidence": 0.95,
+        "findings": [
+            {
+                "item": "SUB-001",
+                "detail": "ok",
+                "confidence": 0.9,
+                "sources": ["submittals.csv:row 999"],
+            },
+            {
+                "item": "PO-1001 line 2",
+                "po_id": "PO-1001",
+                "line": "2",
+                "ordered": 12,
+                "received": 10,
+                "short_by": 99,  # wrong: actual short_by is 2
+                "confidence": 0.95,
+                "sources": ["purchase_orders.csv:row 3", "deliveries.csv:row 3"],
+            },
+            {
+                "item": "Missing conf finding",
+                "detail": "no confidence or sources",
+                "sources": [],
+            },
+        ],
+        "schedule_risks": [
+            {
+                "submittal_id": "SUB-004",
+                "package": "UPS Modules",
+                "level": "delays_activity",
+                "slack_days": 50,  # wrong: actual is +4 on day 0
+                "confidence": 0.9,
+                "sources": ["submittals.csv:row 5", "schedule.csv:row 5"],
+            }
+        ],
+        "needs_human": [],
+    }
+    res = verifier.verify_report(bad_report)
+    v = res["verification"]
+    assert v["verifier_version"] == "1"
+    assert len(v["failed"]) >= 5
+    assert bad_report["confidence"] <= 0.4
+    assert all(f["confidence"] <= 0.4 for f in bad_report["findings"])
+    assert bad_report["schedule_risks"][0]["confidence"] <= 0.4
+    joined = " | ".join(bad_report["needs_human"])
+    assert "row 999" in joined and "short_by=99" in joined and "missing or invalid confidence" in joined and "slack_days=50" in joined
+
+
+def test_verifier_wired_into_agent_and_logged(ws):
+    ag = Agent(OfflinePlanner); job = ag.start_job(GOAL)
+    rep = ag.run_until_settled(job, lambda p: (True, "ok"))
+    assert "verification" in rep
+    assert rep["verification"]["verifier_version"] == "1"
+    assert rep["verification"]["failed"] == []
+    assert rep["verification"]["passed"] == rep["verification"]["checked"]
+    log = export_log(job)
+    assert any(a["tool"] == "verify_report" and a["status"] == "done" and a["sources"] for a in log)
 
 
 def test_mcp_server_stdio_end_to_end(ws):

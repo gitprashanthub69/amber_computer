@@ -1,6 +1,6 @@
 """Agent loop: plan -> execute (guarded) -> observe -> repeat. State lives in SQLite, so any run can resume."""
 import json, os
-from . import config, state
+from . import config, state, verifier
 from .tools import TOOLS, TransientToolError
 from .planner import LLMPlanner, OfflinePlanner
 
@@ -40,7 +40,7 @@ class Agent:
                 parts.append(f"  - {s['step_key']} [{s['status']}]: {s['title']}{note}")
         rows = state.list_actions(job_id)
         if rows:
-            kept = [a for a in rows if a["tool"] not in ("read_inbox", "read_table", "search_records")]
+            kept = [a for a in rows if a["tool"] not in ("read_inbox", "read_table", "search_records", "verify_report")]
             tail_reads = [a for a in rows[-8:] if a["tool"] in ("read_inbox", "read_table", "search_records")]
             shown = sorted({a["id"]: a for a in (kept[-30:] + tail_reads)}.values(), key=lambda x: x["id"])
             parts.append(f"Saved actions ({len(rows)} total; showing {len(shown)} key/recent):")
@@ -105,9 +105,23 @@ class Agent:
             self._save_job_usage(job_id)
         report = report or {"summary": "step limit reached", "needs_human": ["job did not finish"]}
         final = self._build_final_report(job_id, job, report)
+        self._verify_and_log(job_id, final)
         pend = final["pending_approvals"]
         state.update_job(job_id, status="waiting_approval" if pend else "done", report=final)
         return final
+
+    def _verify_and_log(self, job_id, final):
+        """Run deterministic verifier on the final report and log the run in SQLite actions."""
+        res = verifier.verify_report(final)
+        act, _ = state.new_action(
+            job_id,
+            "verify_report",
+            {"job_id": job_id, "as_of_day": final.get("as_of_day", state.day())},
+            "verify citations, recomputed specialist numbers, and confidence/source completeness",
+            key_args=None,
+        )
+        state.update_action(act["id"], status="done", result=res["verification"], sources=res["valid_sources"])
+        final["action_counts"]["done"] = final["action_counts"].get("done", 0) + 1
 
     def _save_job_usage(self, job_id):
         u = getattr(self.planner, "usage", None)

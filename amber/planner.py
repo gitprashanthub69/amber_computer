@@ -123,7 +123,7 @@ class LLMPlanner:
         self.provider = provider or ("anthropic" if client is not None else (config.resolve_provider() or "anthropic"))
         self.model = model or config.model_for(self.provider)
         self.tools = [{"name": t.name, "description": t.description, "input_schema": t.schema}
-                      for t in TOOLS.values()] + [FINISH]
+                      for t in TOOLS.values() if t.name != "verify_report"] + [FINISH]
         self.usage = {
             "provider": self.provider,
             "model": self.model,

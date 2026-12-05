@@ -169,3 +169,9 @@ def call_specialist(name, input):
     out = SPECIALISTS[name]["fn"](input)
     srcs = [s for it in out.get("items", []) + out.get("unmatched_deliveries", []) for s in it.get("sources", [])]
     return {"data": out, "sources": sorted(set(srcs))}
+
+
+@register("verify_report", "Verify report citations, recomputed specialist numbers, confidence, and sources.",
+          {"job_id": {"type": "integer"}, "as_of_day": {"type": "integer"}}, ["job_id"])
+def verify_report_tool(job_id, as_of_day=0):
+    raise RuntimeError("verify_report must be executed via Agent._verify_and_log")

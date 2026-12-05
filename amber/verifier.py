@@ -1,0 +1,247 @@
+"""Deterministic output verifier: checks citations, recomputes specialist numbers, and enforces confidence/sources."""
+import csv
+import json
+import os
+import re
+from . import config, state, specialists
+from .dataset import read_table
+
+VERIFIER_VERSION = "1"
+ROW_RE = re.compile(r"^([A-Za-z0-9_.-]+\.csv):row\s+(\d+)$")
+ROWS_RE = re.compile(r"^([A-Za-z0-9_.-]+\.csv):rows\s+(\d+)-(\d+)$")
+INBOX_RE = re.compile(r"^inbox\.jsonl:([A-Za-z0-9_-]+)$")
+SUB_ID_RE = re.compile(r"\b(SUB-\d+)\b")
+PO_ID_RE = re.compile(r"\b(PO-\d+)\b")
+QUOTE_ID_RE = re.compile(r"\b(Q-\d+)\b")
+SLACK_TEXT_RE = re.compile(r"slack(?:\s*:|\s+of)?\s*(-?\d+)\s*d(?:ay)?s?", re.I)
+SHORT_TEXT_RE = re.compile(r"short(?:fall)?(?:\s+by|\s+of)?\s*(\d+)\b", re.I)
+ORD_REC_RE = re.compile(r"ordered\s+(\d+)\s*,\s*received\s+(\d+)", re.I)
+QUOTED_KAIC_RE = re.compile(r"quoted\s+(\d+(?:\.\d+)?)\s*kAIC", re.I)
+QUOTED_LEAD_RE = re.compile(r"quoted\s+(\d+)\s*d(?:ay)?s?\s+lead", re.I)
+
+
+def _csv_row_count(filename: str, work_dir: str) -> int | None:
+    path = os.path.join(work_dir, filename)
+    if not os.path.exists(path):
+        return None
+    with open(path) as f:
+        return sum(1 for _ in csv.DictReader(f))
+
+
+def _inbox_ids(work_dir: str) -> set[str]:
+    path = os.path.join(work_dir, "inbox.jsonl")
+    if not os.path.exists(path):
+        return set()
+    ids = set()
+    with open(path) as f:
+        for line in f:
+            if line.strip():
+                em = json.loads(line)
+                if em.get("day", 0) <= state.day():
+                    ids.add(str(em.get("id")))
+    return ids
+
+
+def verify_citation(cite: str, work_dir: str | None = None) -> tuple[bool, str]:
+    """Verify a single citation string against the active workspace files."""
+    if not isinstance(cite, str) or not cite.strip():
+        return False, f"empty or invalid citation {cite!r}"
+    c = cite.strip()
+    wd = work_dir or config.work()
+
+    m_row = ROW_RE.match(c)
+    if m_row:
+        fname, rnum = m_row.group(1), int(m_row.group(2))
+        n = _csv_row_count(fname, wd)
+        if n is None:
+            return False, f"cited file does not exist: {fname}"
+        if rnum < 2 or rnum > n + 1:
+            return False, f"cited row {rnum} out of bounds for {fname} (valid 2..{n + 1})"
+        return True, "ok"
+
+    m_rows = ROWS_RE.match(c)
+    if m_rows:
+        fname, a, b = m_rows.group(1), int(m_rows.group(2)), int(m_rows.group(3))
+        n = _csv_row_count(fname, wd)
+        if n is None:
+            return False, f"cited file does not exist: {fname}"
+        if a < 2 or b < a or b > n + 1:
+            return False, f"cited row range {a}-{b} out of bounds for {fname} (valid 2..{n + 1})"
+        return True, "ok"
+
+    m_in = INBOX_RE.match(c)
+    if m_in:
+        eid = m_in.group(1)
+        if eid not in _inbox_ids(wd):
+            return False, f"cited inbox email not found: {eid}"
+        return True, "ok"
+
+    return False, f"unrecognized citation format: {c!r}"
+
+
+def _build_baselines(work_dir: str) -> dict:
+    sub_ids = [r["submittal_id"] for r in read_table("submittals")] if os.path.exists(os.path.join(work_dir, "submittals.csv")) else []
+    sched_items = specialists.schedule_risk({"submittal_ids": sub_ids})["items"] if sub_ids else []
+    short_items = specialists.delivery_shortfall({})["items"] if os.path.exists(os.path.join(work_dir, "purchase_orders.csv")) else []
+    quotes = read_table("quotes") if os.path.exists(os.path.join(work_dir, "quotes.csv")) else []
+    spec_items = specialists.spec_compliance({"package_id": ""})["items"] if quotes and os.path.exists(os.path.join(work_dir, "specs.csv")) else []
+    bid_items = specialists.bid_and_lead_time({"package_id": ""})["items"] if quotes else []
+    return {
+        "schedule": {it["submittal_id"]: it for it in sched_items},
+        "shortages": {(it["po_id"], str(it["line"])): it for it in short_items},
+        "shortages_by_po": {it["po_id"]: it for it in short_items},
+        "quotes": {q["quote_id"]: q for q in quotes},
+        "spec": {it["quote_id"]: it for it in spec_items},
+        "bids": {it["quote_id"]: it for it in bid_items},
+    }
+
+
+def _check_numbers(item: dict, category: str, base: dict) -> list[str]:
+    errs = []
+    text = f"{item.get('item', '')} {item.get('detail', '')} {item.get('why', '')}"
+
+    # 1. Schedule risk numeric verification
+    sid = item.get("submittal_id")
+    if not sid:
+        m = SUB_ID_RE.search(str(item.get("item", "")))
+        if m:
+            sid = m.group(1)
+    if sid and sid in base["schedule"]:
+        exp = base["schedule"][sid]
+        if "slack_days" in item and item["slack_days"] is not None:
+            if exp.get("slack_days") is None or int(item["slack_days"]) != int(exp["slack_days"]):
+                errs.append(f"{sid}: reported slack_days={item['slack_days']} != recomputed {exp.get('slack_days')}")
+        if category == "schedule_risks" and item.get("level") and item["level"] != exp.get("level"):
+            errs.append(f"{sid}: reported level={item['level']!r} != recomputed {exp.get('level')!r}")
+        m_sl = SLACK_TEXT_RE.search(text)
+        if m_sl and exp.get("slack_days") is not None and int(m_sl.group(1)) != int(exp["slack_days"]):
+            errs.append(f"{sid}: text slack {m_sl.group(1)}d != recomputed {exp['slack_days']}d")
+    elif category == "schedule_risks" and sid:
+        errs.append(f"unknown submittal_id {sid!r} in schedule_risks")
+
+    # 2. Delivery shortage numeric verification
+    po_id = item.get("po_id")
+    line = item.get("line")
+    if not po_id:
+        m_po = PO_ID_RE.search(str(item.get("item", "")) + " " + str(item.get("detail", "")))
+        if m_po:
+            po_id = m_po.group(1)
+    if po_id:
+        exp = base["shortages"].get((po_id, str(line))) if line is not None else base["shortages_by_po"].get(po_id)
+        if category == "shortages" and not exp:
+            errs.append(f"shortage ({po_id}, line {line}) does not match recomputation")
+        elif exp:
+            for fld in ("ordered", "received", "short_by"):
+                if fld in item and item[fld] is not None and int(item[fld]) != int(exp[fld]):
+                    errs.append(f"{po_id} line {exp['line']}: {fld}={item[fld]} != recomputed {exp[fld]}")
+            m_sh = SHORT_TEXT_RE.search(text)
+            if m_sh and int(m_sh.group(1)) != int(exp["short_by"]):
+                errs.append(f"{po_id}: text short_by {m_sh.group(1)} != recomputed {exp['short_by']}")
+            m_or = ORD_REC_RE.search(text)
+            if m_or and (int(m_or.group(1)) != int(exp["ordered"]) or int(m_or.group(2)) != int(exp["received"])):
+                errs.append(f"{po_id}: text ordered/received ({m_or.group(1)}/{m_or.group(2)}) != recomputed ({exp['ordered']}/{exp['received']})")
+
+    # 3. Quote / spec / lead-time numeric verification
+    qid = item.get("quote_id")
+    if not qid:
+        m_q = QUOTE_ID_RE.search(str(item.get("item", "")) + " " + str(item.get("detail", "")))
+        if m_q:
+            qid = m_q.group(1)
+    if qid and qid in base["quotes"]:
+        q = base["quotes"][qid]
+        if "price_usd" in item and item["price_usd"] is not None and int(item["price_usd"]) != int(q["price_usd"]):
+            errs.append(f"{qid}: price_usd={item['price_usd']} != {q['price_usd']}")
+        if "quoted_lead_days" in item and item["quoted_lead_days"] is not None and int(item["quoted_lead_days"]) != int(q["quoted_lead_days"]):
+            errs.append(f"{qid}: quoted_lead_days={item['quoted_lead_days']} != {q['quoted_lead_days']}")
+        m_ka = QUOTED_KAIC_RE.search(text)
+        if m_ka:
+            exp_ka = specialists._first_number(q.get("short_circuit_kaic", ""))
+            if exp_ka is not None and float(m_ka.group(1)) != float(exp_ka):
+                errs.append(f"{qid}: quoted kAIC {m_ka.group(1)} != {exp_ka}")
+        m_ld = QUOTED_LEAD_RE.search(text)
+        if m_ld and int(m_ld.group(1)) != int(q["quoted_lead_days"]):
+            errs.append(f"{qid}: quoted lead {m_ld.group(1)}d != {q['quoted_lead_days']}d")
+
+    return errs
+
+
+def verify_report(report: dict, work_dir: str | None = None) -> dict:
+    """Verify report citations, confidence/sources completeness, and recomputed specialist numbers.
+    Mutates failing item confidences (capped at 0.4) and appends reasons to needs_human."""
+    wd = work_dir or config.work()
+    base = _build_baselines(wd)
+    failures = []
+    checked = 0
+    passed = 0
+    valid_sources = []
+
+    needs_human = list(report.get("needs_human") or [])
+
+    def add_human(msg: str):
+        if msg not in needs_human:
+            needs_human.append(msg)
+
+    # Verify top-level sources
+    for cite in list(report.get("sources") or []):
+        checked += 1
+        ok, reason = verify_citation(cite, wd)
+        if ok:
+            passed += 1
+            valid_sources.append(cite)
+        else:
+            failures.append({"scope": "report.sources", "citation": cite, "reason": reason})
+            add_human(f"Verifier flagged invalid top-level source {cite!r}: {reason}")
+
+    # Verify structured findings across all report sections
+    for cat in ("findings", "schedule_risks", "shortages", "conflicts"):
+        items = report.get(cat) or []
+        for idx, it in enumerate(items):
+            if not isinstance(it, dict):
+                continue
+            checked += 1
+            item_errs = []
+            label = it.get("item") or it.get("submittal_id") or it.get("po_id") or it.get("quote_id") or f"{cat}[{idx}]"
+
+            conf = it.get("confidence")
+            if not isinstance(conf, (int, float)) or isinstance(conf, bool) or not (0.0 <= float(conf) <= 1.0):
+                item_errs.append("missing or invalid confidence")
+
+            srcs = it.get("sources")
+            if not isinstance(srcs, list) or not srcs:
+                item_errs.append("missing non-empty sources list")
+            else:
+                for cite in srcs:
+                    ok, reason = verify_citation(cite, wd)
+                    if not ok:
+                        item_errs.append(f"invalid source {cite!r} ({reason})")
+                    else:
+                        valid_sources.append(cite)
+
+            item_errs.extend(_check_numbers(it, cat, base))
+
+            if item_errs:
+                cur_c = float(conf) if isinstance(conf, (int, float)) and not isinstance(conf, bool) else 0.4
+                it["confidence"] = round(min(cur_c, 0.4), 2)
+                reason_str = "; ".join(item_errs)
+                failures.append({"scope": f"{cat}[{idx}]", "item": label, "reason": reason_str})
+                add_human(f"Verifier flagged {label} ({cat}): {reason_str}")
+            else:
+                passed += 1
+
+    if failures:
+        cur_top = report.get("confidence")
+        top_c = float(cur_top) if isinstance(cur_top, (int, float)) and not isinstance(cur_top, bool) else 0.4
+        report["confidence"] = round(min(top_c, 0.4), 2)
+
+    report["needs_human"] = needs_human
+    verification = {
+        "checked": checked,
+        "passed": passed,
+        "failed": failures,
+        "verifier_version": VERIFIER_VERSION,
+    }
+    report["verification"] = verification
+    return {
+        "verification": verification,
+        "valid_sources": list(dict.fromkeys(valid_sources)),
+    }
