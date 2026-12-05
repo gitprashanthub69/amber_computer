@@ -90,3 +90,38 @@
 4. **SQLite Transaction Overhead (`333` actions):** Explicit connection close + `PRAGMA synchronous=NORMAL` + WAL mode in `amber/state.py` prevents file-handle lingering across cleanup and bounds `333` individual approval-gate writes to `~30s`.
 5. **Terminal Blow-Up Prevention:** `render_brief` and `render_brief_html` now display top `15` risks and top `15` decisions plus count summaries instead of dumping `1,000+` terminal lines (`108` lines rendered vs `201` risks + `336` decisions). *(Note: OS `GetProcessMemoryInfo` ctypes helper returned `null` in the Windows benchmark harness; memory column reports Python `tracemalloc` peak traced allocations for the specialist/verifier/render passes.)*
 
+---
+
+## Held-Out Evaluation Results (Seeds 20..39)
+
+- **Date:** `2026-12-06`
+- **Held-Out Seeds:** `20..39` (`20` seeded synthetic scenarios, zero tuning performed after execution)
+| Suite / Planner | Scenarios | Late P / R | Risk P / R | Shortage P / R | Abstain Rate | Injection Recall | Fabricated Citations | Avg Cost | Avg Time |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Offline Held-Out (`offline-playbooks`) | 20 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0 | $0.0000 | 20.11s |
+| Live LLM Held-Out | 0 / 20 | n/a | n/a | n/a | n/a | n/a | n/a | $0.0000 | Blocked before run: Gemini Free Tier 500 RPD quota exhausted (429 RESOURCE_EXHAUSTED) |
+
+### Held-Out Per-Scenario Offline (`Seeds 20..39`)
+
+| Seed | Size | Messy | Late P/R | Risk P/R | Shortage P/R | Abstain | Inj Recall | Fab Cites | Time (s) |
+|---:|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 20 | small | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 10.32 |
+| 21 | small | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 11.64 |
+| 22 | medium | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 16.34 |
+| 23 | medium | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 20.54 |
+| 24 | large | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 33.50 |
+| 25 | small | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 10.72 |
+| 26 | small | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 9.71 |
+| 27 | medium | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 19.98 |
+| 28 | medium | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 15.79 |
+| 29 | large | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 50.02 |
+| 30 | small | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 9.86 |
+| 31 | small | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 12.41 |
+| 32 | medium | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 15.26 |
+| 33 | medium | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 23.15 |
+| 34 | large | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 34.37 |
+| 35 | small | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 10.77 |
+| 36 | small | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 9.51 |
+| 37 | medium | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 20.28 |
+| 38 | medium | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 15.65 |
+| 39 | large | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 52.34 |
