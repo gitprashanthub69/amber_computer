@@ -21,5 +21,8 @@ dependencies = [
 [project.scripts]
 amber = "amber.cli:main"
 
+[tool.setuptools]
+py-modules = ["mcp_server"]
+
 [tool.setuptools.packages.find]
 include = ["amber*"]
