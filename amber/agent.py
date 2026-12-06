@@ -38,7 +38,12 @@ _SOURCE_COVERAGE_RULES = (
     },
     {
         "source": "purchase_orders_deliveries",
-        "patterns": (r"\bpurchase orders?\b", r"\bpos?\b", r"\bdeliver(?:y|ies)\b", r"\bshortages?\b", r"\bshortfalls?\b"),
+        "patterns": (
+            r"\bpurchase orders?\b", r"\bpos?\b", r"\bdeliver(?:y|ies)\b",
+            r"\bshortages?\b", r"\bshortfalls?\b", r"\bbackorder\w*\b",
+            r"\bundelivered\b", r"\bpartial\s+deliver", r"\breceiv(?:ing|ed)\b",
+            r"\bpacking\s+slips?\b",
+        ),
         "required_files": ("purchase_orders", "deliveries"),
         "satisfied_by_tools": (),
         "satisfied_by_specialists": ("delivery_shortfall",),
