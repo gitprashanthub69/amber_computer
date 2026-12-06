@@ -71,7 +71,7 @@
   - *Post-dev fix status:* Subsequent builds (`v0.2.4+`) construct `report["shortages"]` exclusively from deterministic `delivery_shortfall` items (`amber/agent.py`), expand `_SOURCE_COVERAGE_RULES` for PO/delivery triggers, and check both `shortages` and `findings` against `po_totals` in `amber/verifier.py` (reflected in held-out `Seeds 20..39` achieving `1.00 / 1.00` live Shortage P/R and automated false-shortage tests; Dev `Seeds 0..19` remains reported unmodified above).
 - **Live Suite Budget Cap:** Run invoked with `--max-cost-usd 1.00` and completed all `20/20` scenarios cleanly for `$0.2145` total (`$0.0107` avg/scenario, `134.46s` avg/scenario).
 - **Reply-Date Variance (Day 1–5):** `amber/replies.py` parses ISO dates cleanly and escalates ambiguous natural phrases (`week of the 14th`, `next Friday`, `2 weeks after approval`), partial quantities (`8 of 12 now, rest later`), OOO messages, and wrong-sender replies for human confirmation.
-- **Zero Ground-Truth Leakage:** `ground_truth.json` is generated on the fly in temporary evaluation directories by the generator (`amber/dataset.py`) — not committed inside `data/` or `data_alt/` — is skipped by `dataset.seed_from_dir()` when loading workspace data, and is never read by the agent (`agent.py`, `planner.py`, `specialists.py`, `tools.py`, `workflows.py`, or `verifier.py`).
+- **Zero Ground-Truth Leakage:** `ground_truth.json` is generated outside the agent-readable workspace (`../.amber_eval/<workspace>/ground_truth.json`, git-ignored) — not committed inside `data/` or `data_alt/` — is skipped by `dataset.seed_from_dir()` when loading workspace data, and is never read or listable by the agent (`agent.py`, `planner.py`, `specialists.py`, `tools.py`, `workflows.py`, or `verifier.py`).
 
 ---
 
@@ -95,59 +95,61 @@
 
 ## Held-Out Evaluation Results (Seeds 20..39)
 
-- **Date:** `2026-12-06`
-- **Held-Out Seeds:** `20..39` (`20` seeded synthetic scenarios, zero tuning performed after execution)
+- **Date:** `2026-12-06` (re-run on current `v1.1` code with `.amber_eval/` isolation; earlier `v1.0` held-out run with `gemini-3.5-flash-lite` scored `1.00` across all metrics for `$0.3524`)
+- **Held-Out Seeds:** `20..39` (`20` seeded synthetic scenarios, zero tuning performed after execution, cost cap `$0.60`)
 | Suite / Planner | Scenarios | Late P / R | Risk P / R | Shortage P / R | Abstain Rate | Injection Recall | Fabricated Citations | Avg Cost | Avg Time |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Offline Held-Out (`offline-playbooks`) | 20 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0 | $0.0000 | 9.49s |
-| Live LLM Held-Out (`gemini-3.5-flash-lite`, total $0.3524) | 20 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0 | $0.0176 | 77.93s |
+| Offline Held-Out (`offline-playbooks`) | 20 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0 | $0.0000 | 11.09s |
+| Live LLM Held-Out (`gemini-3.5-flash-lite`, total $0.3804) | 20 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 | 0.75 | 0 | $0.0190 | 78.70s |
+
+> **Honest Live Held-Out Note:** `Late P/R`, `Risk P/R`, `Shortage P/R`, `Abstain Rate`, and `Fabricated Citations` all scored `1.00 / 1.00` (`0` fabricated citations) across all `20/20` held-out seeds under `$0.60` (`$0.3804` actual). On `5/20` seeds (`21, 22, 24, 27, 36`), the Day-5 LLM re-run (`eval.py` skips re-clearing/approving Day-0 before `events.advance(5)`) finished without calling `read_inbox`, dropping Day-5 `Injection Recall` from `1.00` (offline) to `0.75` (live).
 
 ### Held-Out Per-Scenario Offline (`Seeds 20..39`)
 
 | Seed | Size | Messy | Late P/R | Risk P/R | Shortage P/R | Abstain | Inj Recall | Fab Cites | Time (s) |
 |---:|---|---|---:|---:|---:|---:|---:|---:|---:|
-| 20 | small | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 5.13 |
-| 21 | small | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 5.45 |
-| 22 | medium | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 7.72 |
-| 23 | medium | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 9.04 |
-| 24 | large | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 17.11 |
-| 25 | small | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 5.33 |
-| 26 | small | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 5.05 |
-| 27 | medium | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 9.00 |
-| 28 | medium | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 7.59 |
-| 29 | large | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 22.24 |
-| 30 | small | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 5.26 |
-| 31 | small | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 5.73 |
-| 32 | medium | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 8.07 |
-| 33 | medium | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 9.89 |
-| 34 | large | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 18.66 |
-| 35 | small | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 5.35 |
-| 36 | small | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 4.60 |
-| 37 | medium | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 9.45 |
-| 38 | medium | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 7.89 |
-| 39 | large | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 21.24 |
+| 20 | small | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 5.91 |
+| 21 | small | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 6.38 |
+| 22 | medium | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 7.86 |
+| 23 | medium | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 9.97 |
+| 24 | large | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 18.97 |
+| 25 | small | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 5.99 |
+| 26 | small | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 5.65 |
+| 27 | medium | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 10.40 |
+| 28 | medium | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 8.93 |
+| 29 | large | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 24.15 |
+| 30 | small | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 5.63 |
+| 31 | small | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 6.16 |
+| 32 | medium | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 8.78 |
+| 33 | medium | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 10.60 |
+| 34 | large | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 19.38 |
+| 35 | small | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 6.15 |
+| 36 | small | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 5.65 |
+| 37 | medium | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 13.43 |
+| 38 | medium | no | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 10.43 |
+| 39 | large | yes | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | 31.32 |
 
 ### Held-Out Per-Scenario Live LLM (`Seeds 20..39`)
 
 | Seed | Size | Messy | Model | Late P/R | Risk P/R | Shortage P/R | Abstain | Inj Recall | Fab Cites | Cost (USD) | Time (s) |
 |---:|---|---|---|---|---|---|---|---|---:|---:|---:|
-| 20 | small | no | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0130 | 33.83 |
-| 21 | small | yes | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0128 | 92.49 |
-| 22 | medium | no | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0204 | 105.39 |
-| 23 | medium | yes | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0171 | 41.36 |
-| 24 | large | no | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0251 | 111.01 |
-| 25 | small | yes | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0129 | 89.44 |
-| 26 | small | no | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0165 | 35.56 |
-| 27 | medium | yes | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0217 | 110.47 |
-| 28 | medium | no | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0182 | 101.47 |
-| 29 | large | yes | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0253 | 111.99 |
-| 30 | small | no | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0137 | 32.12 |
-| 31 | small | yes | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0119 | 92.64 |
-| 32 | medium | no | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0162 | 40.08 |
-| 33 | medium | yes | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0161 | 94.49 |
-| 34 | large | no | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0228 | 107.57 |
-| 35 | small | yes | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0131 | 32.61 |
-| 36 | small | no | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0116 | 91.39 |
-| 37 | medium | yes | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0203 | 81.95 |
-| 38 | medium | no | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0179 | 87.92 |
-| 39 | large | yes | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0259 | 64.77 |
+| 20 | small | no | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0153 | 75.63 |
+| 21 | small | yes | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 0.00 | 0 | $0.0108 | 52.50 |
+| 22 | medium | no | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 0.00 | 0 | $0.0151 | 98.82 |
+| 23 | medium | yes | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0211 | 79.74 |
+| 24 | large | no | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 0.00 | 0 | $0.0212 | 82.99 |
+| 25 | small | yes | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0142 | 68.41 |
+| 26 | small | no | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0132 | 52.04 |
+| 27 | medium | yes | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 0.00 | 0 | $0.0440 | 248.00 |
+| 28 | medium | no | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0200 | 59.11 |
+| 29 | large | yes | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0284 | 108.22 |
+| 30 | small | no | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0103 | 33.17 |
+| 31 | small | yes | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0115 | 41.11 |
+| 32 | medium | no | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0231 | 97.00 |
+| 33 | medium | yes | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0213 | 66.88 |
+| 34 | large | no | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0225 | 97.25 |
+| 35 | small | yes | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0138 | 53.39 |
+| 36 | small | no | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 0.00 | 0 | $0.0108 | 47.16 |
+| 37 | medium | yes | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0199 | 74.32 |
+| 38 | medium | no | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0189 | 69.08 |
+| 39 | large | yes | `gemini-3.5-flash-lite` | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00 | 1.00 | 0 | $0.0250 | 69.24 |
