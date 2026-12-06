@@ -1832,6 +1832,152 @@ def test_approvals_ui_busy_port_exits_nonzero_with_helpful_error(ws):
     assert "Traceback" not in combined
 
 
+def test_unseen_job1_next_14_days_window_verification_and_po_dates(ws):
+    from amber import specialists, verifier
+
+    events.advance(5)
+    # Ground truth on Day 5 (2026-12-06): only PO-1003 (2026-12-11) falls in next 14 days, and D-05 already delivered 8/8.
+    short_out = specialists.delivery_shortfall({})
+    assert all(it["needed_on_site"] < "2026-12-06" for it in short_out["items"])
+
+    bad_rep = {
+        "job_id": 91,
+        "goal": "Which purchase orders are due within the next 14 days with no delivery logged? Rank by schedule impact.",
+        "as_of_day": 5,
+        "as_of_date": "2026-12-06",
+        "summary": "The following purchase orders due within the last 14 days are short-delivered.",
+        "confidence": 0.9,
+        "sources": ["purchase_orders.csv:row 3", "purchase_orders.csv:row 7"],
+        "findings": [
+            {
+                "item": "PO-1001: Metering CT 800:5",
+                "detail": "short by 2 (needed 2026-11-26)",
+                "status": "shortage",
+                "confidence": 0.95,
+                "sources": ["purchase_orders.csv:row 3", "deliveries.csv:row 3"],
+            }
+        ],
+        "schedule_risks": [],
+        "shortages": [],
+        "conflicts": [],
+        "needs_human": [],
+    }
+    res_bad = verifier.verify_report(bad_rep, work_dir=str(ws))
+    assert any(f.get("scope") == "goal_semantics" for f in res_bad["verification"]["failed"])
+    assert bad_rep["confidence"] <= 0.4
+
+    good_rep = {
+        "job_id": 92,
+        "goal": "Which purchase orders are due within the next 14 days with no delivery logged? Rank by schedule impact.",
+        "as_of_day": 5,
+        "as_of_date": "2026-12-06",
+        "summary": "No purchase orders due in the next 14 days (2026-12-06 to 2026-12-20) have no delivery logged; PO-1003 (due 2026-12-11) already received D-05 (8/8). Past-due shortages exist on PO-1001 and PO-1004 from November.",
+        "confidence": 0.9,
+        "sources": ["purchase_orders.csv:row 5", "deliveries.csv:row 6"],
+        "findings": [
+            {
+                "item": "PO-1003 (2026-12-11)",
+                "detail": "Due within next 14 days; D-05 already logged 8/8 delivered.",
+                "status": "delivered",
+                "confidence": 0.95,
+                "sources": ["purchase_orders.csv:row 5", "deliveries.csv:row 6"],
+            }
+        ],
+        "schedule_risks": [],
+        "shortages": [],
+        "conflicts": [],
+        "needs_human": [],
+    }
+    res_good = verifier.verify_report(good_rep, work_dir=str(ws))
+    assert res_good["verification"]["failed"] == []
+
+
+def test_unseen_job3_pending_approval_rejects_draft_email_bypass(ws):
+    events.advance(5)
+    T = types.SimpleNamespace
+    use = lambda i, n, a: T(type="tool_use", id=i, name=n, input=a)
+    goal3 = "Which vendors have not replied to any chase email? Draft a polite final-notice email for each, pending my approval."
+
+    class DraftBypassLLM:
+        def __init__(self):
+            self.turns = [
+                [use("r1", "read_inbox", {}), use("r2", "read_table", {"table": "submittals"})],
+                [use("d1", "draft_email", {
+                    "to": "submittals@northwind-cooling.example",
+                    "subject": "FINAL NOTICE: SUB-002",
+                    "body": "Please respond.",
+                })],
+                [use("f1", "finish_job", {
+                    "summary": "Drafted final-notice email for Northwind Cooling (SUB-002) for user approval.",
+                    "confidence": 0.9,
+                    "sources": ["submittals.csv:row 3"],
+                    "findings": [{
+                        "item": "SUB-002",
+                        "detail": "Drafted final notice for approval.",
+                        "status": "Unresponsive",
+                        "confidence": 0.9,
+                        "sources": ["submittals.csv:row 3"],
+                    }],
+                })],
+            ]
+
+        def start(self, g, d, day): self.turns = list(self.turns)
+        def next(self):
+            t = self.turns.pop(0)
+            if t[0].name == "finish_job":
+                return ("finish", t[0].input)
+            return ("tools", [{"name": c.name, "args": c.input, "reason": "test"} for c in t])
+        def observe(self, results): pass
+        name = "mock-draft-bypass"
+
+    ag_bad = Agent(DraftBypassLLM)
+    rep_bad = ag_bad.run(ag_bad.start_job(goal3))
+    assert rep_bad["pending_approvals"] == []
+    assert any(f.get("scope") == "goal_semantics" for f in rep_bad["verification"]["failed"])
+    assert rep_bad["confidence"] <= 0.4
+
+    class ProperSendQueueLLM:
+        def __init__(self):
+            self.turns = [
+                [use("r1", "read_inbox", {}), use("r2", "read_table", {"table": "submittals"})],
+                [use("s1", "send_email", {
+                    "to": "submittals@northwind-cooling.example",
+                    "subject": "FINAL NOTICE: SUB-002",
+                    "body": "Please respond.",
+                    "submittal_id": "SUB-002",
+                    "round": 3,
+                })],
+                [use("f1", "finish_job", {
+                    "summary": "Queued final-notice email for Northwind Cooling (SUB-002) pending your approval.",
+                    "confidence": 0.9,
+                    "sources": ["submittals.csv:row 3"],
+                    "findings": [{
+                        "item": "SUB-002",
+                        "detail": "Queued final notice pending human approval.",
+                        "status": "pending_approval",
+                        "confidence": 0.9,
+                        "sources": ["submittals.csv:row 3"],
+                    }],
+                })],
+            ]
+
+        def start(self, g, d, day): self.turns = list(self.turns)
+        def next(self):
+            t = self.turns.pop(0)
+            if t[0].name == "finish_job":
+                return ("finish", t[0].input)
+            return ("tools", [{"name": c.name, "args": c.input, "reason": "test"} for c in t])
+        def observe(self, results): pass
+        name = "mock-send-queue"
+
+    ag_ok = Agent(ProperSendQueueLLM)
+    rep_ok = ag_ok.run(ag_ok.start_job(goal3))
+    assert len(rep_ok["pending_approvals"]) == 1
+    assert rep_ok["emails_sent_job"] == 0
+    assert rep_ok["verification"]["failed"] == []
+
+
+
 
 
 

@@ -9,7 +9,9 @@ All notable changes are recorded against verified code and test runs in this rep
 - `_wrap_comma_items` in `amber/render.py` to wrap out-of-scope risk summaries at whole-item boundaries within 100 columns (`51` tests passing).
 - Clean stdio startup banner (`"Amber MCP server ready (stdio, 8 tools); waiting for client"` on `stderr`), `KeyboardInterrupt` exit without stack traces in `mcp_server.py`, and MCP usage notes in `README.md` (`52` tests passing).
 - `_ApprovalsHTTPServer` in `amber/approvals.py` (`SO_EXCLUSIVEADDRUSE` on Windows) so `approvals-ui` prints `"Port <N> busy; try --port <N+1>"` and exits nonzero on occupied ports (`53` tests passing).
-- Clean verification summary in `docs/VERIFICATION.md` and refreshed offline examples under `outputs/examples/`.
+- Semantic goal verification in `amber/verifier.py` (`_check_goal_semantics`) and clearer approval/date-window instructions in `amber/tools.py` & `amber/planner.py`, rejecting `draft_email` bypasses of `"pending approval"` requests and date-window reversals (`next` -> `last`), backed by regression tests (`55` tests passing) and refreshed `outputs/unseen/` live results (`207/207` verified checks across 4 jobs, `4` pending approvals queued on Job 3).
+- Packaged `mcp_server` in `pyproject.toml` (`py-modules = ["mcp_server"]`) and configured `.github/workflows/tests.yml` (`python -m pytest -q tests`).
+- Clean verification summary in `docs/VERIFICATION.md`, final pitch deck (`docs/Amber_Computer_Pitch.pptx` and `docs/Amber_Computer_Pitch.pdf`), and refreshed offline examples under `outputs/examples/`.
 
 ### Fixed
 - Stripped duplicated leading prefix/words in `_shorten_why` and `findings` formatting before truncation so `DO TODAY` never shows repeated wording (`50` tests passing).

@@ -196,6 +196,85 @@ def _check_numbers(item: dict, category: str, base: dict) -> list[str]:
     return errs
 
 
+_APPROVAL_REQ_RE = re.compile(r"\b(?:pending|awaiting|for)\s+(?:my|your|user|human)?\s*approval\b", re.I)
+_EMPTY_APPROVAL_OK_RE = re.compile(r"\b(?:no\s+(?:unresponsive|vendor|email|notice|action)|0\s+(?:email|notice|vendor)|none\b)", re.I)
+_NEXT_DAYS_RE = re.compile(r"\b(?:due|scheduled|needed)?.*?\bwithin\s+(?:the\s+)?next\s+(\d+)\s+days?\b|\bwithin\s+(?:the\s+)?next\s+(\d+)\s+days?\b", re.I)
+_LAST_DAYS_RE = re.compile(r"\b(?:within|in)\s+(?:the\s+)?(?:last|past)\s+\d+\s+days?\b", re.I)
+
+
+def _check_goal_semantics(report: dict, work_dir: str) -> list[dict]:
+    """Catch high-impact goal-vs-output semantic mismatches (approval bypass via draft_email, inverted date windows)."""
+    errs = []
+    goal = str(report.get("goal") or "")
+    summary = str(report.get("summary") or "")
+    if not goal and not summary:
+        return errs
+
+    # 1. Approval gate semantic check: "pending my approval" / "for user approval" cannot be satisfied via draft_email alone.
+    if _APPROVAL_REQ_RE.search(goal) or _APPROVAL_REQ_RE.search(summary):
+        pend = report.get("pending_approvals") or []
+        sent_job = int(report.get("emails_sent_job") or 0)
+        has_send_act = False
+        has_draft_act = False
+        jid = report.get("job_id")
+        if jid is not None:
+            try:
+                acts = state.list_actions(int(jid))
+                has_send_act = any(a.get("tool") == "send_email" for a in acts)
+                has_draft_act = any(a.get("tool") == "draft_email" for a in acts)
+            except Exception:
+                pass
+        claims_drafted = bool(re.search(r"\b(drafted|prepared|queued)\b", summary, re.I)) and _APPROVAL_REQ_RE.search(summary)
+        if not pend and sent_job == 0 and not has_send_act and (
+            has_draft_act or claims_drafted or not _EMPTY_APPROVAL_OK_RE.search(summary)
+        ):
+            errs.append({
+                "scope": "goal_semantics",
+                "item": "pending_approvals",
+                "reason": "goal/summary requires emails pending human approval, but pending_approvals is empty (call send_email, not draft_email)",
+            })
+
+    # 2. Temporal window check for PO due queries ("within the next N days").
+    if _NEXT_DAYS_RE.search(goal) and re.search(r"\b(?:purchase orders?|pos?)\b", goal, re.I):
+        if _LAST_DAYS_RE.search(summary):
+            errs.append({
+                "scope": "goal_semantics",
+                "item": "summary",
+                "reason": "goal requested items due within the 'next N days', but summary inverted window to 'last/past N days'",
+            })
+        as_of = str(report.get("as_of_date") or "").strip()[:10]
+        if not as_of:
+            as_of = config.date_of(int(report.get("as_of_day", state.day()))).isoformat()
+        if _has_table(work_dir, "purchase_orders"):
+            po_dates = {}
+            for r in ingest.load_table("purchase_orders", work_dir):
+                pid = str(r.get("po_id") or "").upper()
+                nd = str(r.get("needed_on_site") or "")[:10]
+                if pid and nd and pid not in po_dates:
+                    po_dates[pid] = nd
+            past_due_pos = []
+            sum_low = summary.lower()
+            clarifies_none = bool(re.search(r"\b(none|zero|0\s+(?:po|purchase order)|no\s+(?:po|purchase order)s?\s+(?:are|with|due|found))\b", sum_low))
+            for f in report.get("findings") or []:
+                if not isinstance(f, dict):
+                    continue
+                det = f"{f.get('item', '')} {f.get('detail', '')}"
+                if any(w in det.lower() for w in ("past due", "past-due", "prior", "outside")):
+                    continue
+                for m in PO_ID_RE.finditer(det):
+                    pid = m.group(1).upper()
+                    nd = po_dates.get(pid, "")
+                    if nd and nd < as_of and not clarifies_none:
+                        past_due_pos.append(f"{pid} (needed_on_site {nd} < {as_of})")
+            if past_due_pos:
+                errs.append({
+                    "scope": "goal_semantics",
+                    "item": "findings",
+                    "reason": f"reported past-due PO(s) as matching 'next N days' window without distinguishing as_of_date {as_of}: {', '.join(list(dict.fromkeys(past_due_pos)))}",
+                })
+    return errs
+
+
 def verify_report(report: dict, work_dir: str | None = None) -> dict:
     """Verify report citations, confidence/sources completeness, and recomputed specialist numbers.
     Mutates failing item confidences (capped at 0.4) and appends reasons to needs_human."""
@@ -259,6 +338,19 @@ def verify_report(report: dict, work_dir: str | None = None) -> dict:
                 add_human(f"Verifier flagged {label} ({cat}): {reason_str}")
             else:
                 passed += 1
+
+    # Semantic contract checks (approval gate usage & future date-window consistency)
+    sem_errs = _check_goal_semantics(report, wd)
+    if sem_errs:
+        for se in sem_errs:
+            checked += 1
+            failures.append(se)
+            add_human(f"Verifier semantic check flagged {se['item']}: {se['reason']}")
+    elif _APPROVAL_REQ_RE.search(str(report.get("goal") or "")) or (
+        _NEXT_DAYS_RE.search(str(report.get("goal") or "")) and re.search(r"\b(?:purchase orders?|pos?)\b", str(report.get("goal") or ""), re.I)
+    ):
+        checked += 1
+        passed += 1
 
     if failures:
         cur_top = report.get("confidence")

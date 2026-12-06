@@ -5,12 +5,22 @@
  "as_of_day": 5,
  "as_of_date": "2026-12-06",
  "planner": "llm",
- "summary": "The following purchase orders due within the last 14 days are currently missing or short-delivered. These are ranked by their status as active shortages. No other POs due within the next 14 days (up to 2026-12-20) are showing delivery shortfalls.",
+ "summary": "Evaluated purchase orders due within the next 14 days (2026-12-06 to 2026-12-20) against logged deliveries. 1 purchase order (PO-1003 for CRAH fan modules, due 2026-12-11) falls within this 14-day future window, and a full delivery (D-05) has already been logged for all 8 units. All other purchase orders in the system (PO-1001, PO-1002, PO-1004) had needed-on-site dates between 2026-11-26 and 2026-11-30, making them past due (already past on simulated day 5) rather than due in the next 14 days. Among those past-due POs, PO-1001 is missing 2 Metering CTs and PO-1004 is missing the Fire pump controller.",
  "confidence": 0.65,
  "sources": [
+  "purchase_orders.csv:row 2",
   "purchase_orders.csv:row 3",
-  "deliveries.csv:row 3",
+  "purchase_orders.csv:row 4",
+  "purchase_orders.csv:row 5",
+  "purchase_orders.csv:row 6",
   "purchase_orders.csv:row 7",
+  "deliveries.csv:row 2",
+  "deliveries.csv:row 3",
+  "deliveries.csv:row 4",
+  "deliveries.csv:row 5",
+  "deliveries.csv:row 6",
+  "deliveries.csv:row 7",
+  "schedule.csv:row 6",
   "submittals.csv:row 5",
   "schedule.csv:row 5",
   "submittals.csv:row 3",
@@ -21,25 +31,18 @@
   "schedule.csv:row 2",
   "submittals.csv:row 4",
   "schedule.csv:row 4",
-  "purchase_orders.csv:row 2",
-  "purchase_orders.csv:row 4",
-  "purchase_orders.csv:row 5",
-  "purchase_orders.csv:row 6",
-  "deliveries.csv:row 2",
-  "deliveries.csv:row 4",
-  "deliveries.csv:row 5",
-  "deliveries.csv:row 6",
-  "deliveries.csv:row 7",
-  "schedule.csv:row 10",
-  "schedule.csv:row 11",
-  "schedule.csv:row 14",
-  "schedule.csv:row 15",
-  "schedule.csv:row 17",
-  "schedule.csv:row 19",
-  "schedule.csv:row 6",
   "schedule.csv:row 7",
   "schedule.csv:row 8",
   "schedule.csv:row 9",
+  "schedule.csv:row 10",
+  "schedule.csv:row 11",
+  "schedule.csv:row 12",
+  "schedule.csv:row 13",
+  "schedule.csv:row 14",
+  "schedule.csv:row 15",
+  "schedule.csv:row 16",
+  "schedule.csv:row 17",
+  "schedule.csv:row 19",
   "submittals.csv:row 10",
   "submittals.csv:row 11",
   "submittals.csv:row 14",
@@ -53,32 +56,56 @@
  ],
  "plan": [
   {
-   "step_key": "init_scan",
-   "title": "Scan POs and deliveries",
-   "status": "in_progress",
-   "notes": "",
+   "step_key": "init_and_inspect",
+   "title": "Inspect purchase orders, deliveries, and schedule data",
+   "status": "done",
+   "notes": "Completed inspection of purchase orders, deliveries, and schedule risk.",
    "updated_day": 5
   }
  ],
  "findings": [
   {
+   "item": "PO-1003 CRAH fan module",
    "sources": [
-    "purchase_orders.csv:row 3",
-    "deliveries.csv:row 3"
+    "purchase_orders.csv:row 5",
+    "deliveries.csv:row 6"
    ],
-   "detail": "PO-1001 (Voltera Switchgear Co.): 2 Metering CTs 800:5 are short-delivered (needed 2026-11-26).",
-   "item": "PO-1001: Metering CT 800:5",
-   "status": "shortage",
+   "status": "delivery logged",
+   "detail": "PO-1003 (CRAH fan module, ordered from Calder Airflow) is due on 2026-12-11 (within the next 14 days from simulated day 5, 2026-12-06). Delivery D-05 was received on 2026-11-30 for all 8 units.",
    "confidence": 0.95
   },
   {
-   "item": "PO-1004: Fire pump controller",
-   "status": "shortage",
+   "item": "PO-1001 480V breaker / Metering CT",
+   "detail": "PO-1001 (480V breaker 800A and Metering CT 800:5, Voltera Switchgear Co.) was due on 2026-11-26 (past due, outside the 14-day future window). Deliveries D-01 and D-02 were logged on 2026-11-25 (short by 2 CTs).",
+   "confidence": 0.95,
    "sources": [
-    "purchase_orders.csv:row 7"
+    "purchase_orders.csv:row 2",
+    "purchase_orders.csv:row 3",
+    "deliveries.csv:row 2",
+    "deliveries.csv:row 3"
    ],
-   "detail": "PO-1004 (Brightline Fire Systems): 1 Fire pump controller is completely missing (needed 2026-11-30).",
-   "confidence": 0.95
+   "status": "past due, delivery partially logged"
+  },
+  {
+   "detail": "PO-1002 (Plug-in busway unit 400A, Meridian Busway) was due on 2026-11-29 (past due, outside the 14-day future window). Delivery D-03 logged on 2026-11-28 for all 30 units.",
+   "confidence": 0.95,
+   "sources": [
+    "purchase_orders.csv:row 4",
+    "deliveries.csv:row 4"
+   ],
+   "item": "PO-1002 Plug-in busway unit",
+   "status": "past due, delivery logged"
+  },
+  {
+   "item": "PO-1004 Sprinkler valve / Fire pump controller",
+   "sources": [
+    "purchase_orders.csv:row 6",
+    "purchase_orders.csv:row 7",
+    "deliveries.csv:row 5"
+   ],
+   "detail": "PO-1004 (Sprinkler valve 6in and Fire pump controller, Brightline Fire Systems) was due on 2026-11-30 (past due, outside the 14-day future window). Delivery D-04 logged on 2026-11-29 for 20 sprinkler valves, but the fire pump controller (line 2) has no delivery logged.",
+   "confidence": 0.95,
+   "status": "past due, partially delivered (fire pump controller missing delivery)"
   }
  ],
  "schedule_risks": [
@@ -212,6 +239,7 @@
    "ordered": 12,
    "received": 10,
    "short_by": 2,
+   "uom": "ea",
    "needed_on_site": "2026-11-26",
    "confidence": 0.95,
    "needs_human": false,
@@ -228,6 +256,7 @@
    "ordered": 1,
    "received": 0,
    "short_by": 1,
+   "uom": "ea",
    "needed_on_site": "2026-11-30",
    "confidence": 0.95,
    "needs_human": false,
@@ -238,29 +267,30 @@
  ],
  "conflicts": [],
  "security_alerts": [],
+ "sources_used": "true",
  "needs_human": [
-  "Review delivery D-06 (5 units) which is currently unmatched to any PO.",
-  "SUB-008: lead time or schedule activity missing; not estimating (confidence 0.4); not estimated",
-  "No vendor date yet for SUB-002, SUB-017: risk figures assume a 7-day return (confidence 0.65), confirm before acting"
+  "SUB-008: lead time, schedule activity, or needed_on_site date missing; not estimating (confidence 0.4); not estimated",
+  "No vendor date yet for SUB-002, SUB-017: risk figures assume a 7-day return (confidence 0.65), confirm before acting",
+  "Unmatched delivery D-06 (PO-9999 line 1): delivery references a PO line that does not exist; not matched, not guessing"
  ],
  "pending_approvals": [],
  "action_counts": {
-  "done": 6
+  "done": 8
  },
  "emails_sent_job": 0,
  "events_applied": true,
  "llm_usage": {
   "provider": "gemini",
-  "model": "gemini-3.1-flash-lite",
-  "calls": 6,
-  "input_tokens": 32688,
-  "output_tokens": 700,
-  "estimated_cost_usd": 0.003549,
-  "wall_seconds": 37.815
+  "model": "gemini-3.5-flash-lite",
+  "calls": 4,
+  "input_tokens": 31304,
+  "output_tokens": 1560,
+  "estimated_cost_usd": 0.003754,
+  "wall_seconds": 6.864
  },
  "verification": {
-  "checked": 51,
-  "passed": 51,
+  "checked": 57,
+  "passed": 57,
   "failed": [],
   "verifier_version": "1"
  },

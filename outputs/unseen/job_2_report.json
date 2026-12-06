@@ -5,36 +5,25 @@
  "as_of_day": 5,
  "as_of_date": "2026-12-06",
  "planner": "llm",
- "summary": "The project is experiencing significant schedule risks related to critical equipment procurement. Three major packages (UPS Modules, Chillers, and Cooling Tower) are significantly behind their required installation dates, threatening the project critical path. Additionally, delivery shortfalls for switchgear components and fire protection equipment remain unresolved, and there is an unexplained discrepancy in delivery D-06. Immediate management intervention is required to confirm vendor ETAs and resolve pending material deliveries.",
- "confidence": 0.65,
+ "summary": "Project Alpha Status Summary for Owner: Overview of at-risk equipment packages, schedule delays, float consumption, and delivery shortages as of Simulated Day 5 (2026-12-06).",
+ "confidence": 0.4,
  "sources": [
-  "submittals.csv:row 3",
-  "submittals.csv:row 5",
-  "submittals.csv:row 18",
-  "schedule.csv:row 3",
-  "schedule.csv:row 5",
-  "schedule.csv:row 18",
   "deliveries.csv:row 3",
   "deliveries.csv:row 7",
   "purchase_orders.csv:row 3",
   "purchase_orders.csv:row 7",
-  "submittals.csv:row 2",
+  "schedule.csv:row 18",
   "schedule.csv:row 2",
-  "submittals.csv:row 4",
+  "schedule.csv:row 3",
   "schedule.csv:row 4",
-  "submittals.csv:row 6",
-  "submittals.csv:row 7",
-  "submittals.csv:row 8",
+  "schedule.csv:row 5",
+  "submittals.csv:row 18",
+  "submittals.csv:row 2",
+  "submittals.csv:row 3",
+  "submittals.csv:row 4",
+  "submittals.csv:row 5",
   "submittals.csv:row 9",
-  "submittals.csv:row 10",
-  "submittals.csv:row 11",
-  "submittals.csv:row 12",
-  "submittals.csv:row 13",
-  "submittals.csv:row 14",
-  "submittals.csv:row 15",
-  "submittals.csv:row 16",
-  "submittals.csv:row 17",
-  "submittals.csv:row 19",
+  "schedule.csv:row 9",
   "schedule.csv:row 10",
   "schedule.csv:row 11",
   "schedule.csv:row 14",
@@ -44,12 +33,20 @@
   "schedule.csv:row 6",
   "schedule.csv:row 7",
   "schedule.csv:row 8",
-  "schedule.csv:row 9"
+  "submittals.csv:row 10",
+  "submittals.csv:row 11",
+  "submittals.csv:row 14",
+  "submittals.csv:row 15",
+  "submittals.csv:row 17",
+  "submittals.csv:row 19",
+  "submittals.csv:row 6",
+  "submittals.csv:row 7",
+  "submittals.csv:row 8"
  ],
  "plan": [
   {
-   "step_key": "initial_data_gathering",
-   "title": "Gather project status data (submittals, schedule, deliveries)",
+   "step_key": "init_summary",
+   "title": "Initialize project plan and inspect schedule risks and package data",
    "status": "in_progress",
    "notes": "",
    "updated_day": 5
@@ -57,28 +54,64 @@
  ],
  "findings": [
   {
-   "item": "Critical Equipment Delays",
+   "sources": [
+    "submittals.csv:row 5",
+    "schedule.csv:row 5"
+   ],
+   "status": "at_risk",
    "confidence": 0.9,
-   "detail": "The UPS Modules (SUB-004) and Chiller (SUB-002) packages are currently on the critical path and delayed, impacting installation. The UPS Modules are 18 days late (slack_days: -18). The Chiller is 16 days late (slack_days: -16). The Cooling Tower (SUB-017) is also delayed by 16 days.",
+   "detail": "UPS Modules (SUB-004): Critical path activity 'Install UPS' is delayed by 18 days (slack_days = -18). Expected arrival on site is 2027-06-01 vs needed on site 2027-05-14.",
+   "item": "UPS Modules"
+  },
+  {
+   "confidence": 0.65,
+   "detail": "Chiller (SUB-002): Critical path activity 'Set chillers' is delayed by 16 days (slack_days = -16). Expected arrival on site is 2027-07-25 vs needed on site 2027-07-09. No vendor ETA; assumed return date.",
+   "item": "Chiller",
    "sources": [
     "submittals.csv:row 3",
-    "submittals.csv:row 5",
+    "schedule.csv:row 3"
+   ],
+   "status": "at_risk"
+  },
+  {
+   "detail": "Cooling Tower (SUB-017): Critical path activity 'Set cooling tower' is delayed by 16 days (slack_days = -16). Expected arrival on site is 2027-05-16 vs needed on site 2027-04-30. No vendor ETA; assumed return date.",
+   "sources": [
     "submittals.csv:row 18",
-    "schedule.csv:row 3",
-    "schedule.csv:row 5",
     "schedule.csv:row 18"
-   ]
+   ],
+   "status": "at_risk",
+   "item": "Cooling Tower",
+   "confidence": 0.65
   },
   {
    "sources": [
-    "deliveries.csv:row 3",
-    "deliveries.csv:row 7",
-    "purchase_orders.csv:row 3",
-    "purchase_orders.csv:row 7"
+    "submittals.csv:row 2",
+    "schedule.csv:row 2"
    ],
-   "detail": "Delivery shortages exist for Voltera Switchgear Co. (Metering CT 800:5, short by 2) and Brightline Fire Systems (Fire pump controller, short by 1). An unmatched delivery D-06 (qty 5) against PO-9999 was identified.",
-   "item": "Delivery Shortfalls",
-   "confidence": 0.95
+   "item": "Switchgear 480V",
+   "confidence": 0.9,
+   "detail": "Switchgear 480V (SUB-001): Consumes float on critical path activity 'Install switchgear' by 5 days (slack_days = -5). Expected arrival on site 2027-05-25 vs needed 2027-05-20.",
+   "status": "at_risk"
+  },
+  {
+   "sources": [
+    "submittals.csv:row 4",
+    "schedule.csv:row 4"
+   ],
+   "confidence": 0.9,
+   "status": "at_risk",
+   "item": "Standby Generator",
+   "detail": "Standby Generator (SUB-003): Consumes float on critical path activity 'Set generators' by 3 days (slack_days = -3). Expected arrival on site 2027-08-31 vs needed 2027-08-28."
+  },
+  {
+   "detail": "BMS Controllers (SUB-008): Unknown risk status; lead time, schedule activity, or needed_on_site date missing.",
+   "item": "BMS Controllers",
+   "confidence": 0.4,
+   "sources": [
+    "submittals.csv:row 9",
+    "schedule.csv:row 9"
+   ],
+   "status": "at_risk"
   }
  ],
  "schedule_risks": [
@@ -212,6 +245,7 @@
    "ordered": 12,
    "received": 10,
    "short_by": 2,
+   "uom": "ea",
    "needed_on_site": "2026-11-26",
    "confidence": 0.95,
    "needs_human": false,
@@ -228,6 +262,7 @@
    "ordered": 1,
    "received": 0,
    "short_by": 1,
+   "uom": "ea",
    "needed_on_site": "2026-11-30",
    "confidence": 0.95,
    "needs_human": false,
@@ -239,28 +274,28 @@
  "conflicts": [],
  "security_alerts": [],
  "needs_human": [
-  "Assumed return dates for multiple submittals (Chiller, Cooling Tower, Fire Pump, etc.) need manual verification with vendors.",
-  "BMS Controllers (SUB-008) status is unknown/missing data.",
-  "Unmatched delivery D-06 (PO-9999) requires investigation."
+  "SUB-008: lead time, schedule activity, or needed_on_site date missing; not estimating (confidence 0.4); not estimated",
+  "Unmatched delivery D-06 (PO-9999 line 1): delivery references a PO line that does not exist; not matched, not guessing",
+  "Chiller SUB-002 and Cooling Tower SUB-017 lack vendor ETAs (assumed return date used in schedule risk analysis)."
  ],
  "pending_approvals": [],
  "action_counts": {
-  "done": 5
+  "done": 4
  },
  "emails_sent_job": 0,
  "events_applied": true,
  "llm_usage": {
   "provider": "gemini",
-  "model": "gemini-3.1-flash-lite",
-  "calls": 5,
-  "input_tokens": 39336,
-  "output_tokens": 1479,
-  "estimated_cost_usd": 0.004525,
-  "wall_seconds": 43.883
+  "model": "gemini-3.5-flash-lite",
+  "calls": 3,
+  "input_tokens": 16173,
+  "output_tokens": 2115,
+  "estimated_cost_usd": 0.002463,
+  "wall_seconds": 6.962
  },
  "verification": {
-  "checked": 46,
-  "passed": 46,
+  "checked": 47,
+  "passed": 47,
   "failed": [],
   "verifier_version": "1"
  },

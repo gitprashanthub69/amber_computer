@@ -71,7 +71,7 @@ flowchart LR
 
 ## How to Run
 
-- **Full test suite (53 tests, offline + mocked LLM + foreign spreadsheets + xlarge 1,000-row scale + JSON schema + live MCP stdio)**:
+- **Full test suite (55 tests, offline + mocked LLM + foreign spreadsheets + xlarge 1,000-row scale + JSON schema + live MCP stdio)**:
   ```bat
   .venv\Scripts\python.exe -m pytest -q tests
   ```
@@ -145,10 +145,10 @@ All live measurements below were measured on **2026-12-05** on **Google Gemini**
 | Full 3-job multi-day demo (`outputs/examples/demo_run_llm.txt`, *earlier `2026-12-05` live run*) | `gemini-3.1-flash-lite` | Pass (`0` verifier failures: Job A `44/44`, B `9/9`, C `55/55`; `8` sent, `0` dupes) | 33 | \$0.0216 | 249.8s |
 | Full 3-job multi-day demo (`outputs/examples/demo_run_offline.txt`) | `offline-playbooks` | Pass (`15` workspace emails across Jobs A–C, `0` dupes, `0` verifier failures, injection blocked) | 0 | \$0.0000 | 8.3s |
 | Live Voltera scoped CLI query (`outputs/examples/voltera_report.json`, 3/3 consistent; [docs/CONSISTENCY.md](docs/CONSISTENCY.md)) | `gemini-3.1-flash-lite` | Pass (`verifier_failed=0`, `40/40`, `conf 0.55`, `1` risk + `1` spec fail `Q-01` + `2` conflicts + `1` PO shortage, `8` OOS collapsed) | 6 | \$0.0040 | 35.9s |
-| Unseen 1: POs due in 14d with no delivery (`outputs/unseen/job_1_report.json`) | `gemini-3.1-flash-lite` | Pass (`verifier_failed=0`, `51/51`, `conf 0.65`) | 6 | \$0.0035 | 40.6s |
-| Unseen 2: Owner status summary for at-risk packages (`outputs/unseen/job_2_report.json`) | `gemini-3.1-flash-lite` | Pass (`verifier_failed=0`, `conf 0.65`) | 5 | \$0.0045 | 44.2s |
-| Unseen 3: Unreplied vendors + final notices (`outputs/unseen/job_3_report.json`) | `gemini-3.1-flash-lite` | Pass (`verifier_failed=0`, `25/25`, `conf 0.9`; drafted notices in text, `pending_approvals=0`) | 10 | \$0.0085 | 53.4s |
-| Unseen 4: Approved submittals spec deviations (`outputs/unseen/job_4_report.json`) | `gemini-3.1-flash-lite` | Pass (`verifier_failed=0`, `41/41`, `conf 0.6`; spec gaps escalated cleanly) | 7 | \$0.0059 | 46.7s |
+| Unseen 1: POs due in 14d with no delivery (`outputs/unseen/job_1_report.json`) | `gemini-3.5-flash-lite` | Pass (`verifier_failed=0`, `57/57`, `conf 0.65`; `PO-1003` due in 14d logged `D-05`, Nov past-due separated) | 4 | \$0.0038 | 6.9s |
+| Unseen 2: Owner status summary for at-risk packages (`outputs/unseen/job_2_report.json`) | `gemini-3.5-flash-lite` | Pass (`verifier_failed=0`, `47/47`, `conf 0.4`) | 3 | \$0.0025 | 7.0s |
+| Unseen 3: Unreplied vendors + final notices (`outputs/unseen/job_3_report.json`) | `gemini-3.5-flash-lite` | Pass (`verifier_failed=0`, `28/28`, `conf 0.95`; `pending_approvals=4`, `status=waiting_approval`) | 6 | \$0.0057 | 11.3s |
+| Unseen 4: Approved submittals spec deviations (`outputs/unseen/job_4_report.json`) | `gemini-3.5-flash-lite` | Pass (`verifier_failed=0`, `75/75`, `conf 0.5`; `SUB-011`/`SUB-015` spec gaps noted) | 6 | \$0.0050 | 70.7s |
 | Live `xlarge` 1,000-submittal audit (`docs/EVAL.md`) | `gemini-3-flash-preview` | Pass (`verifier_failed=0`, `2,204/2,204`, `201` risks, `65` rendered lines) | 8 | \$0.3309 *(uncalibrated fallback)* | 54.9s |
 | Offline `xlarge` 1,000-submittal chase+risk (`docs/EVAL.md`) | `offline-playbooks` | Pass (`1,533/1,533` verified, `333` queued, `201` risks, `108` rendered lines) | 0 | \$0.0000 | 30.9s |
 | Live 3-job demo 5x consistency (`docs/CONSISTENCY.md`) | `gemini-3.1-flash-lite` | Partial (`1/5` completed: `0` verifier fails, `8` sent, `0` dupes; Runs 2–5 blocked by Gemini `500` RPD `429`) | 41 (Run 1) | \$0.0309 | 284.8s |
@@ -208,7 +208,7 @@ amber_computer/
 ├── scripts/
 │   └── eval.py          # Dev (0..19) & held-out (20..39) precision/recall evaluation harness
 ├── .github/workflows/tests.yml  # CI running offline test suite on Python 3.12 (no secrets required)
-├── tests/               # 53 automated tests + tests/foreign_data/ hand-written foreign registers
+├── tests/               # 55 automated tests + tests/foreign_data/ hand-written foreign registers
 ├── CHANGELOG.md
 ├── mcp_server.py        # FastMCP stdio server exposing 8 structured JSON tools
 ├── pyproject.toml       # Editable package & console script (`amber`) metadata

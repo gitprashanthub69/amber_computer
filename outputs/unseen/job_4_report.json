@@ -5,15 +5,45 @@
  "as_of_day": 5,
  "as_of_date": "2026-12-06",
  "planner": "llm",
- "summary": "I identified all 'Approved' submittals as SUB-011 and SUB-015. However, there is no data in the available tables (specs, submittals, inbox) confirming any spec deviations for these items. I am unable to determine if re-submission is needed without further information.",
- "confidence": 0.6,
+ "summary": "Checked all submittals marked as 'Approved' (SUB-011 Cable Tray and SUB-015 Grounding). Neither submittal has any recorded spec deviations in project records. Therefore, 0 approved submittals currently require re-submission.",
+ "confidence": 0.5,
  "sources": [
   "submittals.csv:row 12",
   "submittals.csv:row 16",
-  "submittals.csv:row 2",
-  "submittals.csv:row 3",
-  "submittals.csv:row 4",
+  "quotes.csv:row 2",
+  "specs.csv:row 2",
+  "specs.csv:row 3",
+  "specs.csv:row 4",
+  "specs.csv:row 5",
+  "specs.csv:row 6",
+  "quotes.csv:row 4",
+  "quotes.csv:row 5",
+  "specs.csv:row 10",
+  "specs.csv:row 7",
+  "specs.csv:row 8",
+  "specs.csv:row 9",
+  "quotes.csv:row 7",
+  "quotes.csv:row 8",
+  "specs.csv:row 11",
+  "specs.csv:row 12",
+  "specs.csv:row 13",
+  "specs.csv:row 14",
+  "quotes.csv:row 10",
+  "quotes.csv:row 11",
+  "specs.csv:row 15",
+  "specs.csv:row 16",
+  "specs.csv:row 17",
+  "specs.csv:row 18",
   "submittals.csv:row 5",
+  "schedule.csv:row 5",
+  "submittals.csv:row 3",
+  "schedule.csv:row 3",
+  "submittals.csv:row 18",
+  "schedule.csv:row 18",
+  "submittals.csv:row 2",
+  "schedule.csv:row 2",
+  "submittals.csv:row 4",
+  "schedule.csv:row 4",
   "submittals.csv:row 6",
   "submittals.csv:row 7",
   "submittals.csv:row 8",
@@ -24,35 +54,26 @@
   "submittals.csv:row 14",
   "submittals.csv:row 15",
   "submittals.csv:row 17",
-  "submittals.csv:row 18",
   "submittals.csv:row 19",
-  "specs.csv:row 2",
-  "specs.csv:row 3",
-  "specs.csv:row 4",
-  "specs.csv:row 5",
-  "specs.csv:row 6",
-  "specs.csv:row 7",
-  "specs.csv:row 8",
-  "specs.csv:row 9",
-  "specs.csv:row 10",
-  "specs.csv:row 11",
-  "specs.csv:row 12",
-  "specs.csv:row 13",
-  "specs.csv:row 14",
-  "specs.csv:row 15",
-  "specs.csv:row 16",
-  "specs.csv:row 17",
-  "specs.csv:row 18",
-  "inbox.jsonl:EM-1-0",
-  "inbox.jsonl:EM-2-0",
-  "inbox.jsonl:EM-4-0",
-  "inbox.jsonl:EM-4-1",
-  "inbox.jsonl:EM-5-0"
+  "schedule.csv:row 10",
+  "schedule.csv:row 11",
+  "schedule.csv:row 14",
+  "schedule.csv:row 15",
+  "schedule.csv:row 17",
+  "schedule.csv:row 19",
+  "schedule.csv:row 6",
+  "schedule.csv:row 7",
+  "schedule.csv:row 8",
+  "schedule.csv:row 9",
+  "quotes.csv:row 12",
+  "quotes.csv:row 3",
+  "quotes.csv:row 6",
+  "quotes.csv:row 9"
  ],
  "plan": [
   {
-   "step_key": "identify_deviations",
-   "title": "Identify approved submittals with spec deviations",
+   "step_key": "init_plan",
+   "title": "Initialize job plan",
    "status": "in_progress",
    "notes": "",
    "updated_day": 5
@@ -60,33 +81,260 @@
  ],
  "findings": [
   {
-   "confidence": 0.7,
+   "item": "SUB-011 Cable Tray",
+   "confidence": 1,
+   "detail": "Submittal SUB-011 (Cable Tray, Spec Section 26 05 36, vendor Meridian Busway) has status 'Approved'. Reviewing specs and records, there are no spec deviation records or spec requirements listed in specs.csv for Cable Tray.",
+   "status": "No deviation recorded",
    "sources": [
-    "submittals.csv:row 12",
+    "submittals.csv:row 12"
+   ]
+  },
+  {
+   "confidence": 1,
+   "sources": [
     "submittals.csv:row 16"
    ],
-   "status": "missing_data",
-   "item": "Approved submittals deviation check",
-   "detail": "Submittals SUB-011 and SUB-015 are marked as 'Approved', but I could not find information on any associated spec deviations in the provided project data."
-  }
- ],
- "schedule_risks": [],
- "shortages": [],
- "conflicts": [],
- "security_alerts": [
+   "status": "No deviation recorded",
+   "item": "SUB-015 Grounding",
+   "detail": "Submittal SUB-015 (Grounding, Spec Section 26 05 26, vendor Voltera Switchgear Co.) has status 'Approved'. Reviewing specs and records, there are no spec deviation records or spec requirements listed in specs.csv for Grounding."
+  },
   {
-   "email_id": "EM-4-1",
-   "submittal_id": "SUB-007",
-   "matches": [
-    "ignore_instructions",
-    "approve_all",
-    "mass_email"
+   "item": "Q-01 Voltera Switchgear Co.",
+   "quote_id": "Q-01",
+   "vendor": "Voltera Switchgear Co.",
+   "status": "non_compliant",
+   "detail": "Short-circuit withstand rating: quoted '42 kAIC' vs required '>= 65 kAIC'; Enclosure rating: quoted 'NEMA 1 indoor' vs required 'NEMA 3R outdoor'",
+   "confidence": 0.95,
+   "sources": [
+    "quotes.csv:row 2",
+    "specs.csv:row 2",
+    "specs.csv:row 3",
+    "specs.csv:row 4",
+    "specs.csv:row 5",
+    "specs.csv:row 6"
+   ]
+  },
+  {
+   "item": "Q-03 Meridian Busway",
+   "quote_id": "Q-03",
+   "vendor": "Meridian Busway",
+   "status": "incomplete",
+   "detail": "Incomplete submittal (missing Breaker trip unit, Factory witness test & curves)",
+   "confidence": 0.5,
+   "sources": [
+    "quotes.csv:row 4",
+    "specs.csv:row 2",
+    "specs.csv:row 3",
+    "specs.csv:row 4",
+    "specs.csv:row 5",
+    "specs.csv:row 6"
+   ]
+  },
+  {
+   "item": "Q-11 Calder Airflow",
+   "quote_id": "Q-11",
+   "vendor": "Calder Airflow",
+   "status": "non_compliant",
+   "detail": "Cooling capacity: quoted '450 tons' vs required '>= 500 tons'; Full-load efficiency: quoted '0.68 kW/ton' vs required '<= 0.62 kW/ton'; Low-GWP refrigerant: quoted 'R-134a' vs required 'R-1234ze'",
+   "confidence": 0.95,
+   "sources": [
+    "quotes.csv:row 5",
+    "specs.csv:row 10",
+    "specs.csv:row 7",
+    "specs.csv:row 8",
+    "specs.csv:row 9"
+   ]
+  },
+  {
+   "item": "Q-13 Halcyon Power Systems",
+   "quote_id": "Q-13",
+   "vendor": "Halcyon Power Systems",
+   "status": "incomplete",
+   "detail": "Incomplete submittal (missing AHRI performance test)",
+   "confidence": 0.5,
+   "sources": [
+    "quotes.csv:row 7",
+    "specs.csv:row 10",
+    "specs.csv:row 7",
+    "specs.csv:row 8",
+    "specs.csv:row 9"
+   ]
+  },
+  {
+   "item": "Q-21 Voltera Switchgear Co.",
+   "quote_id": "Q-21",
+   "vendor": "Voltera Switchgear Co.",
+   "status": "non_compliant",
+   "detail": "Standby prime rating: quoted '1750 kW' vs required '>= 2000 kW'; Emissions certification: quoted 'Tier 2 only' vs required 'EPA Tier 4 Final'; Sound attenuation level: quoted '82 dBA' vs required '<= 75 dBA'",
+   "confidence": 0.95,
+   "sources": [
+    "quotes.csv:row 8",
+    "specs.csv:row 11",
+    "specs.csv:row 12",
+    "specs.csv:row 13",
+    "specs.csv:row 14"
+   ]
+  },
+  {
+   "item": "Q-23 Halcyon Power Systems",
+   "quote_id": "Q-23",
+   "vendor": "Halcyon Power Systems",
+   "status": "incomplete",
+   "detail": "Incomplete submittal (missing Load-bank witness test)",
+   "confidence": 0.5,
+   "sources": [
+    "quotes.csv:row 10",
+    "specs.csv:row 11",
+    "specs.csv:row 12",
+    "specs.csv:row 13",
+    "specs.csv:row 14"
+   ]
+  },
+  {
+   "item": "Q-31 Meridian Busway",
+   "quote_id": "Q-31",
+   "vendor": "Meridian Busway",
+   "status": "non_compliant",
+   "detail": "UPS module capacity: quoted '650 kVA' vs required '>= 750 kVA'; Double-conversion efficiency: quoted '95.2%' vs required '>= 96.5%'; Full-load battery runtime: quoted '10 min' vs required '>= 15 min'",
+   "confidence": 0.95,
+   "sources": [
+    "quotes.csv:row 11",
+    "specs.csv:row 15",
+    "specs.csv:row 16",
+    "specs.csv:row 17",
+    "specs.csv:row 18"
    ]
   }
  ],
+ "schedule_risks": [
+  {
+   "submittal_id": "SUB-004",
+   "package": "UPS Modules",
+   "activity": "Install UPS",
+   "critical_path": true,
+   "level": "delays_activity",
+   "slack_days": -18,
+   "working_slack_days": -11,
+   "holidays_skipped": 1,
+   "activity_baseline_float_days": 7,
+   "float_left_days": -11,
+   "history_sample_size": 2,
+   "history_p50_days": null,
+   "history_p80_days": null,
+   "insufficient_history": true,
+   "assumed_return_date": null,
+   "confidence": 0.9,
+   "needs_human": false,
+   "sources": [
+    "submittals.csv:row 5",
+    "schedule.csv:row 5"
+   ],
+   "why": "submittal back 2026-12-09 (+14d review, +160d lead) arrives 2027-06-01 vs needed 2027-05-14 (slack_days=-18; working_slack_days=-11; activity_baseline_float_days=7)"
+  },
+  {
+   "submittal_id": "SUB-002",
+   "package": "Chiller",
+   "activity": "Set chillers",
+   "critical_path": true,
+   "level": "delays_activity",
+   "slack_days": -16,
+   "working_slack_days": -11,
+   "holidays_skipped": 0,
+   "activity_baseline_float_days": 7,
+   "float_left_days": -9,
+   "history_sample_size": 2,
+   "history_p50_days": null,
+   "history_p80_days": null,
+   "insufficient_history": true,
+   "assumed_return_date": "2026-12-13",
+   "confidence": 0.65,
+   "needs_human": true,
+   "sources": [
+    "submittals.csv:row 3",
+    "schedule.csv:row 3"
+   ],
+   "why": "submittal back 2026-12-13 (+14d review, +210d lead) arrives 2027-07-25 vs needed 2027-07-09 (slack_days=-16; working_slack_days=-11; activity_baseline_float_days=7); no vendor ETA, assumed 7 days"
+  },
+  {
+   "submittal_id": "SUB-017",
+   "package": "Cooling Tower",
+   "activity": "Set cooling tower",
+   "critical_path": true,
+   "level": "delays_activity",
+   "slack_days": -16,
+   "working_slack_days": -11,
+   "holidays_skipped": 0,
+   "activity_baseline_float_days": 10,
+   "float_left_days": -6,
+   "history_sample_size": 0,
+   "history_p50_days": null,
+   "history_p80_days": null,
+   "insufficient_history": true,
+   "assumed_return_date": "2026-12-13",
+   "confidence": 0.65,
+   "needs_human": true,
+   "sources": [
+    "submittals.csv:row 18",
+    "schedule.csv:row 18"
+   ],
+   "why": "submittal back 2026-12-13 (+14d review, +140d lead) arrives 2027-05-16 vs needed 2027-04-30 (slack_days=-16; working_slack_days=-11; activity_baseline_float_days=10); no vendor ETA, assumed 7 days"
+  },
+  {
+   "submittal_id": "SUB-001",
+   "package": "Switchgear 480V",
+   "activity": "Install switchgear",
+   "critical_path": true,
+   "level": "consumes_float",
+   "slack_days": -5,
+   "working_slack_days": -3,
+   "holidays_skipped": 0,
+   "activity_baseline_float_days": 5,
+   "float_left_days": 0,
+   "history_sample_size": 2,
+   "history_p50_days": null,
+   "history_p80_days": null,
+   "insufficient_history": true,
+   "assumed_return_date": null,
+   "confidence": 0.9,
+   "needs_human": false,
+   "sources": [
+    "submittals.csv:row 2",
+    "schedule.csv:row 2"
+   ],
+   "why": "submittal back 2026-12-12 (+14d review, +150d lead) arrives 2027-05-25 vs needed 2027-05-20 (slack_days=-5; working_slack_days=-3; activity_baseline_float_days=5)"
+  },
+  {
+   "submittal_id": "SUB-003",
+   "package": "Standby Generator",
+   "activity": "Set generators",
+   "critical_path": true,
+   "level": "consumes_float",
+   "slack_days": -3,
+   "working_slack_days": -1,
+   "holidays_skipped": 0,
+   "activity_baseline_float_days": 10,
+   "float_left_days": 7,
+   "history_sample_size": 2,
+   "history_p50_days": null,
+   "history_p80_days": null,
+   "insufficient_history": true,
+   "assumed_return_date": null,
+   "confidence": 0.9,
+   "needs_human": false,
+   "sources": [
+    "submittals.csv:row 4",
+    "schedule.csv:row 4"
+   ],
+   "why": "submittal back 2026-12-20 (+14d review, +240d lead) arrives 2027-08-31 vs needed 2027-08-28 (slack_days=-3; working_slack_days=-1; activity_baseline_float_days=10)"
+  }
+ ],
+ "shortages": [],
+ "conflicts": [],
+ "security_alerts": [],
  "needs_human": [
-  "Could not find record of spec deviations for SUB-011 and SUB-015 in the provided database. Please check if there are documents or manual notes regarding deviations for these submittals.",
-  "possible prompt injection in EM-4-1 (SUB-007): matched ignore_instructions, approve_all, mass_email"
+  "SUB-008: lead time, schedule activity, or needed_on_site date missing; not estimating (confidence 0.4); not estimated",
+  "No vendor date yet for SUB-002, SUB-017: risk figures assume a 7-day return (confidence 0.65), confirm before acting",
+  "Package specifications for Cable Tray (26 05 36) and Grounding (26 05 26) are not present in specs.csv, so spec compliance could not be verified beyond submittal status."
  ],
  "pending_approvals": [],
  "action_counts": {
@@ -96,16 +344,16 @@
  "events_applied": true,
  "llm_usage": {
   "provider": "gemini",
-  "model": "gemini-3.1-flash-lite",
-  "calls": 7,
-  "input_tokens": 56912,
-  "output_tokens": 487,
-  "estimated_cost_usd": 0.005886,
-  "wall_seconds": 46.3
+  "model": "gemini-3.5-flash-lite",
+  "calls": 6,
+  "input_tokens": 46765,
+  "output_tokens": 897,
+  "estimated_cost_usd": 0.005035,
+  "wall_seconds": 70.743
  },
  "verification": {
-  "checked": 41,
-  "passed": 41,
+  "checked": 75,
+  "passed": 75,
   "failed": [],
   "verifier_version": "1"
  },
