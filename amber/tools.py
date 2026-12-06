@@ -152,6 +152,7 @@ def read_inbox():
             email_day=e.get("day", 0),
             sender=e.get("from", ""),
             expected_vendor_email=expected_emails.get(e.get("submittal_id", ""), ""),
+            source=f"inbox.jsonl:{e['id']}",
         )
         safe_emails.append(item)
     return {

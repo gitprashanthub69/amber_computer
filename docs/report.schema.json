@@ -1,6 +1,19 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/gitprashanthub69/amber-computer/blob/main/docs/report.schema.json",
+  "$defs": {
+    "evidence_span": {
+      "type": "object",
+      "required": ["source", "text"],
+      "properties": {
+        "field": {"type": "string"},
+        "value": {"type": "string"},
+        "source": {"type": "string"},
+        "text": {"type": "string"}
+      },
+      "additionalProperties": true
+    }
+  },
   "title": "Amber Computer Job Report",
   "description": "Structured JSON report emitted by Amber Computer (CLI, Python API, and MCP tools run_job / job_status).",
   "type": "object",
@@ -29,7 +42,7 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "1.0"
+      "const": "1.1"
     },
     "job_id": {
       "type": "integer",
@@ -85,7 +98,9 @@
         "type": "object",
         "properties": {
           "confidence": {"type": "number", "minimum": 0.0, "maximum": 1.0},
-          "sources": {"type": "array", "items": {"type": "string"}}
+          "sources": {"type": "array", "items": {"type": "string"}},
+          "evidence_span": {"$ref": "#/$defs/evidence_span"},
+          "evidence_spans": {"type": "array", "items": {"$ref": "#/$defs/evidence_span"}}
         },
         "additionalProperties": true
       }

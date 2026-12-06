@@ -301,8 +301,10 @@ def spec_compliance(p):
     items = []
     for q in quotes:
         checks, deviations, missing, srcs = [], [], [], [f"quotes.csv:row {q['_row']}"]
+        item_spans = []
         pdf_q = pdf_specs.get(q["quote_id"]) or {}
         pdf_src_map = pdf_q.get("source_by_field") or {}
+        pdf_span_map = pdf_q.get("evidence_spans") or {}
         for s in specs:
             if s["package_id"] != q["package_id"]:
                 continue
@@ -311,27 +313,46 @@ def spec_compliance(p):
             rule = (s.get("rule") or "").strip() or mapped_rule
             got = _quote_spec_val(q, field)
             used_pdf_cite = ""
+            matched_span = None
             if not got and field and pdf_q.get(field):
                 got = str(pdf_q[field])
                 used_pdf_cite = pdf_src_map.get(field, "")
+                matched_span = pdf_span_map.get(field)
+            elif got and field and pdf_q.get(field) and pdf_span_map.get(field):
+                p_val = str(pdf_q[field]).strip().lower()
+                g_val = str(got).strip().lower()
+                if p_val == g_val or p_val in g_val or g_val in p_val:
+                    used_pdf_cite = pdf_src_map.get(field, "")
+                    matched_span = pdf_span_map.get(field)
             st = _check_spec_rule(rule, s["required_value"], got)
-            c_src = [f"specs.csv:row {s['_row']}", used_pdf_cite or f"quotes.csv:row {q['_row']}"]
+            c_src = [f"specs.csv:row {s['_row']}", f"quotes.csv:row {q['_row']}"]
+            if used_pdf_cite and used_pdf_cite not in c_src:
+                c_src.append(used_pdf_cite)
             srcs.extend(c_src)
-            checks.append({"spec_id": s["spec_id"], "requirement": s["requirement"],
-                           "required": s["required_value"], "quoted": got or "(missing)",
-                           "status": st, "sources": c_src})
+            chk = {"spec_id": s["spec_id"], "requirement": s["requirement"],
+                   "required": s["required_value"], "quoted": got or "(missing)",
+                   "status": st, "sources": c_src}
+            if isinstance(matched_span, dict) and matched_span.get("source") and matched_span.get("text"):
+                chk["evidence_span"] = matched_span
+                if matched_span not in item_spans:
+                    item_spans.append(matched_span)
+            checks.append(chk)
             if st == "deviation":
                 deviations.append(f"{s['requirement']}: quoted {got!r} vs required {s['required_value']!r}")
             elif st == "missing":
                 missing.append(s["requirement"])
         overall = "incomplete" if missing else ("non_compliant" if deviations else "compliant")
         conf = 0.5 if overall == "incomplete" else 0.95
-        items.append({
+        entry = {
             "quote_id": q["quote_id"], "package_id": q["package_id"], "vendor": q["vendor"],
             "overall_status": overall, "deviations": deviations, "missing": missing,
             "checks": checks, "confidence": conf, "needs_human": conf < HUMAN_BELOW,
             "sources": sorted(set(srcs)),
-        })
+        }
+        if item_spans:
+            entry["evidence_spans"] = item_spans
+            entry["evidence_span"] = item_spans[0]
+        items.append(entry)
     return {"specialist": "spec_compliance", "items": items}
 
 

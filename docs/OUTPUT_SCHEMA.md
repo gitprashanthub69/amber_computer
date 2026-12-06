@@ -1,17 +1,17 @@
-# Output Schema Contract (`schema_version: "1.0"`)
+# Output Schema Contract (`schema_version: "1.1"`)
 
 Every completed or paused job report returned by `Agent.run`, `python -m amber run --json`, `outputs/report_job*.json`, and MCP tools (`run_job` directly, `job_status["report"]`) conforms to [`docs/report.schema.json`](report.schema.json).
 
 ## Stability & Versioning Policy
 
-- **`schema_version` (`"1.0"`)** is emitted on every report built by `Agent._build_final_report`.
+- **`schema_version` (`"1.1"`)** is emitted on every report built by `Agent._build_final_report` (bumped from `"1.0"` in v1.2 for verbatim `evidence_span` / `evidence_spans` grounding on PDF/email extractions).
 - Backwards-compatible additive keys keep major version `"1.x"`; breaking field renames or removals increment the major version.
 
 ## Top-Level Fields
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `schema_version` | `"1.0"` | Contract version string |
+| `schema_version` | `"1.1"` | Contract version string |
 | `job_id`, `goal` | `int`, `str` | Persistent SQLite job identifier and plain-English objective |
 | `as_of_day`, `as_of_date` | `int`, `YYYY-MM-DD` | Simulated clock day and ISO date at report generation |
 | `planner` | `str` | `"offline-playbooks"` or provider/model identifier (`"gemini"`, etc.) |
@@ -19,7 +19,7 @@ Every completed or paused job report returned by `Agent.run`, `python -m amber r
 | `confidence` | `float` (`0.0..1.0`) | Conservative minimum of item confidences (`0.4` cap if verifier fails) |
 | `sources` | `list[str]` | Deduplicated row/email citations (e.g. `submittals.csv:row 5`, `inbox.jsonl:EM-1-0`) |
 | `plan` | `list[dict]` | Ordered multi-day checklist (`step_key`, `title`, `status`, `notes`, `updated_day`) |
-| `findings` | `list[dict]` | General / bid / compliance evaluations (`confidence`, `sources`, domain fields) |
+| `findings` | `list[dict]` | General / bid / compliance evaluations (`confidence`, `sources`, optional verbatim `evidence_span` / `evidence_spans`, domain fields) |
 | `schedule_risks` | `list[dict]` | Late/at-risk submittals (`level`, calendar `slack_days`, `working_slack_days`, P50/P80 history) |
 | `shortages` | `list[dict]` | PO delivery discrepancies (`po_id`, `line`, `ordered`, `received`, `short_by`, etc.) |
 | `conflicts` | `list[dict]` | Cross-specialist disagreements (e.g. lowest bid vs spec fail or lead-time mismatch) |

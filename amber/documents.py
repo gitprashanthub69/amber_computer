@@ -209,7 +209,9 @@ _NEGATED_CLAUSE_RE = re.compile(
 )
 
 
-def _first_match_ignoring_negated(lines: list[str], rx: re.Pattern, labeled_prefixes: tuple[str, ...] = ()) -> str:
+def _first_match_ignoring_negated(
+    lines: list[str], rx: re.Pattern, labeled_prefixes: tuple[str, ...] = (), with_line: bool = False
+) -> str | tuple[str, str]:
     """Find best match across labeled lines first, then non-negated prose lines."""
     for ln in lines:
         low = ln.lower().lstrip("-* ")
@@ -218,18 +220,20 @@ def _first_match_ignoring_negated(lines: list[str], rx: re.Pattern, labeled_pref
             if not _NEGATED_CLAUSE_RE.search(after):
                 m = rx.search(after)
                 if m:
-                    return m.group(0).strip()
+                    val = m.group(0).strip()
+                    return (val, ln) if with_line else val
     for ln in lines:
         for m in rx.finditer(ln):
             # Look at the 35 chars preceding the match for negation ("excluded ...", "instead of ...")
             pre = ln[max(0, m.start() - 35):m.start()]
             if not _NEGATED_CLAUSE_RE.search(pre):
-                return m.group(0).strip()
-    return ""
+                val = m.group(0).strip()
+                return (val, ln) if with_line else val
+    return ("", "") if with_line else ""
 
 
-def extract_technical_signals(text: str) -> dict:
-    """Deterministically extract procurement ratings, specs, prices, lead times, and exclusion clauses."""
+def extract_technical_signals(text: str, source: str = "") -> dict:
+    """Deterministically extract procurement ratings, specs, prices, lead times, and verbatim evidence spans."""
     txt = str(text or "")
     lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
     kaics = [f"{m.group(1)} kAIC" for m in _KAIC_RE.finditer(txt)]
@@ -242,38 +246,77 @@ def extract_technical_signals(text: str) -> dict:
     dates = list(dict.fromkeys(_DATE_RE.findall(txt)))
     exclusions = [ln for ln in lines if _EXCLUSION_LINE_RE.search(ln)][:10]
 
-    best_kaic = _first_match_ignoring_negated(
-        lines, _KAIC_RE, ("short-circuit", "short circuit", "kaic", "interrupting")
+    best_kaic, kaic_ln = _first_match_ignoring_negated(
+        lines, _KAIC_RE, ("short-circuit", "short circuit", "kaic", "interrupting"), with_line=True
     )
     if best_kaic:
         m_k = _KAIC_RE.search(best_kaic)
         best_kaic = f"{m_k.group(1)} kAIC" if m_k else best_kaic
-    best_nema = _first_match_ignoring_negated(lines, _NEMA_RE, ("enclosure", "nema"))
-    best_bus = _first_match_ignoring_negated(lines, _BUS_RE, ("main bus", "bus"))
+    best_nema, nema_ln = _first_match_ignoring_negated(lines, _NEMA_RE, ("enclosure", "nema"), with_line=True)
+    best_bus, bus_ln = _first_match_ignoring_negated(lines, _BUS_RE, ("main bus", "bus"), with_line=True)
 
-    witness_docs = ""
-    if _WITNESS_MISSING_RE.search(txt):
-        witness_docs = "Missing"
-    elif _WITNESS_INCLUDED_RE.search(txt):
-        witness_docs = "Included"
+    witness_docs, witness_ln = "", ""
+    for ln in lines:
+        if _WITNESS_MISSING_RE.search(ln):
+            witness_docs, witness_ln = "Missing", ln
+            break
+    if not witness_docs:
+        for ln in lines:
+            if _WITNESS_INCLUDED_RE.search(ln):
+                witness_docs, witness_ln = "Included", ln
+                break
+    if not witness_docs:
+        if _WITNESS_MISSING_RE.search(txt):
+            witness_docs = "Missing"
+        elif _WITNESS_INCLUDED_RE.search(txt):
+            witness_docs = "Included"
 
-    trip_unit = ""
+    trip_unit, trip_ln = "", ""
     for ln in lines:
         if "trip unit" in ln.lower() and not re.search(r"\b(?:omitted|missing|none|not provided)\b", ln, re.I):
             after = ln.split(":", 1)[-1].strip() if ":" in ln else ln
             if after and len(after) <= 80:
-                trip_unit = after
+                trip_unit, trip_ln = after, ln
                 break
 
-    best_lead = None
+    best_lead, lead_ln = None, ""
     for ln in lines:
         if any(k in ln.lower() for k in ("lead time", "manufacturing lead", "quoted as", "delivery lead")):
             m_ld = _LEAD_RE.search(ln)
             if m_ld:
-                best_lead = int(m_ld.group(1))
+                best_lead, lead_ln = int(m_ld.group(1)), ln
                 break
     if best_lead is None and leads:
         best_lead = leads[0]
+        for ln in lines:
+            if _LEAD_RE.search(ln):
+                lead_ln = ln
+                break
+
+    price_ln = ""
+    if prices:
+        for ln in lines:
+            if _PRICE_RE.search(ln):
+                price_ln = ln
+                break
+
+    spans: dict[str, dict] = {}
+    if best_kaic and kaic_ln:
+        spans["short_circuit_kaic"] = {"field": "short_circuit_kaic", "value": best_kaic, "source": source, "text": kaic_ln}
+    if best_nema and nema_ln:
+        spans["enclosure"] = {"field": "enclosure", "value": best_nema, "source": source, "text": nema_ln}
+    if best_bus and bus_ln:
+        spans["main_bus"] = {"field": "main_bus", "value": best_bus, "source": source, "text": bus_ln}
+    if trip_unit and trip_ln:
+        spans["trip_unit"] = {"field": "trip_unit", "value": trip_unit, "source": source, "text": trip_ln}
+    if witness_docs and witness_ln:
+        spans["witness_test_docs"] = {"field": "witness_test_docs", "value": witness_docs, "source": source, "text": witness_ln}
+    if prices and price_ln:
+        spans["price_usd"] = {"field": "price_usd", "value": str(prices[0]), "source": source, "text": price_ln}
+    if best_lead is not None and lead_ln:
+        spans["quoted_lead_days"] = {"field": "quoted_lead_days", "value": str(best_lead), "source": source, "text": lead_ln}
+    for idx_ex, ex_ln in enumerate(exclusions[:3], 1):
+        spans[f"exclusion_{idx_ex}"] = {"field": f"exclusion_{idx_ex}", "value": ex_ln, "source": source, "text": ex_ln}
 
     return {
         "kaic_ratings": list(dict.fromkeys(([best_kaic] if best_kaic else []) + kaics)),
@@ -287,6 +330,7 @@ def extract_technical_signals(text: str) -> dict:
         "witness_test_docs": witness_docs,
         "trip_unit": trip_unit,
         "exclusion_lines": exclusions,
+        "evidence_spans": spans,
     }
 
 
@@ -345,7 +389,7 @@ def read_document(filename: str, page: int = 0, query: str = "", work_dir: str |
             "page": pnum,
             "source": cite,
             "text": txt,
-            "extracted": extract_technical_signals(txt),
+            "extracted": extract_technical_signals(txt, source=cite),
             "injection_warnings": hits,
         })
 
@@ -382,33 +426,52 @@ def extract_quote_specs_from_pdfs(work_dir: str | None = None) -> dict[str, dict
             "exclusions": [],
             "sources": [],
             "source_by_field": {},
+            "evidence_spans": {},
         }
         for pg in res["pages"]:
             ext = pg["extracted"]
             cite = pg["source"]
+            pg_spans = ext.get("evidence_spans") or {}
             doc_ids.update(ext["referenced_ids"])
             if ext["kaic_ratings"] and not agg["short_circuit_kaic"]:
                 agg["short_circuit_kaic"] = ext["kaic_ratings"][0]
                 agg["source_by_field"]["short_circuit_kaic"] = cite
+                if "short_circuit_kaic" in pg_spans:
+                    agg["evidence_spans"]["short_circuit_kaic"] = pg_spans["short_circuit_kaic"]
             if ext["enclosures"] and not agg["enclosure"]:
                 agg["enclosure"] = ext["enclosures"][0]
                 agg["source_by_field"]["enclosure"] = cite
+                if "enclosure" in pg_spans:
+                    agg["evidence_spans"]["enclosure"] = pg_spans["enclosure"]
             if ext["main_bus_ratings"] and not agg["main_bus"]:
                 agg["main_bus"] = ext["main_bus_ratings"][0]
                 agg["source_by_field"]["main_bus"] = cite
+                if "main_bus" in pg_spans:
+                    agg["evidence_spans"]["main_bus"] = pg_spans["main_bus"]
             if ext["trip_unit"] and not agg["trip_unit"]:
                 agg["trip_unit"] = ext["trip_unit"]
                 agg["source_by_field"]["trip_unit"] = cite
+                if "trip_unit" in pg_spans:
+                    agg["evidence_spans"]["trip_unit"] = pg_spans["trip_unit"]
             if ext["witness_test_docs"] and not agg["witness_test_docs"]:
                 agg["witness_test_docs"] = ext["witness_test_docs"]
                 agg["source_by_field"]["witness_test_docs"] = cite
+                if "witness_test_docs" in pg_spans:
+                    agg["evidence_spans"]["witness_test_docs"] = pg_spans["witness_test_docs"]
             if ext["prices_usd"] and agg["price_usd"] is None:
                 agg["price_usd"] = ext["prices_usd"][0]
                 agg["source_by_field"]["price_usd"] = cite
+                if "price_usd" in pg_spans:
+                    agg["evidence_spans"]["price_usd"] = pg_spans["price_usd"]
             if ext["lead_times_days"] and agg["quoted_lead_days"] is None:
                 agg["quoted_lead_days"] = ext["lead_times_days"][0]
                 agg["source_by_field"]["quoted_lead_days"] = cite
+                if "quoted_lead_days" in pg_spans:
+                    agg["evidence_spans"]["quoted_lead_days"] = pg_spans["quoted_lead_days"]
             agg["exclusions"].extend(ext["exclusion_lines"])
+            for k, sp in pg_spans.items():
+                if k.startswith("exclusion_") and k not in agg["evidence_spans"]:
+                    agg["evidence_spans"][k] = sp
             if cite not in agg["sources"]:
                 agg["sources"].append(cite)
 

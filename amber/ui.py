@@ -36,10 +36,12 @@ def _safe_work_file(rel_or_name: str, work_dir: str) -> str | None:
     return None
 
 
-def resolve_source_citation(cite: str, work_dir: str | None = None) -> dict:
+def resolve_source_citation(cite: str, work_dir: str | None = None, snippet: str = "") -> dict:
     """Resolve a citation string (`file.csv:row N`, `file.pdf:page N`, `inbox.jsonl:ID`) into structured provenance."""
     wd = work_dir or config.work()
     c = (cite or "").strip()
+    snip = str(snippet or "").strip()
+    norm_snip = re.sub(r"\s+", " ", snip).strip() if snip else ""
     if not c:
         return {"ok": False, "error": "empty citation"}
 
@@ -52,6 +54,7 @@ def resolve_source_citation(cite: str, work_dir: str | None = None) -> dict:
         ok_p, txt_or_err, total_pages = documents.get_pdf_page_text(fname, pnum, wd)
         if not ok_p:
             return {"ok": False, "citation": c, "kind": "pdf", "error": txt_or_err}
+        norm_txt = re.sub(r"\s+", " ", txt_or_err).strip()
         return {
             "ok": True,
             "citation": c,
@@ -60,8 +63,10 @@ def resolve_source_citation(cite: str, work_dir: str | None = None) -> dict:
             "page": pnum,
             "total_pages": total_pages,
             "text": txt_or_err,
-            "extracted": documents.extract_technical_signals(txt_or_err),
+            "extracted": documents.extract_technical_signals(txt_or_err, source=c),
             "injection_warnings": security.detect_prompt_injection(txt_or_err),
+            "highlight_snippet": snip,
+            "highlight_matched": bool(norm_snip and norm_snip in norm_txt) if snip else None,
         }
 
     # 2. Inbox email citation (inbox.jsonl:<id>)
@@ -82,12 +87,15 @@ def resolve_source_citation(cite: str, work_dir: str | None = None) -> dict:
             return {"ok": False, "citation": c, "kind": "inbox", "error": f"email {eid} not found"}
         em = emails[0]
         hits = security.detect_prompt_injection(f"{em.get('subject', '')}\n{em.get('body', '')}")
+        em_blob = re.sub(r"\s+", " ", f"{em.get('from', '')}\n{em.get('subject', '')}\n{em.get('body', '')}").strip()
         return {
             "ok": True,
             "citation": c,
             "kind": "inbox",
             "email": em,
             "injection_warnings": hits,
+            "highlight_snippet": snip,
+            "highlight_matched": bool(norm_snip and norm_snip in em_blob) if snip else None,
         }
 
     # 3. CSV / XLSX row citation (<file>:row N or <file>:rows A-B)
@@ -580,12 +588,36 @@ function renderSidebar() {
   }
 }
 
-function renderCiteButtons(srcStrOrArr) {
+function spanLookup(item) {
+  const m = {};
+  const list = [];
+  if (item && item.evidence_span && item.evidence_span.source && item.evidence_span.text) list.push(item.evidence_span);
+  if (item && Array.isArray(item.evidence_spans)) {
+    for (const sp of item.evidence_spans) if (sp && sp.source && sp.text) list.push(sp);
+  }
+  for (const sp of list) if (!m[sp.source]) m[sp.source] = sp.text;
+  return {map: m, list};
+}
+
+function renderCiteButtons(srcStrOrArr, spanMap) {
   const arr = Array.isArray(srcStrOrArr)
     ? srcStrOrArr
     : String(srcStrOrArr || '').split(',').map(x => x.trim()).filter(Boolean);
   if (!arr.length || (arr.length === 1 && arr[0] === '-')) return '<span class="meta-line">-</span>';
-  return arr.map(s => `<button type="button" class="cite-btn" data-cite="${esc(s)}">${esc(s)}</button>`).join('');
+  const smap = spanMap || {};
+  return arr.map(s => {
+    const snip = smap[s] || '';
+    const snAttr = snip ? ` data-snippet="${esc(snip)}"` : '';
+    return `<button type="button" class="cite-btn" data-cite="${esc(s)}"${snAttr}>${esc(s)}</button>`;
+  }).join('');
+}
+
+function renderSpanChips(item) {
+  const {list} = spanLookup(item);
+  if (!list.length) return '';
+  return `<div style="margin-top:4px">${list.slice(0, 3).map(sp =>
+    `<button type="button" class="cite-btn" data-cite="${esc(sp.source)}" data-snippet="${esc(sp.text)}" title="${esc(sp.text)}" style="background:#fef9c3;border-color:#ca8a04">Span: "${esc(sp.text.slice(0, 42))}${sp.text.length > 42 ? '...' : ''}"</button>`
+  ).join(' ')}</div>`;
 }
 
 async function loadJob(jobId) {
@@ -670,7 +702,8 @@ function renderMain() {
       rep.conflicts.map(c => `<div class="conflict-box">
         <div><b>${esc(c.type || 'conflict')}</b> &middot; ${esc(c.quote_id || '')} ${esc(c.vendor || '')} (conf ${esc(c.confidence)})</div>
         <div style="margin:4px 0">${esc(c.detail || c.why || '')}</div>
-        <div>${renderCiteButtons(c.sources || [])}</div>
+        <div>${renderCiteButtons(c.sources || [], spanLookup(c).map)}</div>
+        ${renderSpanChips(c)}
       </div>`).join('');
   }
 
@@ -703,7 +736,7 @@ function renderMain() {
   if (rep.findings && rep.findings.length) {
     out += `<h3 class="sec-title">Verified Findings</h3>
     <table><thead><tr><th>Item</th><th>Detail</th><th>Sources</th><th>Conf</th></tr></thead><tbody>` +
-    rep.findings.map(f => `<tr><td><b>${esc(f.item || '')}</b></td><td>${esc(f.detail || '')}</td><td>${renderCiteButtons(f.sources || [])}</td><td class="meta-line">${esc(f.confidence)}</td></tr>`).join('') +
+    rep.findings.map(f => `<tr><td><b>${esc(f.item || '')}</b></td><td>${esc(f.detail || '')}${renderSpanChips(f)}</td><td>${renderCiteButtons(f.sources || [], spanLookup(f).map)}</td><td class="meta-line">${esc(f.confidence)}</td></tr>`).join('') +
     `</tbody></table>`;
   }
 
@@ -828,28 +861,42 @@ async function resetWorkspace(dataDir) {
     body: JSON.stringify({data_dir: dataDir}),
   });
   document.getElementById('inspector').innerHTML = '<p class="empty">Workspace reset. Click any citation or document to inspect.</p>';
-  await document.addEventListener('click', (ev) => {
-  const cEl = ev.target.closest('[data-cite]');
-  if (cEl) { inspectSource(cEl.dataset.cite); return; }
-  const oEl = ev.target.closest('[data-outbox]');
-  if (oEl) { inspectOutbox(oEl.dataset.outbox); }
-});
-
-refreshAll(null);
+  await refreshAll(null);
 }
 
 function clearInspector() {
   document.getElementById('inspector').innerHTML = '<p class="empty">Click any citation pill or workspace document to inspect its source.</p>';
 }
 
-async function inspectSource(cite) {
+function highlightPreText(rawText, snippet) {
+  const txt = String(rawText || '');
+  const snip = String(snippet || '').trim();
+  if (!snip) return esc(txt);
+  const parts = snip.split(/\\s+/).filter(Boolean).map(p => p.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&'));
+  if (!parts.length) return esc(txt);
+  const rx = new RegExp(parts.join('\\\\s+'));
+  const m = rx.exec(txt);
+  if (!m) return esc(txt);
+  return esc(txt.slice(0, m.index)) +
+    `<mark style="background:#fef08a;padding:1px 3px;font-weight:700">${esc(m[0])}</mark>` +
+    esc(txt.slice(m.index + m[0].length));
+}
+
+async function inspectSource(cite, snippet) {
   const el = document.getElementById('inspector');
   el.scrollIntoView({behavior: 'smooth', block: 'nearest'});
-  const res = await api('/api/source?cite=' + encodeURIComponent(cite));
+  let url = '/api/source?cite=' + encodeURIComponent(cite);
+  if (snippet) url += '&snippet=' + encodeURIComponent(snippet);
+  const res = await api(url);
   if (!res.ok) {
     el.innerHTML = `<div class="banner banner-red">${esc(res.error || 'Failed to load source')}</div>`;
     return;
   }
+  const snipBanner = res.highlight_snippet
+    ? (res.highlight_matched
+        ? `<div class="banner" style="background:#fef9c3;border-color:#ca8a04;color:#713f12">Verified evidence span highlighted: "${esc(res.highlight_snippet)}"</div>`
+        : `<div class="banner banner-red">Evidence span NOT matched verbatim in source: "${esc(res.highlight_snippet)}"</div>`)
+    : '';
   if (res.kind === 'pdf') {
     let nav = '';
     for (let p = 1; p <= res.total_pages; p++) {
@@ -868,9 +915,9 @@ async function inspectSource(cite) {
     el.innerHTML = `<div class="card">
       <div style="font-weight:700">${esc(res.filename)} &middot; Page ${res.page} of ${res.total_pages}</div>
       <div style="margin:6px 0">${nav}</div>
-      ${inj}
+      ${inj}${snipBanner}
       <div style="margin:6px 0">${badges}</div>
-      <pre>${esc(res.text)}</pre>
+      <pre>${highlightPreText(res.text, res.highlight_snippet)}</pre>
     </div>`;
     return;
   }
@@ -882,8 +929,8 @@ async function inspectSource(cite) {
       <div style="font-weight:700">Email ${esc(em.id)} &middot; Day ${esc(em.day)} (${esc(em.date)})</div>
       <div class="meta-line">From: ${esc(em.from || '')} &middot; Submittal: ${esc(em.submittal_id || '')}</div>
       <div><b>Subject:</b> ${esc(em.subject || '')}</div>
-      ${inj}
-      <pre>${esc(em.body || '')}</pre>
+      ${inj}${snipBanner}
+      <pre>${highlightPreText(em.body || '', res.highlight_snippet)}</pre>
     </div>`;
     return;
   }
@@ -914,7 +961,7 @@ async function inspectOutbox(fname) {
 
 document.addEventListener('click', (ev) => {
   const cEl = ev.target.closest('[data-cite]');
-  if (cEl) { inspectSource(cEl.dataset.cite); return; }
+  if (cEl) { inspectSource(cEl.dataset.cite, cEl.dataset.snippet || ''); return; }
   const oEl = ev.target.closest('[data-outbox]');
   if (oEl) { inspectOutbox(oEl.dataset.outbox); }
 });
@@ -974,7 +1021,8 @@ def make_cockpit_handler(approver: str | None = None):
                 return
             if parsed.path == "/api/source":
                 cite = (qs.get("cite") or [""])[0]
-                self._send_json(200, resolve_source_citation(cite, config.work()))
+                snippet = (qs.get("snippet") or [""])[0]
+                self._send_json(200, resolve_source_citation(cite, config.work(), snippet=snippet))
                 return
             if parsed.path == "/api/outbox":
                 fname = (qs.get("file") or [""])[0]

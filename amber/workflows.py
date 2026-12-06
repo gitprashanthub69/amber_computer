@@ -68,13 +68,23 @@ def analyze_inbox_replies(emails: list[dict]) -> dict:
             m = ETA_RE.search(e.get("body", ""))
             eta_val = m.group(1) if m else ""
         if eta_val and not parsed.get("ambiguous"):
-            replies_logged.append({"email_id": e["id"], "submittal_id": sid_e, "eta": eta_val})
+            ev_sp = parsed.get("evidence_span")
+            if not (isinstance(ev_sp, dict) and ev_sp.get("source") and ev_sp.get("text")):
+                ev_sp = {"field": "eta", "source": f"inbox.jsonl:{e['id']}", "text": str(eta_val)}
+            replies_logged.append({
+                "email_id": e["id"],
+                "submittal_id": sid_e,
+                "eta": eta_val,
+                "sources": [f"inbox.jsonl:{e['id']}"],
+                "evidence_span": ev_sp,
+            })
             eta_updates.append({
                 "submittal_id": sid_e,
                 "status": "ETA Confirmed",
                 "eta": eta_val,
                 "note": f"vendor reply {e['id']}",
                 "reason": f"{e['id']} gave a firm date",
+                "evidence_span": ev_sp,
             })
         elif sid_e:
             msg = parsed.get("human_reason") if parsed.get("kind") != "ambiguous" else ""

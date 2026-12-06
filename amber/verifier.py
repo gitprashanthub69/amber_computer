@@ -799,6 +799,145 @@ def _check_goal_semantics(report: dict, work_dir: str) -> tuple[list[dict], bool
     return all_errs, ran_any
 
 
+def _norm_ws(text: str) -> str:
+    return re.sub(r"\s+", " ", str(text or "")).strip()
+
+
+def _fetch_source_text(cite: str, work_dir: str, _cache: dict | None = None) -> tuple[bool, str]:
+    """Load plain text for a cited PDF page, inbox email, CSV/XLSX row, or document."""
+    c = (cite or "").strip()
+    if not c:
+        return False, "empty source citation"
+
+    m_pdf = PDF_RE.match(c)
+    if m_pdf:
+        fname = m_pdf.group(1)
+        spec = m_pdf.group(2)
+        pages = list(range(*([int(x) for x in re.findall(r"\d+", spec)][:1] + [int(x) for x in re.findall(r"\d+", spec)][1:2]))) if False else []
+        if "-" in spec:
+            parts = [int(x) for x in re.findall(r"\d+", spec)]
+            pages = list(range(parts[0], parts[1] + 1)) if len(parts) == 2 and parts[1] >= parts[0] else []
+        else:
+            pages = [int(x) for x in re.findall(r"\d+", spec)]
+        chunks = []
+        pdf_cache = _cache.setdefault("pdf_pages", {}) if _cache is not None else None
+        for pnum in pages:
+            key = (fname, pnum)
+            if pdf_cache is not None and key in pdf_cache:
+                ok_p, txt_or_err = pdf_cache[key]
+            else:
+                ok_p, txt_or_err, _ = documents.get_pdf_page_text(fname, pnum, work_dir)
+                if pdf_cache is not None:
+                    pdf_cache[key] = (ok_p, txt_or_err)
+            if not ok_p:
+                return False, txt_or_err
+            chunks.append(txt_or_err)
+        return True, "\n".join(chunks)
+
+    m_in = INBOX_RE.match(c)
+    if m_in:
+        eid = m_in.group(1)
+        inbox_path = os.path.join(work_dir, "inbox.jsonl")
+        if not os.path.exists(inbox_path):
+            return False, "inbox.jsonl does not exist"
+        with open(inbox_path, encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                if not ln.strip():
+                    continue
+                em = json.loads(ln)
+                if str(em.get("id")) == eid and int(em.get("day", 0)) <= state.day():
+                    return True, f"{em.get('from', '')}\n{em.get('subject', '')}\n{em.get('body', '')}"
+        return False, f"inbox email {eid} not found"
+
+    m_row = ROW_RE.match(c) or ROWS_RE.match(c)
+    if m_row:
+        fname = m_row.group(1)
+        nums = [int(x) for x in re.findall(r"\d+", c.split(":", 1)[1])]
+        targets = list(range(nums[0], nums[1] + 1)) if "-" in c.split(":", 1)[1] and len(nums) == 2 else nums
+        stem = os.path.splitext(fname)[0].lower()
+        rows = None
+        if ingest.has_table(stem, work_dir) and ingest.table_filename(stem, work_dir).lower() == fname.lower():
+            rows = ingest.load_table(stem, work_dir)
+        elif os.path.isfile(os.path.join(work_dir, fname)) and fname.lower().endswith(".csv"):
+            with open(os.path.join(work_dir, fname), encoding="utf-8", errors="replace") as f:
+                rows = [{"_row": i, **r} for i, r in enumerate(csv.DictReader(f), 2)]
+        if rows is None:
+            return False, f"table {fname} not found"
+        picked = [r for r in rows if r.get("_row") in targets]
+        if not picked:
+            return False, f"row(s) {targets} not found in {fname}"
+        return True, "\n".join(" ".join(str(v) for k, v in r.items() if k != "_row") for r in picked)
+
+    path = documents.resolve_document_path(c, work_dir)
+    if path and path.lower().endswith((".txt", ".md")):
+        return True, open(path, encoding="utf-8", errors="replace").read()
+
+    return False, f"source text unavailable for {c!r}"
+
+
+def _is_pdf_or_email_extraction(item: dict, category: str) -> bool:
+    """Return True when item asserts extracted fields from a PDF page or inbox email."""
+    if category == "replies_logged" or "extracted" in item:
+        return True
+    srcs = [str(s) for s in (item.get("sources") or [])]
+    cites_doc_or_mail = any(".pdf:page" in s.lower() or s.lower().startswith("inbox.jsonl:") for s in srcs)
+    if not cites_doc_or_mail:
+        return False
+    blob = " ".join(str(item.get(k) or "") for k in ("item", "detail", "why", "eta"))
+    return bool(
+        QUOTED_KAIC_RE.search(blob)
+        or NEMA_TEXT_RE.search(blob)
+        or QUOTED_LEAD_RE.search(blob)
+        or re.search(r"\b\d+(?:\.\d+)?\s*kAIC\b|\$\s*\d[\d,]*|quoted\b|short_circuit|witness|trip\s+unit|\d{4}-\d{2}-\d{2}", blob, re.I)
+        or any(k in item for k in ("eta", "price_usd", "quoted_lead_days", "short_circuit_kaic"))
+    )
+
+
+def _verify_single_span(span: object, work_dir: str, _cache: dict | None = None) -> list[str]:
+    if not isinstance(span, dict):
+        return ["invalid evidence_span entry (expected dict with 'source' and 'text')"]
+    src = str(span.get("source") or "").strip()
+    txt = str(span.get("text") or "").strip()
+    if not src:
+        return ["evidence_span missing source"]
+    if len(txt) < 3:
+        return [f"missing or too-short evidence_span text for {src!r}"]
+    ok_f, src_text = _fetch_source_text(src, work_dir, _cache)
+    if not ok_f:
+        return [f"evidence_span invalid source {src!r}: {src_text}"]
+    if _norm_ws(txt) not in _norm_ws(src_text):
+        return [f"evidence_span snippet does not appear verbatim in {src!r}: {txt!r}"]
+    return []
+
+
+def _check_evidence_spans(item: dict, category: str, work_dir: str, _cache: dict | None = None) -> list[str]:
+    """Validate verbatim evidence_span / evidence_spans on PDF and email extractions."""
+    errs: list[str] = []
+    has_single = "evidence_span" in item
+    has_multi = "evidence_spans" in item
+    spans_to_check: list = []
+
+    if has_single:
+        sp = item.get("evidence_span")
+        if not sp:
+            errs.append("missing or empty evidence_span")
+        else:
+            spans_to_check.append(sp)
+    if has_multi:
+        sps = item.get("evidence_spans")
+        if not isinstance(sps, list) or not sps:
+            errs.append("missing or empty evidence_spans list")
+        else:
+            spans_to_check.extend(sps)
+
+    for sp in spans_to_check:
+        errs.extend(_verify_single_span(sp, work_dir, _cache))
+
+    if not has_single and not has_multi and _is_pdf_or_email_extraction(item, category):
+        errs.append("missing verbatim evidence_span for extracted PDF/email claim")
+    return errs
+
+
 def verify_report(report: dict, work_dir: str | None = None) -> dict:
     """Verify report citations, confidence/sources completeness, and recomputed specialist numbers.
     Mutates failing item confidences (capped at 0.4) and appends reasons to needs_human."""
@@ -853,6 +992,7 @@ def verify_report(report: dict, work_dir: str | None = None) -> dict:
                         valid_sources.append(cite)
 
             item_errs.extend(_check_numbers(it, cat, base, work_dir=wd, _cache=cite_cache))
+            item_errs.extend(_check_evidence_spans(it, cat, wd, _cache=cite_cache))
 
             if item_errs:
                 cur_c = float(conf) if isinstance(conf, (int, float)) and not isinstance(conf, bool) else 0.4
@@ -862,6 +1002,31 @@ def verify_report(report: dict, work_dir: str | None = None) -> dict:
                 add_human(f"Verifier flagged {label} ({cat}): {reason_str}")
             else:
                 passed += 1
+
+    # Verify evidence spans on extracted inbox reply logs when present
+    for idx, rl in enumerate(report.get("replies_logged") or []):
+        if not isinstance(rl, dict):
+            continue
+        checked += 1
+        rl_errs: list[str] = []
+        eid = rl.get("email_id")
+        if eid:
+            cite = f"inbox.jsonl:{eid}"
+            ok_c, reason = verify_citation(cite, wd, _cache=cite_cache)
+            if not ok_c:
+                rl_errs.append(f"invalid source {cite!r} ({reason})")
+            else:
+                valid_sources.append(cite)
+        rl_errs.extend(_check_evidence_spans(rl, "replies_logged", wd, _cache=cite_cache))
+        if rl_errs:
+            cur_rc = rl.get("confidence")
+            rc_num = float(cur_rc) if isinstance(cur_rc, (int, float)) and not isinstance(cur_rc, bool) else 0.9
+            rl["confidence"] = round(min(rc_num, 0.4), 2)
+            r_msg = "; ".join(rl_errs)
+            failures.append({"scope": f"replies_logged[{idx}]", "item": rl.get("submittal_id") or eid or f"replies_logged[{idx}]", "reason": r_msg})
+            add_human(f"Verifier flagged reply extraction {eid or idx}: {r_msg}")
+        else:
+            passed += 1
 
     # Semantic contract checks (approval gate status, PO date-window & delivery recomputation, replies, status filters)
     sem_errs, ran_sem = _check_goal_semantics(report, wd)

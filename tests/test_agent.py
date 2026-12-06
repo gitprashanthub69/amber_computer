@@ -851,7 +851,7 @@ def test_schema_contract_and_package_entrypoints(ws, tmp_path, monkeypatch):
     with open(os.path.join(root, "docs", "report.schema.json"), encoding="utf-8") as f:
         schema = json.load(f)
 
-    # 1) All 3 offline Agent jobs conform to docs/report.schema.json with schema_version == "1.0"
+    # 1) All 3 offline Agent jobs conform to docs/report.schema.json with schema_version == "1.1"
     for goal in (
         GOAL,
         "Check Project Alpha deliveries against the purchase orders and flag shortages",
@@ -859,17 +859,17 @@ def test_schema_contract_and_package_entrypoints(ws, tmp_path, monkeypatch):
     ):
         ag = Agent(OfflinePlanner)
         rep = ag.run_until_settled(ag.start_job(goal), lambda p: (True, "ok"))
-        assert rep["schema_version"] == "1.0"
+        assert rep["schema_version"] == "1.1"
         assert rep["verification"]["failed"] == []
         jsonschema.validate(instance=rep, schema=schema)
 
     # 2) MCP run_job and job_status preserve schema_version and conform to schema
     mcp_res = mcp_server.run_job(goal="Check Project Alpha deliveries against POs", planner="offline")
-    assert mcp_res["schema_version"] == "1.0"
+    assert mcp_res["schema_version"] == "1.1"
     assert mcp_res["verification"]["failed"] == []
     jsonschema.validate(instance=mcp_res, schema=schema)
     mcp_stat = mcp_server.job_status(mcp_res["job_id"])
-    assert mcp_stat["report"]["schema_version"] == "1.0"
+    assert mcp_stat["report"]["schema_version"] == "1.1"
     jsonschema.validate(instance=mcp_stat["report"], schema=schema)
 
     # 3) Package entrypoints: `python -m amber demo` and `python -m amber run ... --data-dir data_alt --json`
@@ -890,7 +890,7 @@ def test_schema_contract_and_package_entrypoints(ws, tmp_path, monkeypatch):
     rep_file = demo_out / "report_job1.json"
     assert rep_file.exists() and (demo_out / "brief_job_1.html").exists()
     rep_json = json.loads(rep_file.read_text(encoding="utf-8"))
-    assert rep_json["schema_version"] == "1.0"
+    assert rep_json["schema_version"] == "1.1"
     jsonschema.validate(instance=rep_json, schema=schema)
 
     cli_ws = tmp_path / "cli_ws"
@@ -906,7 +906,7 @@ def test_schema_contract_and_package_entrypoints(ws, tmp_path, monkeypatch):
     )
     assert p_run.returncode == 0, p_run.stderr
     cli_rep = json.loads(p_run.stdout)
-    assert cli_rep["schema_version"] == "1.0"
+    assert cli_rep["schema_version"] == "1.1"
     assert len(cli_rep["shortages"]) >= 1
     jsonschema.validate(instance=cli_rep, schema=schema)
 
@@ -2617,6 +2617,111 @@ def test_ground_truth_outside_workspace_and_unreadable_by_agent(ws):
 
     assert TOOLS["search_records"].fn(query="synthetic_notice")["data"]["count"] == 0
     assert TOOLS["search_records"].fn(query="injection_emails")["data"]["count"] == 0
+
+
+def test_evidence_span_grounding_pdf_email_and_cockpit(ws):
+    from amber import documents, replies, specialists, ui, verifier
+
+    # 1. PDF & inbox extractors attach verbatim evidence spans
+    doc = TOOLS["read_document"].fn(filename="Q-01_Voltera_Switchgear_Co_Quote.pdf", page=2)
+    spans = doc["data"]["pages"][0]["extracted"]["evidence_spans"]
+    assert spans["short_circuit_kaic"]["source"] == "Q-01_Voltera_Switchgear_Co_Quote.pdf:page 2"
+    assert "42 kAIC" in spans["short_circuit_kaic"]["text"]
+
+    events.advance(3)
+    ibx = TOOLS["read_inbox"].fn()["data"]["emails"]
+    firm_em = [e for e in ibx if (e.get("parsed") or {}).get("eta")][0]
+    em_span = firm_em["parsed"]["evidence_span"]
+    assert em_span["source"] == f"inbox.jsonl:{firm_em['id']}"
+    assert firm_em["parsed"]["eta"] in em_span["text"]
+
+    sp_item = {it["quote_id"]: it for it in specialists.spec_compliance({"package_id": "PKG-SG480"})["items"]}["Q-01"]
+    assert sp_item.get("evidence_spans")
+
+    # 2. Genuine PDF + email snippets pass verification cleanly
+    rep_good = {
+        "summary": "Verified Voltera PDF and inbox reply spans.",
+        "confidence": 0.92,
+        "sources": [spans["short_circuit_kaic"]["source"], em_span["source"]],
+        "findings": [{
+            "item": "Q-01",
+            "detail": "quoted 42 kAIC on Page 2",
+            "confidence": 0.92,
+            "sources": [spans["short_circuit_kaic"]["source"]],
+            "evidence_span": {
+                "source": spans["short_circuit_kaic"]["source"],
+                "text": "  ".join(spans["short_circuit_kaic"]["text"].split()),
+            },
+        }],
+        "replies_logged": [{
+            "email_id": firm_em["id"],
+            "submittal_id": firm_em["submittal_id"],
+            "eta": firm_em["parsed"]["eta"],
+            "evidence_span": em_span,
+        }],
+        "needs_human": [],
+    }
+    ver_good = verifier.verify_report(rep_good, str(ws))["verification"]
+    assert ver_good["failed"] == [] and rep_good["confidence"] == 0.92
+
+    # 3. Altered snippet fails verification, caps confidence <= 0.4, and escalates
+    rep_altered = {
+        "summary": "Fabricated snippet test",
+        "confidence": 0.92,
+        "sources": [spans["short_circuit_kaic"]["source"]],
+        "findings": [{
+            "item": "Q-01",
+            "detail": "quoted 42 kAIC on Page 2",
+            "confidence": 0.92,
+            "sources": [spans["short_circuit_kaic"]["source"]],
+            "evidence_span": {
+                "source": "Q-01_Voltera_Switchgear_Co_Quote.pdf:page 2",
+                "text": "Short-Circuit Withstand Rating: 999 kAIC fabricated",
+            },
+        }],
+        "replies_logged": [{
+            "email_id": firm_em["id"],
+            "submittal_id": firm_em["submittal_id"],
+            "eta": firm_em["parsed"]["eta"],
+            "evidence_span": {"source": em_span["source"], "text": "2099-01-01 nonexistent phrase"},
+        }],
+        "needs_human": [],
+    }
+    ver_alt = verifier.verify_report(rep_altered, str(ws))["verification"]
+    assert len(ver_alt["failed"]) == 2
+    assert rep_altered["findings"][0]["confidence"] <= 0.4
+    assert rep_altered["confidence"] <= 0.4
+    assert any("evidence_span" in h for h in rep_altered["needs_human"])
+
+    # 4. Missing evidence_span on PDF/email extraction fails verification, caps confidence, and escalates
+    rep_missing = {
+        "summary": "Missing snippet test",
+        "confidence": 0.9,
+        "sources": [spans["short_circuit_kaic"]["source"]],
+        "findings": [{
+            "item": "Q-01",
+            "detail": "Short-Circuit Withstand quoted 42 kAIC",
+            "confidence": 0.9,
+            "sources": ["Q-01_Voltera_Switchgear_Co_Quote.pdf:page 2"],
+        }],
+        "replies_logged": [{
+            "email_id": firm_em["id"],
+            "submittal_id": firm_em["submittal_id"],
+            "eta": firm_em["parsed"]["eta"],
+        }],
+        "needs_human": [],
+    }
+    ver_miss = verifier.verify_report(rep_missing, str(ws))["verification"]
+    assert len(ver_miss["failed"]) == 2
+    assert rep_missing["findings"][0]["confidence"] <= 0.4
+    assert rep_missing["confidence"] <= 0.4
+    assert any("evidence_span" in h for h in rep_missing["needs_human"])
+
+    # 5. Cockpit source inspector highlights matched verbatim spans and flags mismatches
+    ui_ok = ui.resolve_source_citation(spans["short_circuit_kaic"]["source"], str(ws), snippet=spans["short_circuit_kaic"]["text"])
+    assert ui_ok["ok"] and ui_ok["highlight_matched"] is True
+    ui_bad = ui.resolve_source_citation(em_span["source"], str(ws), snippet="tampered non-existent snippet")
+    assert ui_bad["ok"] and ui_bad["highlight_matched"] is False
 
 
 

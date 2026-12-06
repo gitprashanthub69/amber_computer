@@ -474,6 +474,7 @@ class Agent:
                 )
                 sp_conf = float(sp.get("confidence", 0.95))
                 sp_srcs = list(sp.get("sources") or [])
+                sp_spans = [dict(x) for x in (sp.get("evidence_spans") or []) if isinstance(x, dict)]
                 existing_list = findings_by_qid.get(qid.upper()) or []
                 if not existing_list:
                     new_f = {
@@ -485,6 +486,9 @@ class Agent:
                         "confidence": sp_conf,
                         "sources": sp_srcs,
                     }
+                    if sp_spans:
+                        new_f["evidence_spans"] = sp_spans
+                        new_f["evidence_span"] = sp_spans[0]
                     in_findings.append(new_f)
                     findings_by_qid[qid.upper()] = [new_f]
                 else:
@@ -501,6 +505,9 @@ class Agent:
                         cur_srcs = list(f.get("sources") or [])
                         if not any("specs." in str(s).lower() for s in cur_srcs):
                             f["sources"] = list(dict.fromkeys(cur_srcs + sp_srcs))
+                        if sp_spans and not f.get("evidence_spans") and not f.get("evidence_span"):
+                            f["evidence_spans"] = sp_spans
+                            f["evidence_span"] = sp_spans[0]
                         cur_c = f.get("confidence")
                         if isinstance(cur_c, (int, float)) and not isinstance(cur_c, bool):
                             f["confidence"] = round(min(float(cur_c), sp_conf), 2)
@@ -720,7 +727,7 @@ class Agent:
             conf = round(min(float(conf), min(confs)), 2)
 
         final = {
-            "schema_version": "1.0",
+            "schema_version": "1.1",
             "job_id": job_id,
             "goal": job["goal"],
             "as_of_day": state.day(),
