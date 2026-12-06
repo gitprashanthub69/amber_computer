@@ -107,8 +107,8 @@
    - Open `https://github.com/gitprashanthub69/amber_computer` -> click the gear icon next to **About**.
    - Set **Description** (e.g. `Restart-safe general construction procurement agent with human approval gates, output verification, and MCP`) and **Topics**: `hackathon`, `agents`, `mcp`, `construction`, `procurement`, `gemini`.
 2. **Invite Collaborator (if still pending on GitHub):** Invite `Nisith-Naman` in GitHub Repository Settings -> Collaborators.
-3. **Demo Video, Pitch Deck Placeholders, README Link & Devpost:**
-   - Record the `<= 5:00` demo video using [`submission/VIDEO_SCRIPT.md`](VIDEO_SCRIPT.md) against the frozen demo.
-   - Fill teammate names and video link on Slides 1 & 10 of [`docs/Amber_Computer_Pitch.pptx`](../docs/Amber_Computer_Pitch.pptx), then copy identically to root [`Amber_Computer_Pitch.pptx`](../Amber_Computer_Pitch.pptx).
+3. **Demo Video, Slide 10 Video Link, README Link & Devpost:**
+   - Record the `<= 5:00` demo video (using Slide 2 Problem and Slide 4 Architecture from the refreshed 10-slide [`docs/Amber_Computer_Pitch.pptx`](../docs/Amber_Computer_Pitch.pptx)).
+   - Replace `[INSERT DEMO VIDEO URL]` on Slide 10 of [`docs/Amber_Computer_Pitch.pptx`](../docs/Amber_Computer_Pitch.pptx), then copy identically to root [`Amber_Computer_Pitch.pptx`](../Amber_Computer_Pitch.pptx).
    - Replace `Demo video: TBD` in [`README.md`](../README.md) with your published video URL.
-   - Submit Track 01 (Students Division) on Devpost using [`submission/DEVPOST_TEXT.md`](DEVPOST_TEXT.md).
+   - Submit Track 01 (Students Division) on Devpost using [`submission/DEVPOST_TEXT.md`](DEVPOST_TEXT.md) and the 10-slide deck.
