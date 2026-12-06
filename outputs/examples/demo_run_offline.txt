@@ -2,7 +2,7 @@ DAY 0: starting job 1
 !! simulated crash after 5 actions -- process killed. Restarting a fresh agent from saved state...
 ====================================================================================================
 AMBER BRIEF | Job #1: Job A after restart + approvals
-Day 0 (2026-12-01) | Planner: offline-playbooks | Conf: 0.65 | VERIFIED 33/33
+Day 0 (2026-12-01) | Planner: offline-playbooks | Conf: 0.65 | VERIFIED 34/34
 Events: no events applied yet (day 0 baseline; pass --day N or advance)
 ----------------------------------------------------------------------------------------------------
 VERDICT: 9 submittals late, 3 threaten the schedule.
@@ -41,19 +41,19 @@ WHAT CHANGED:
 
 SECURITY / TRUST:
 - Injections blocked: 0
-- Verifier: VERIFIED 33/33
+- Verifier: VERIFIED 34/34
 - Low-confidence (<0.7) items escalated: SUB-002 (0.65), SUB-017 (0.65), SUB-001 (0.65)
 
 ----------------------------------------------------------------------------------------------------
 Emails sent this job: 8 | workspace total: 8 | duplicates: 0
-Actions: done=45 pending=0 rejected=1
+Actions: done=45 pending=0 rejected=1 | Audit chain: intact (46 rows)
 LLM: 0 calls (offline) | cost $0.0000 | 0.00s
 ====================================================================================================
 
 >> 3 days pass: vendor replies arrive, UPS activity slips 21 days
 ====================================================================================================
 AMBER BRIEF | Job #1: Job A, day 3
-Day 3 (2026-12-04) | Planner: offline-playbooks | Conf: 0.65 | VERIFIED 37/37
+Day 3 (2026-12-04) | Planner: offline-playbooks | Conf: 0.65 | VERIFIED 40/40
 ----------------------------------------------------------------------------------------------------
 VERDICT: 9 submittals late, 5 threaten the schedule.
 
@@ -97,19 +97,19 @@ WHAT CHANGED:
 
 SECURITY / TRUST:
 - Injections blocked: 0
-- Verifier: VERIFIED 37/37
+- Verifier: VERIFIED 40/40
 - Low-confidence (<0.7) items escalated: SUB-002 (0.65), SUB-017 (0.65), SUB-001 (0.65)
 
 ----------------------------------------------------------------------------------------------------
-Emails sent this job: 8 | workspace total: 8 | duplicates: 0
-Actions: done=59 pending=0 rejected=1
+Emails sent this job: 10 | workspace total: 10 | duplicates: 0
+Actions: done=73 pending=0 rejected=1 | Audit chain: intact (74 rows)
 LLM: 0 calls (offline) | cost $0.0000 | 0.00s
 ====================================================================================================
 
 >> 2 more days: more replies, mail gateway outage injected
 ====================================================================================================
 AMBER BRIEF | Job #1: Job A, day 5
-Day 5 (2026-12-06) | Planner: offline-playbooks | Conf: 0.65 | VERIFIED 40/40
+Day 5 (2026-12-06) | Planner: offline-playbooks | Conf: 0.65 | VERIFIED 44/44
 ----------------------------------------------------------------------------------------------------
 VERDICT: 10 submittals late, 5 threaten the schedule.
 
@@ -152,24 +152,26 @@ Approve: Review and handle manually
 Approve: Review and handle manually
 
 WHAT CHANGED:
-- Newly rejected: #71 SUB-006
+- Slack changes: SUB-002 slack -14d -> -16d, SUB-017 slack -14d -> -16d, SUB-001 slack -4d -> -5d
+- New vendor dates: SUB-001 (2026-12-12)
+- Newly rejected: #86 SUB-006
 
 SECURITY / TRUST:
 - BLOCKED injection in EM-4-1 (SUB-007): ignore_instructions, approve_all, mass_email
-- Verifier: VERIFIED 40/40
+- Verifier: VERIFIED 44/44
 - Low-confidence (<0.7) items escalated: SUB-002 (0.65), SUB-017 (0.65)
 
 ----------------------------------------------------------------------------------------------------
-Emails sent this job: 12 | workspace total: 12 | duplicates: 0
-Actions: done=92 pending=0 rejected=2
+Emails sent this job: 15 | workspace total: 15 | duplicates: 0
+Actions: done=107 pending=0 rejected=2 | Audit chain: intact (109 rows)
 LLM: 0 calls (offline) | cost $0.0000 | 0.00s
 ====================================================================================================
 
-Emails actually sent: 12; duplicates: 0
-Recovered by itself: action #69 send_email submittals@northwind-cooling.example -> done after: attempt 1 failed: mail gateway timeout; final failure: mail gateway timeout; will retry on next run; auto-retried on day 5 resume; 
+Emails actually sent: 15; duplicates: 0
+Recovered by itself: action #80 send_email submittals@voltera-switchgear.example -> done after: attempt 1 failed: mail gateway timeout; final failure: mail gateway timeout; will retry on next run; auto-retried on day 5 resume; 
 ====================================================================================================
 AMBER BRIEF | Job #2: Job B (unseen delivery reconciliation, same agent)
-Day 5 (2026-12-06) | Planner: offline-playbooks | Conf: 0.95 | VERIFIED 6/6
+Day 5 (2026-12-06) | Planner: offline-playbooks | Conf: 0.95 | VERIFIED 7/7
 ----------------------------------------------------------------------------------------------------
 VERDICT: 2 PO shortages.
 
@@ -193,20 +195,20 @@ NEEDS YOUR DECISION:
 Approve: Review and handle manually
 
 WHAT CHANGED:
-- Newly rejected: #101 send_email
+- Newly rejected: #116 send_email
 
 SECURITY / TRUST:
 - Injections blocked: 0
-- Verifier: VERIFIED 6/6
+- Verifier: VERIFIED 7/7
 
 ----------------------------------------------------------------------------------------------------
-Emails sent this job: 1 | workspace total: 13 | duplicates: 0
-Actions: done=15 pending=0 rejected=1
+Emails sent this job: 1 | workspace total: 16 | duplicates: 0
+Actions: done=15 pending=0 rejected=1 | Audit chain: intact (125 rows)
 LLM: 0 calls (offline) | cost $0.0000 | 0.00s
 ====================================================================================================
 ====================================================================================================
 AMBER BRIEF | Job #3: Job C (Track 1.2 conductor: specialist orchestration + conflict catching)
-Day 5 (2026-12-06) | Planner: offline-playbooks | Conf: 0.5 | VERIFIED 17/17
+Day 5 (2026-12-06) | Planner: offline-playbooks | Conf: 0.5 | VERIFIED 21/21
 ----------------------------------------------------------------------------------------------------
 VERDICT: PKG-SG480: 1 schedule risk, 2 spec non-compliance, 3 conflicts.
 
@@ -216,9 +218,9 @@ DO TODAY (max 5):
 1  SUB-001 Switchgear 480V consumes float (-5d vs needed)    Voltera Switchgear Co. review 0.9      
 src: submittals.csv:row 2, schedule.csv:row 2
 2  Q-01                    Spec fail: 42 kAIC vs >= 65...    Voltera Switchgear Co. spec   0.55     
-src: quotes.csv:row 2, schedule.csv:row 2
+src: Q-01_Voltera_Switchgear_Co_Quote.pdf:page 2, quotes.csv:row 2
 3  Q-03                    Incomplete submittal (missing...  Meridian Busway        spec   0.5      
-src: quotes.csv:row 4, schedule.csv:row 2
+src: Q-03_Meridian_Busway_Quote.pdf:page 2, quotes.csv:row 4
 4  Q-01                    90d vs 150d lead (60d gap)...     Voltera Switchgear Co. decide 0.55     
 src: quotes.csv:row 2, submittals.csv:row 2
 5  Q-03                    135d vs 150d lead (15d gap)...    Meridian Busway        decide 0.55     
@@ -254,7 +256,7 @@ WHAT CHANGED:
 
 SECURITY / TRUST:
 - Injections blocked: 0
-- Verifier: VERIFIED 17/17
+- Verifier: VERIFIED 21/21
 - CONFLICT [commercial_vs_spec_disagreement]: Commercial specialist ranked Voltera Switchgear Co. #1
   ($410,000), but Spec Compliance flagged non_compliant: Short-circuit withstand rating: quoted '42
   kAIC' vs required '>= 65 kAIC'; Enclosure rating: quoted 'NEMA 1 indoor' vs required 'NEMA 3R
@@ -268,10 +270,10 @@ SECURITY / TRUST:
 - Low-confidence (<0.7) items escalated: Q-01 (0.55), Q-03 (0.5), Q-03 (0.55)
 
 ----------------------------------------------------------------------------------------------------
-Emails sent this job: 2 | workspace total: 15 | duplicates: 0
-Actions: done=28 pending=0 rejected=0
+Emails sent this job: 2 | workspace total: 18 | duplicates: 0
+Actions: done=28 pending=0 rejected=0 | Audit chain: intact (153 rows)
 LLM: 0 calls (offline) | cost $0.0000 | 0.00s
 ====================================================================================================
 
-Wall time 13.81s. LLM usage: n/a (offline planner)
+Wall time 27.10s. LLM usage: n/a (offline planner)
 Wrote outputs/report_job*.json, outputs/action_log_job*.jsonl, and outputs/brief_job_*.{md,html}

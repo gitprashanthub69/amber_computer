@@ -20,8 +20,8 @@ Regenerate both hero screenshots locally (requires optional `playwright` + Chrom
 - **Track & Division:** Kaya AI Grand Challenge · Track 01 (Amber General Intelligence) · Students Division
 - **Demo video:** TBD *(add your recorded `<= 5:00` video link here)*
 - **Pitch Deck:** [docs/Amber_Computer_Pitch.pptx](docs/Amber_Computer_Pitch.pptx)
-- **Output Schema Contract (`1.0`):** [docs/OUTPUT_SCHEMA.md](docs/OUTPUT_SCHEMA.md) · [docs/report.schema.json](docs/report.schema.json)
-- **Confidence, Verification & Roadmap:** [docs/CONFIDENCE.md](docs/CONFIDENCE.md) · [docs/VERIFICATION.md](docs/VERIFICATION.md) · [docs/ROADMAP.md](docs/ROADMAP.md) · [CHANGELOG.md](CHANGELOG.md)
+- **Output Schema Contract (`1.1`):** [docs/OUTPUT_SCHEMA.md](docs/OUTPUT_SCHEMA.md) · [docs/report.schema.json](docs/report.schema.json)
+- **Confidence, Calibration, Verification & Security:** [docs/CONFIDENCE.md](docs/CONFIDENCE.md) · [docs/CALIBRATION.md](docs/CALIBRATION.md) · [docs/REDTEAM.md](docs/REDTEAM.md) · [docs/VERIFICATION.md](docs/VERIFICATION.md) · [docs/ROADMAP.md](docs/ROADMAP.md) · [CHANGELOG.md](CHANGELOG.md)
 - **Verified Outputs & Benchmarks:** [outputs/examples/](outputs/examples/) · [outputs/unseen/](outputs/unseen/) · [docs/EVAL.md](docs/EVAL.md) · [docs/CONSISTENCY.md](docs/CONSISTENCY.md) · [docs/ROBUSTNESS.md](docs/ROBUSTNESS.md)
 
 ## Quickstart (no API key needed)
@@ -66,7 +66,7 @@ flowchart LR
     Planner -->|"tool calls"| Guard["Execution Guard (Idempotency Key + Approval Gate + Auto-Retry)"]
     Guard -->|"irreversible (send_email)"| Human["Human Approval Gate (cli approvals / web UI / MCP)"]
     Human -->|"approve or reject + comment"| Guard
-    Guard -->|"read / PDF / log / specialist"| Tools["11 Tools & 4 Specialists (In-Process or MCP)"]
+    Guard -->|"read / PDF / log / specialist"| Tools["11 Tools & 5 Specialists (In-Process or MCP)"]
     Tools -->|"<<<UNTRUSTED_DATA>>> + injection scan"| Planner
     Guard -->|"actions, plan_steps, clock"| DB["SQLite State (amber_state.db)"]
     Planner -->|"finish_job"| Verifier["Deterministic Verifier (CSV/XLSX/PDF/Inbox + Semantics)"]
@@ -81,9 +81,15 @@ flowchart LR
 
 ## How to Run
 
-- **Full test suite (`65` tests, offline + mocked LLM + transactional outbox crash-recovery + partial/full PO & empty-result semantic checks + ground-truth workspace isolation + PDF parsing/verification + `.eml` outbox + Cockpit HTTP API + specialist MCP + foreign spreadsheets + xlarge `1,000`-row scale):**
+- **Full test suite (`95` tests, offline + mocked LLM + transactional outbox crash-recovery + partial/full PO & empty-result semantic checks + ground-truth isolation + verbatim evidence spans + SHA-256 audit chain + `14` red-team attacks + foreign `.eml`/`.mbox` inbox import + 50-seed fuzzing + what-if simulator + PDF/MD brief export + gated ack drafts + `doctor`):**
   ```bat
   .venv\Scripts\python.exe -m pytest -q tests
+  ```
+- **Environment & audit health checks (`doctor`, `verify-log`, `whatif`, `brief`, `import-inbox`):**
+  ```bat
+  .venv\Scripts\python.exe -m amber doctor
+  .venv\Scripts\python.exe -m amber verify-log
+  .venv\Scripts\python.exe -m amber whatif SUB-001 --slip 10
   ```
 - **Swiss Black-and-White Amber Cockpit Web UI (clickable citations + PDF page inspector + crash/resume + approval gate):**
   ```bat
@@ -121,7 +127,7 @@ flowchart LR
   .venv\Scripts\python.exe -m amber approvals
   .venv\Scripts\python.exe -m amber status 1
   ```
-- **MCP Servers & Live Client Walkthrough (`mcp_server.py` 8 tools + `specialists_mcp.py` 5 specialist tools):**
+- **MCP Servers & Live Client Walkthrough (`mcp_server.py` 8 tools + `specialists_mcp.py` 6 specialist tools):**
   ```bat
   .venv\Scripts\python.exe mcp_server.py
   .venv\Scripts\python.exe specialists_mcp.py
@@ -151,7 +157,7 @@ All live measurements below were measured on **Google Gemini** (`gemini-3.5-flas
 | Job | Planner | Result | Steps (LLM Calls) | Est. Cost (USD) | Seconds |
 |---|---|---|---:|---:|---:|
 | Full 3-job multi-day demo (`outputs/examples/demo_run_llm.txt`, *refreshed `2026-12-06`*) | `gemini-3.5-flash-lite` | Pass (`0` verifier failures: Job 1 `45/45`, Job 2 `23/23`, Job 3 `60/60`; `9` sent, `0` dupes) | 45 | \$0.0403 | 137.2s |
-| Full 3-job multi-day demo (`outputs/examples/demo_run_offline.txt`) | `offline-playbooks` | Pass (`15` workspace emails across Jobs A–C, `0` dupes, `0` verifier failures, injection blocked) | 0 | \$0.0000 | 11.1s |
+| Full 3-job multi-day demo (`outputs/examples/demo_run_offline.txt`) | `offline-playbooks` | Pass (`18` workspace emails across Jobs A–C including gated reply acks, `0` dupes, `0` verifier failures, `EM-4-1` injection blocked, `Audit chain: intact (153 rows)`) | 0 | \$0.0000 | 27.1s |
 | Live Voltera PDF + CSV scoped query (`outputs/examples/voltera_report.json`) | `gemini-3.5-flash-lite` | Pass (`verifier_failed=0`, `66/66`, `conf 0.55`, cites `Q-01_...Quote.pdf:page 2`, `SUB-001...pdf:page 1`, `Packing_Slip_PO-1001.pdf:page 1`) | 12 | \$0.0117 | 13.4s |
 | Live crash-after-2 restart + approval replay (`2026-12-06`) | `gemini-3.5-flash-lite` | Pass (`verifier_failed=0`, `35/35`, resumed from SQLite, `2` sent, `0` dupes) | 7 | \$0.0050 | 9.8s |
 | Live `data_alt` messy CSV + `.xlsx` deliveries (`2026-12-06`) | `gemini-3.5-flash-lite` | Pass (`verifier_failed=0`, `9/9`, `conf 0.5`, escalates unmapped `cost_code` & `D-06 -> PO-9999`) | 4 | \$0.0021 | 5.1s |
@@ -183,7 +189,7 @@ All project records in `data/` (**Project Alpha**, a fictional data-center build
 - Data is synthetic (`data/`, including generated vendor quote & submittal PDFs in `data/documents/`) and approved emails write to `workspace/sent.jsonl` plus inspectable RFC-2822 `.eml` files under `workspace/outbox/` rather than live SMTP/IMAP or Microsoft Graph.
 - Scanned image-only drawing sheets and jobsite delivery photos (requiring OCR / vision models) remain planned future work ([docs/ROADMAP.md](docs/ROADMAP.md)).
 - `OfflinePlanner` provides 3 deterministic fallback playbooks (`chase_submittals`, `delivery_check`, `switchgear_conductor`) for CI and keyless demos; arbitrary plain-English jobs require `--planner llm`.
-- Live LLM runs were executed and measured on **Google Gemini (`gemini-3.5-flash-lite`)**; Anthropic Claude, OpenAI, and Ollama adapters share the `LLMPlanner` loop and are verified in `tests/test_agent.py` via scripted mock clients rather than live paid keys.
+- Live LLM runs were executed and measured on **Google Gemini (`gemini-3.5-flash-lite`)**; Anthropic Claude, OpenAI, and Ollama adapters share the `LLMPlanner` loop and are verified in `tests/` via scripted mock clients rather than live paid keys.
 
 ## Project Layout
 
@@ -193,42 +199,48 @@ amber_computer/
 │   ├── __main__.py      # Package entrypoint (`python -m amber demo | run | ui ...`)
 │   ├── agent.py         # Guarded loop, crash/resume, digest, verifier, diff, schema_version
 │   ├── approvals.py     # Interactive CLI approval screen + Cockpit HTTP server entrypoint
-│   ├── cli.py           # CLI entrypoint (demo, run, ui, approvals, status, plan, log, advance)
+│   ├── cli.py           # CLI entrypoint (demo, run, ui, approvals, whatif, brief, doctor, verify-log, import-inbox, advance)
 │   ├── config.py        # Multi-provider env config, working-day holidays, token cost estimates
 │   ├── dataset.py       # Fixed & parametric (small/medium/large/xlarge=1,000) synthetic dataset + PDF docs
 │   ├── demo.py          # Packaged 3-job multi-day demo runner
 │   ├── diff.py          # Run-over-run / day-over-day diff computation
-│   ├── documents.py     # Deterministic multi-page PDF reader (`pypdf`), technical signal extractor & PDF writer
+│   ├── doctor.py        # Environment, dependency, workspace, MCP, and audit-chain health check (`amber doctor`)
+│   ├── documents.py     # Deterministic multi-page PDF reader (`pypdf`), metadata/hidden-text scan & PDF writer
 │   ├── events.py        # Simulated clock & scenario event injector
+│   ├── inbox_import.py  # Stdlib `.eml`/`.mbox` MIME importer, thread/signature stripping & attachment extraction
 │   ├── ingest.py        # Multi-sheet CSV/XLSX loader, table-scoped column map, date/UOM/float normalization
 │   ├── planner.py       # Multi-provider LLMPlanner (RPM/404 retry) + generic offline playbooks & chase ladder
-│   ├── render.py        # <100-col ASCII brief renderer (capped top-15 tables + count summaries) + Markdown & HTML
-│   ├── replies.py       # Deterministic vendor email parser (relative dates, partials, OOO, wrong-sender)
+│   ├── render.py        # <100-col ASCII brief renderer + Markdown, print HTML & standalone PDF export
+│   ├── replies.py       # Deterministic vendor email parser (slash-date disambiguation, ranges, partials, OOO)
 │   ├── scope.py         # Dynamic workspace entity index & job-scope filtering with out-of-scope summary
-│   ├── security.py      # Prompt-injection detector & <<<UNTRUSTED_DATA>>> framing (emails + PDFs)
-│   ├── specialists.py   # schedule_risk (P50/P80, working days, float_unknown), delivery_shortfall (UOM), spec_compliance (CSV+PDF), bid_and_lead_time
-│   ├── state.py         # SQLite WAL persistence (jobs, plan_steps, actions, outbox, meta)
-│   ├── tools.py         # 11 registered tools (CSV/XLSX/PDF reads, atomic .eml/sent.jsonl outbox, AMBER_SPECIALISTS_MCP routing)
-│   ├── ui.py            # Swiss black-and-white Amber Cockpit & interactive citation/PDF provenance inspector
-│   ├── verifier.py      # Citation (CSV/XLSX/PDF/inbox), numeric/PDF-claim recomputation, and semantic verifier
-│   └── workflows.py     # Shared deterministic chase sub-workflow (ETA parse, ladder, cooldown, gated send)
+│   ├── security.py      # Prompt-injection detector (incl. Base64/zero-width/CSV formulas) & untrusted framing
+│   ├── specialists.py   # schedule_risk, delivery_shortfall, spec_compliance, bid_and_lead_time, what_if_schedule
+│   ├── state.py         # SQLite WAL persistence + transactional outbox + SHA-256 tamper-evident hash chain
+│   ├── tools.py         # 11 registered tools (CSV/XLSX/PDF reads, atomic .eml outbox, reply_id acks, MCP routing)
+│   ├── ui.py            # Swiss black-and-white Amber Cockpit (citations, PDF drawer, what-if bar, brief export)
+│   ├── verifier.py      # Citation (CSV/XLSX/PDF/inbox), verbatim evidence-span & semantic verifier
+│   └── workflows.py     # Shared deterministic chase sub-workflow + gated reply acknowledgement drafts
 ├── data/                # Clean synthetic Project Alpha CSVs, scenario.json, and vendor PDFs (`data/documents/`)
 ├── data_alt/            # Messy synonym-header & mixed-date XLSX/CSV synthetic dataset
-├── docs/                # CONFIDENCE.md, CONSISTENCY.md, EVAL.md, OUTPUT_SCHEMA.md, report.schema.json, ROADMAP.md, ROBUSTNESS.md, VERIFICATION.md, Amber_Computer_Pitch.pptx
+├── docs/                # CALIBRATION.md, CONFIDENCE.md, CONSISTENCY.md, EVAL.md, OUTPUT_SCHEMA.md, REDTEAM.md, report.schema.json, ROADMAP.md, ROBUSTNESS.md, VERIFICATION.md, Amber_Computer_Pitch.pptx
 ├── outputs/
 │   ├── examples/        # Curated offline & live Gemini example outputs
 │   └── unseen/          # Saved reports & logs from the 4 unseen LLM jobs
 ├── scripts/
-│   ├── eval.py          # Dev (0..19) & held-out (20..39) precision/recall evaluation harness
+│   ├── eval.py          # Dev (0..19) & held-out (20..39) precision/recall & Brier calibration harness
+│   ├── make_screenshots.py # Optional Playwright Cockpit screenshot generator
 │   └── mcp_client_demo.py # End-to-end live stdio MCP client -> mcp_server.py -> specialists_mcp.py walkthrough
-├── .github/workflows/tests.yml  # CI running offline test suite on Python 3.12 (no secrets required)
-├── tests/               # 64 automated tests + tests/foreign_data/ hand-written foreign registers
+├── .github/workflows/tests.yml  # CI running `ruff check` + offline pytest suite on Python 3.12 (no secrets)
+├── tests/               # 95 automated tests (core agent, verifier/semantics, ingest/scale, MCP/UI, redteam, foreign_inbox, acks, doctor, whatif, brief, fuzz)
 ├── CHANGELOG.md
+├── Dockerfile
+├── .dockerignore
 ├── mcp_server.py        # FastMCP stdio server exposing 8 orchestration & audit tools
-├── specialists_mcp.py   # Standalone Track 1.2 specialist FastMCP stdio server (5 domain tools)
-├── pyproject.toml       # Editable package & console script (`amber`) metadata
+├── specialists_mcp.py   # Standalone Track 1.2 specialist FastMCP stdio server (6 domain tools)
+├── pyproject.toml       # Package metadata, console script (`amber`), and `[tool.ruff.lint]` config
 ├── run_demo.py          # Wrapper delegating to amber.demo
 ├── requirements.txt
+├── requirements-dev.txt
 └── LICENSE              # MIT License
 ```
 

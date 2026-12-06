@@ -1,6 +1,6 @@
 # Confidence Calibration and Human-Handoff Thresholds
 
-Amber Computer assigns deterministic confidence scores (`0.0` to `1.0`) from the data quality of underlying records and enforces conservative rollups and verification caps before returning any report.
+Amber Computer assigns deterministic **decision-gating heuristic scores** (`0.0` to `1.0`) from the data quality of underlying records and enforces conservative rollups and verification caps before returning any report. See [CALIBRATION.md](CALIBRATION.md) for empirical bucket reliability vs. Brier score diagnostics and why these scores intentionally remain heuristic rather than learned posterior probabilities.
 
 ## 1. Human-Handoff Threshold (`HUMAN_BELOW = 0.7`)
 
@@ -70,6 +70,6 @@ Amber separates **deterministic facts** from **schedule risk forecasts**:
   - If `sample_size < 3`: returns `p50_days = None`, `p80_days = None`, marks `"insufficient_history": True`, sets `confidence = 0.45`, and sets `needs_human = True` rather than guessing.
 - **Working-Days Slack & Holiday Calendar (`amber/config.py` `working_days_between`, `HOLIDAYS`):**
   - `schedule_risk` reports both calendar `slack_days` (`need - arrive`) and business-day `working_slack_days` (skipping Saturdays, Sundays, and `config.HOLIDAYS`), plus `holidays_skipped` in the window. Passing `use_working_days=True` evaluates risk level directly against `working_slack_days`.
-- **Escalation Ladder & Reply Cooldown (`amber/planner.py` `build_chase_message`, `REPLY_COOLDOWN_DAYS = 3`):**
+- **Escalation Ladder & Reply Cooldown (`amber/workflows.py` `build_chase_message`, `REPLY_COOLDOWN_DAYS = 3`):**
   - **Round 1:** polite submittal status reminder. **Round 2:** firm schedule-impact follow-up. **Round 3+:** PM & account-lead escalation + `needs_human`.
   - Vendors with an existing `eta` are never chased; vendors with any non-OOO inbox reply within the last `3` simulated days are skipped during cooldown.

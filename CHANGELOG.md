@@ -2,6 +2,18 @@
 
 All notable changes are recorded against verified code and test runs in this repository.
 
+## v1.2.0 — 2026-12-06
+
+### Added
+- **Verbatim Evidence-Span Grounding (`schema_version: "1.1"`, `amber/verifier.py`, `amber/documents.py`, `amber/replies.py`, `amber/ui.py`)**: Extracted PDF/email fields carry `{field, source, text}` evidence spans checked for whitespace-normalized substring presence (`<= 0.4` cap + `needs_human` on ungrounded/missing spans), with Cockpit `<mark>` highlights in the source drawer (`/api/source?snippet=...`).
+- **Tamper-Evident SHA-256 SQLite Audit Chain (`amber/state.py`, `amber/cli.py`, `amber/render.py`, `amber/ui.py`)**: Linked every `actions` row with canonical `prev_hash`/`hash` pointers (`GENESIS_HASH` root) and chain-head tracking, verified via `python -m amber verify-log [--job N]` and rendered on briefs/Cockpit UI (`Audit chain: intact (N rows)`).
+- **Red-Team Security Suite & Parser/PDF Hardening (`tests/redteam/`, `docs/REDTEAM.md`, `amber/security.py`, `amber/documents.py`)**: Defended against zero-width Unicode obfuscation, Base64-encoded directives, multi-modifier recipient hijacking, secret exfiltration asks, CSV formulas, PDF `/Info` metadata payloads, white-on-white/invisible PDF streams (`pdf_hidden_text`), tool-call spoofs, and delimiter escapes (`14 / 14` blocked); hardened `amber/replies.py` (`DD/MM` ambiguity escalation, ranges, `EOM`/`COB`, partials, conditional approvals; `tests/test_replies_hardened.py`) and ran a 50-seed randomized CSV/XLSX fuzz mutator (`tests/test_fuzz_robustness.py`, `docs/ROBUSTNESS.md`).
+- **Stdlib `.eml`/`.mbox` Inbox Importer & Idempotent Gated Acknowledgement Drafts (`amber/inbox_import.py`, `amber/workflows.py`, `amber/tools.py`, `tests/foreign_inbox/`, `tests/test_ack_drafts.py`)**: Imported multipart MIME/mbox mail, extracted PDF attachments safely, mapped entities (`python -m amber import-inbox`, `run --inbox-dir`), and drafted human-gated `reply_id`-keyed acknowledgement emails on firm vendor ETAs without weakening approval or duplicating across crashes/replays.
+- **What-If Schedule Simulator, Print/PDF Brief Export, Diagnostics, Docker & Modular CI (`amber/specialists.py`, `specialists_mcp.py`, `amber/render.py`, `amber/doctor.py`, `Dockerfile`, `.github/workflows/tests.yml`)**: Added read-only `what_if_schedule` (CLI `whatif`, 6th MCP specialist tool, `/api/whatif` UI bar), print-friendly HTML/MD/PDF brief export (`python -m amber brief`, `/api/brief`), `python -m amber doctor`, `ground_truth.json` isolation under `.amber_eval/`, `scripts/make_screenshots.py`, `Dockerfile`/`.dockerignore`, split `tests/test_agent.py` into focused test modules, and added `ruff check` + `requirements-dev.txt` in CI.
+
+### Measured
+- **Automated suite (`python -m pytest -q tests` + `ruff check`):** **`95 passed`** (`0` failed, `0` skipped) and zero lint errors; **`14/14`** adversarial red-team cases blocked; **`20/20`** held-out live Gemini scenarios (`gemini-3.5-flash-lite`, `$0.3804` total) scored `1.00` Late/Risk/Shortage/Abstain with `0` fabricated citations (`0.75` Day-5 Injection Recall; `docs/EVAL.md`), with empirical calibration buckets and Brier scores (`0.0688` offline, `0.0653` live) documented in `docs/CALIBRATION.md`.
+
 ## v1.1.0 — 2026-12-06
 
 ### Added
