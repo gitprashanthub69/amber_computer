@@ -2370,6 +2370,227 @@ def test_semantic_verifier_edge_cases_rejected_failed_out_of_window_and_delivery
     assert any("SUB-001" in f["item"] for f in verifier.verify_report(rep_bad_app, str(ws))["verification"]["failed"])
 
 
+def test_outbox_crash_right_after_sqlite_enqueue_and_during_eml_promote(ws, monkeypatch):
+    from amber import tools as tools_mod
+
+    ag = Agent(OfflinePlanner)
+    job = ag.start_job(GOAL)
+    rep = ag.run(job)
+    aid1 = rep["pending_approvals"][0]["action_id"]
+    aid2 = rep["pending_approvals"][1]["action_id"]
+    outbox_dir = os.path.join(str(ws), "outbox")
+
+    # Case A: Crash immediately AFTER SQLite outbox persistence (approve_action_and_enqueue_outbox), BEFORE any file write
+    real_deliver = tools_mod.deliver_outbox_action
+
+    def crash_before_disk_export(act):
+        raise SimulatedCrash("hard kill immediately after SQLite outbox commit")
+
+    monkeypatch.setattr(tools_mod, "deliver_outbox_action", crash_before_disk_export)
+    with pytest.raises(SimulatedCrash):
+        ag.decide(aid1, True, who="pm", comment="ok")
+
+    assert state.get_action(aid1)["status"] == "approved"
+    assert state.get_outbox_entry(aid1)["status"] == "queued"
+    assert not os.path.exists(outbox_dir) or not os.listdir(outbox_dir)
+    assert sent(ws) == []
+
+    monkeypatch.setattr(tools_mod, "deliver_outbox_action", real_deliver)
+    rep1 = Agent(OfflinePlanner).run(job)
+    assert len([f for f in os.listdir(outbox_dir) if f.endswith(".eml")]) == 1
+    assert len(sent(ws)) == 1
+    assert state.get_action(aid1)["status"] == "done"
+    assert state.get_outbox_entry(aid1)["status"] == "exported"
+    assert rep1["emails_sent_job"] == 1
+
+    # Case B: Crash DURING .eml export (after .tmp file write/fsync, BEFORE os.replace promotion)
+    real_promote = tools_mod._promote_temp_file
+
+    def crash_before_replace(tmp_p, final_p):
+        raise SimulatedCrash("hard kill before atomic .eml rename")
+
+    monkeypatch.setattr(tools_mod, "_promote_temp_file", crash_before_replace)
+    with pytest.raises(SimulatedCrash):
+        ag.decide(aid2, True, who="pm", comment="ok 2")
+
+    assert len([f for f in os.listdir(outbox_dir) if f.endswith(".tmp")]) == 1
+    assert len([f for f in os.listdir(outbox_dir) if f.endswith(".eml")]) == 1
+    assert len(sent(ws)) == 1
+
+    monkeypatch.setattr(tools_mod, "_promote_temp_file", real_promote)
+    rep2 = Agent(OfflinePlanner).run(job)
+    files_after = os.listdir(outbox_dir)
+    assert len([f for f in files_after if f.endswith(".tmp")]) == 0
+    assert len([f for f in files_after if f.endswith(".eml")]) == 2
+    assert len(sent(ws)) == 2
+    assert state.get_action(aid2)["status"] == "done"
+    assert rep2["emails_sent_job"] == 2
+
+
+def test_partial_full_delivery_future_window_false_shortages_and_rejected_action_claims(ws):
+    from amber import verifier
+
+    events.advance(5)  # Day 5 = 2026-12-06
+
+    # Seed partial delivery PO-1050 (in next 14d window: 2026-12-14) and beyond-window PO-1060 (2027-01-20)
+    po_rows = dataset.read_table("purchase_orders")
+    po_rows.append({
+        "po_id": "PO-1050", "line": "1", "item": "Breaker Aux Switch", "vendor": "Voltera Switchgear Co.",
+        "qty_ordered": "10", "uom": "ea", "needed_on_site": "2026-12-14", "po_date": "2026-11-20",
+    })
+    po_rows.append({
+        "po_id": "PO-1060", "line": "1", "item": "Future Spare Relay", "vendor": "Ironpeak Power",
+        "qty_ordered": "6", "uom": "ea", "needed_on_site": "2027-01-20", "po_date": "2026-12-01",
+    })
+    dataset.write_table("purchase_orders", po_rows)
+    del_rows = dataset.read_table("deliveries")
+    del_rows.append({
+        "delivery_id": "D-50", "po_id": "PO-1050", "line": "1", "qty_received": "4",
+        "date": "2026-12-04", "signed_by": "DEV-07", "note": "partial batch 4 of 10",
+    })
+    dataset.write_table("deliveries", del_rows)
+    po1050_row = f"purchase_orders.csv:row {len(po_rows)}"
+    po1060_row = f"purchase_orders.csv:row {len(po_rows) + 1}"
+
+    # 1a) Partial PO falsely marked as fully delivered -> caught
+    rep_part_as_full = {
+        "goal": "Check PO-1050 partial delivery status within next 14 days.",
+        "as_of_day": 5, "as_of_date": "2026-12-06",
+        "summary": "PO-1050 is fully delivered.",
+        "confidence": 0.9, "sources": [po1050_row],
+        "findings": [{"item": "PO-1050", "detail": "Fully delivered with no shortage.", "confidence": 0.9, "sources": [po1050_row]}],
+    }
+    assert any("PO-1050" in f["item"] for f in verifier.verify_report(rep_part_as_full, str(ws))["verification"]["failed"])
+
+    # 1b) Fully delivered PO-1003 falsely marked as partial/short + beyond-window PO-1060 falsely included -> caught
+    rep_full_as_part = {
+        "goal": "Which purchase orders are due within the next 14 days?",
+        "as_of_day": 5, "as_of_date": "2026-12-06",
+        "summary": "PO-1003 and PO-1060 match.",
+        "confidence": 0.9, "sources": ["purchase_orders.csv:row 5", po1060_row, po1050_row],
+        "findings": [
+            {"item": "PO-1003", "detail": "Partial delivery: ordered 8, received 6, short by 2.", "confidence": 0.9, "sources": ["purchase_orders.csv:row 5"]},
+            {"item": "PO-1060", "detail": "Due 2027-01-20 within window.", "confidence": 0.9, "sources": [po1060_row]},
+        ],
+    }
+    fails = verifier.verify_report(rep_full_as_part, str(ws))["verification"]["failed"]
+    assert any("PO-1003" in str(f) for f in fails)
+    assert any("PO-1060" in f["reason"] for f in fails)
+    assert any("PO-1050" in f["reason"] for f in fails)  # Omitted in-window PO-1050!
+
+    # 1c) Accurate partial + full report passes cleanly
+    rep_part_ok = {
+        "goal": "Which purchase orders have partial deliveries within the next 14 days?",
+        "as_of_day": 5, "as_of_date": "2026-12-06",
+        "summary": "PO-1050 due 2026-12-14 is partially delivered (4/10 received, 6 short).",
+        "confidence": 0.95, "sources": [po1050_row],
+        "findings": [{
+            "item": "PO-1050 line 1",
+            "detail": "Partially delivered (ordered 10, received 4, short by 6).",
+            "confidence": 0.95,
+            "sources": [po1050_row],
+        }],
+    }
+    assert verifier.verify_report(rep_part_ok, str(ws))["verification"]["failed"] == []
+
+    # 2) Non-approval goal must still fail if rejected or failed send_email is reported as sent
+    ag = Agent(OfflinePlanner)
+    j_bad = ag.start_job("Chase overdue submittals and notify vendors")
+    act_r, _ = state.new_action(
+        j_bad, "send_email",
+        {"to": "submittals@brightline-fire.example", "subject": "Late SUB-006", "body": "Reply", "submittal_id": "SUB-006", "round": 1},
+        "chase", {"to": "submittals@brightline-fire.example", "submittal_id": "SUB-006", "round": 1},
+    )
+    state.update_action(act_r["id"], status="rejected", approved_by="pm", comment="phone vendor")
+    rep_false_sent = {
+        "job_id": j_bad, "goal": "Chase overdue submittals and notify vendors",
+        "as_of_day": 5, "as_of_date": "2026-12-06",
+        "summary": "All emails were sent successfully.",
+        "confidence": 0.9, "sources": ["submittals.csv:row 7"], "emails_sent_job": 1,
+        "findings": [{"item": "SUB-006", "status": "sent", "detail": "Email sent to Brightline.", "confidence": 0.9, "sources": ["submittals.csv:row 7"]}],
+    }
+    bad_fails = verifier.verify_report(rep_false_sent, str(ws))["verification"]["failed"]
+    assert any(f["item"] == "emails_sent_job" for f in bad_fails)
+    assert any("SUB-006" in f["item"] for f in bad_fails)
+
+    # 3) LLM omitting delivery_shortfall and putting false shortage in BOTH shortages & findings is stripped & caught
+    T = types.SimpleNamespace
+    use = lambda i, n, a: T(type="tool_use", id=i, name=n, input=a)
+
+    class HallucinatedShortageLLM:
+        def __init__(self):
+            self.turns = [[use("f1", "finish_job", {
+                "summary": "Flagged shortage on PO-1003.",
+                "confidence": 0.9,
+                "shortages": [{"po_id": "PO-1003", "line": "1", "short_by": 5, "confidence": 0.9, "sources": ["purchase_orders.csv:row 5"]}],
+                "findings": [{"item": "PO-1003 line 1", "detail": "short by 5", "confidence": 0.9, "sources": ["purchase_orders.csv:row 5"]}],
+            })]]
+            self.messages = T(create=self._create)
+        def _create(self, **kw):
+            return T(content=self.turns.pop(0), usage=T(input_tokens=10, output_tokens=5))
+
+    rep_hall = Agent(lambda: LLMPlanner(client=HallucinatedShortageLLM())).run(
+        Agent(OfflinePlanner).start_job("Audit missing items received against POs")
+    )
+    # Deterministic delivery_shortfall ran via _ensure_source_coverage and omitted PO-1003 from shortages; verifier caught finding!
+    assert {s["po_id"] for s in rep_hall["shortages"]} == {"PO-1001", "PO-1004", "PO-1050"}
+    assert "PO-1003" not in {s["po_id"] for s in rep_hall["shortages"]}
+    assert any("PO-1003" in f["reason"] for f in rep_hall["verification"]["failed"])
+
+
+def test_valid_empty_result_responses_pass_verification(ws):
+    from amber import verifier
+
+    events.advance(5)  # Day 5 = 2026-12-06; zero POs due 2026-12-06..2026-12-08
+
+    # 1. Valid 0-match PO future window
+    rep_empty_win = {
+        "goal": "Which purchase orders are due within the next 2 days?",
+        "as_of_day": 5, "as_of_date": "2026-12-06",
+        "summary": "0 purchase orders are due within the next 2 days (2026-12-06 to 2026-12-08).",
+        "confidence": 0.95,
+        "sources": ["purchase_orders.csv:row 5"],
+        "findings": [],
+    }
+    res1 = verifier.verify_report(rep_empty_win, str(ws))["verification"]
+    assert res1["failed"] == [] and res1["checked"] >= 1 and res1["passed"] == res1["checked"]
+
+    # 2. Valid 0-undelivered PO in 14-day window (PO-1003 already received D-05)
+    rep_empty_nodel = {
+        "goal": "Which purchase orders are due within the next 14 days with no delivery logged?",
+        "as_of_day": 5, "as_of_date": "2026-12-06",
+        "summary": "0 purchase orders due in the next 14 days lack a logged delivery; PO-1003 already received D-05 (8/8).",
+        "confidence": 0.95,
+        "sources": ["purchase_orders.csv:row 5", "deliveries.csv:row 6"],
+        "findings": [{
+            "item": "PO-1003",
+            "detail": "Due 2026-12-11, but full delivery D-05 (ordered 8, received 8) is already logged.",
+            "confidence": 0.95,
+            "sources": ["purchase_orders.csv:row 5", "deliveries.csv:row 6"],
+        }],
+    }
+    res2 = verifier.verify_report(rep_empty_nodel, str(ws))["verification"]
+    assert res2["failed"] == []
+
+    # 3. Valid empty pending_approvals when no unresponsive vendors exist
+    ag = Agent(OfflinePlanner)
+    j_none = ag.start_job("Draft final-notice emails for unreplied vendors, pending my approval.")
+    rep_empty_app = {
+        "job_id": j_none,
+        "goal": "Draft final-notice emails for unreplied vendors, pending my approval.",
+        "as_of_day": 5, "as_of_date": "2026-12-06",
+        "summary": "No unresponsive vendors remain; 0 emails queued for approval.",
+        "confidence": 0.95,
+        "sources": ["inbox.jsonl:EM-1-0"],
+        "pending_approvals": [],
+        "emails_sent_job": 0,
+        "findings": [],
+    }
+    res3 = verifier.verify_report(rep_empty_app, str(ws))["verification"]
+    assert res3["failed"] == [] and res3["passed"] == res3["checked"]
+
+
+
 
 
 
