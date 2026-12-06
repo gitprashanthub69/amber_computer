@@ -70,7 +70,7 @@
 - **Observed Live Weak Spots (`Shortage P = 0.86`, `seed=5 Risk R = 0.75 / Abstain = 0.67`):** While `Shortage R` is `1.00` across all `20` seeds, on `6/20` seeds (`2, 3, 4, 9, 10, 17`) the LLM appended extra/non-canonical entries in `shortages` (`Shortage P = 0.50–0.79`). On `1/20` seeds (`seed=5`, messy `small`), the LLM passed a subset to `schedule_risk` instead of `{}`, reducing that single seed to `Risk R = 0.75` and `Abstain = 0.67` (overall live averages: `Risk R = 0.99`, `Abstain = 0.98`).
 - **Live Suite Budget Cap:** Run invoked with `--max-cost-usd 1.00` and completed all `20/20` scenarios cleanly for `$0.2145` total (`$0.0107` avg/scenario, `134.46s` avg/scenario).
 - **Reply-Date Variance (Day 1–5):** `amber/replies.py` parses ISO dates cleanly and escalates ambiguous natural phrases (`week of the 14th`, `next Friday`, `2 weeks after approval`), partial quantities (`8 of 12 now, rest later`), OOO messages, and wrong-sender replies for human confirmation.
-- **Zero Ground-Truth Leakage:** `ground_truth.json` is excluded from `dataset.seed_from_dir()` and never read by `agent.py`, `planner.py`, `specialists.py`, `tools.py`, `workflows.py`, or `verifier.py`.
+- **Zero Ground-Truth Leakage:** `ground_truth.json` is generated on the fly in temporary evaluation directories by the generator (`amber/dataset.py`) — not committed inside `data/` or `data_alt/` — is skipped by `dataset.seed_from_dir()` when loading workspace data, and is never read by the agent (`agent.py`, `planner.py`, `specialists.py`, `tools.py`, `workflows.py`, or `verifier.py`).
 
 ---
 

@@ -4,6 +4,7 @@ __pycache__/
 .pytest_cache/
 workspace/
 .env
+ground_truth.json
 outputs/*.json
 outputs/*.jsonl
 outputs/*.txt

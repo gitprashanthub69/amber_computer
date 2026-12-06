@@ -941,6 +941,8 @@ def test_report_merges_full_specialist_risks_and_shortfalls(tmp_path, monkeypatc
     dataset.build(str(gen_dir), seed=0, size="small")
     monkeypatch.setenv("AMBER_WORK", str(ws_dir))
     dataset.seed_from_dir(str(gen_dir), str(ws_dir))
+    assert (gen_dir / "ground_truth.json").exists()
+    assert not (ws_dir / "ground_truth.json").exists()
     state.init()
 
     T = types.SimpleNamespace

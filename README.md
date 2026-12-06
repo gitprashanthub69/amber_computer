@@ -187,7 +187,7 @@ amber_computer/
 │   ├── tools.py         # Registered tools with side-effect identity keys & row-preserving CSV updates
 │   ├── verifier.py      # Citation (CSV/XLSX/inbox), numeric recomputation, and confidence/source verifier
 │   └── workflows.py     # Shared deterministic chase sub-workflow (ETA parse, ladder, cooldown, gated send)
-├── data/                # Clean synthetic Project Alpha CSVs, history.csv, scenario.json & ground_truth.json
+├── data/                # Clean synthetic Project Alpha CSVs and scenario.json (ground_truth.json is generated dynamically during evals only)
 ├── data_alt/            # Messy synonym-header & mixed-date XLSX/CSV synthetic dataset
 ├── docs/                # CONFIDENCE.md, CONSISTENCY.md, EVAL.md, OUTPUT_SCHEMA.md, report.schema.json, ROADMAP.md, ROBUSTNESS.md, VERIFICATION.md, Amber_Computer_Pitch.pptx
 ├── outputs/
