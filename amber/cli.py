@@ -64,6 +64,10 @@ def main():
     wi.add_argument("--activity-slip", type=int, default=0, help="Pull activity needed_on_site earlier by N days")
     wi.add_argument("--working-days", action="store_true")
     wi.add_argument("--json", action="store_true")
+    br = sub.add_parser("brief", help="Export a print-friendly one-page brief (html|md|pdf)")
+    br.add_argument("--job", type=int, required=True)
+    br.add_argument("--format", default="html", choices=["html", "md", "pdf"])
+    br.add_argument("--out", default="", help="Optional output file path (or '-' for html/md stdout)")
     a = ap.parse_args()
     if a.cmd == "demo":
         demo.run_demo(planner=a.planner, data_dir=a.data_dir, messy=a.messy, out_dir=a.out_dir)
@@ -164,6 +168,26 @@ def main():
                     f"  {it['submittal_id']:<8} {b.get('level')}(slack={b.get('slack_days')}, float_left={b.get('float_left_days')}) -> "
                     f"{af.get('level')}(slack={af.get('slack_days')}, float_left={af.get('float_left_days')}){tag}"
                 )
+    elif a.cmd == "brief":
+        j = state.get_job(a.job)
+        if not j:
+            raise SystemExit(f"Error: unknown job #{a.job}")
+        rep = j.get("report") or {
+            "job_id": j["id"],
+            "goal": j.get("goal", ""),
+            "as_of_day": state.day(),
+            "as_of_date": dataset.config.date_of(state.day()).isoformat(),
+            "planner": j.get("planner", ""),
+            "summary": f"Job is {j['status']} (no report saved yet)",
+            "confidence": 0.4,
+            "sources": [],
+        }
+        if a.out == "-" and a.format in ("html", "md"):
+            txt = render.render_brief_html(rep) if a.format == "html" else render.render_brief_markdown(rep)
+            print(txt)
+        else:
+            out_p = render.export_brief(rep, fmt=a.format, out_path=a.out)
+            print(out_p)
 
 
 if __name__ == "__main__":

@@ -493,6 +493,9 @@ _HTML_TEMPLATE = """<!doctype html>
       <button class="tab" data-tab="plan" onclick="switchTab('plan')">Plan Steps</button>
       <button class="tab" data-tab="log" onclick="switchTab('log')">Audit Trail</button>
       <button class="tab" data-tab="json" onclick="switchTab('json')">Verified JSON</button>
+      <button type="button" class="preset-btn" id="export-brief-btn" style="margin-left:auto;align-self:center" onclick="exportBrief('html')">Export Brief</button>
+      <button type="button" class="preset-btn" style="align-self:center;margin-left:4px" onclick="exportBrief('pdf')">PDF</button>
+      <button type="button" class="preset-btn" style="align-self:center;margin-left:4px" onclick="exportBrief('md')">MD</button>
     </div>
     <div id="main-stage"><p class="empty">Select a job on the left or run a new job above to inspect verified findings and clickable source citations.</p></div>
   </section>
@@ -800,6 +803,11 @@ function renderPending() {
   </div>`).join('');
 }
 
+function exportBrief(fmt) {
+  if (!SELECTED_JOB) { alert('Select a job first.'); return; }
+  window.open(`/api/brief?job=${encodeURIComponent(SELECTED_JOB)}&format=${encodeURIComponent(fmt)}`, '_blank');
+}
+
 async function runWhatIf() {
   const rawId = document.getElementById('wi-sub').value.trim().toUpperCase();
   const slip = parseInt(document.getElementById('wi-slip').value || '0', 10) || 0;
@@ -1078,6 +1086,40 @@ def make_cockpit_handler(approver: str | None = None):
                     return
                 txt = open(path, encoding="utf-8", errors="replace").read()
                 self._send_json(200, {"ok": True, "file": os.path.basename(path), "content": txt})
+                return
+            if parsed.path == "/api/brief":
+                from . import render as rnd_mod
+                import tempfile
+                try:
+                    jid = int((qs.get("job") or ["0"])[0])
+                except ValueError:
+                    self._send_json(400, {"ok": False, "error": "invalid job id"})
+                    return
+                fmt = str((qs.get("format") or ["html"])[0]).lower()
+                if fmt not in ("html", "md", "pdf"):
+                    self._send_json(400, {"ok": False, "error": f"unsupported format {fmt!r}"})
+                    return
+                j = state.get_job(jid)
+                if not j or not j.get("report"):
+                    self._send_json(404, {"ok": False, "error": f"report not found for job {jid}"})
+                    return
+                rep = j["report"]
+                if fmt == "html":
+                    data = rnd_mod.render_brief_html(rep, work_dir=config.work()).encode("utf-8")
+                    self._send_bytes(200, "text/html; charset=utf-8", data)
+                elif fmt == "md":
+                    data = rnd_mod.render_brief_markdown(rep, work_dir=config.work()).encode("utf-8")
+                    self._send_bytes(200, "text/markdown; charset=utf-8", data)
+                else:
+                    fd, tmp_pdf = tempfile.mkstemp(suffix=".pdf")
+                    os.close(fd)
+                    try:
+                        rnd_mod.render_brief_pdf(rep, tmp_pdf, work_dir=config.work())
+                        pdf_bytes = open(tmp_pdf, "rb").read()
+                    finally:
+                        if os.path.exists(tmp_pdf):
+                            os.remove(tmp_pdf)
+                    self._send_bytes(200, "application/pdf", pdf_bytes)
                 return
             self._send_json(404, {"ok": False, "error": "not found"})
 

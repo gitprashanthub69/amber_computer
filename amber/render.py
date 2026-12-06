@@ -7,7 +7,7 @@ import os
 import re
 import sys
 import textwrap
-from . import approvals, config, diff, scope as scope_mod, state
+from . import approvals, config, diff, documents, scope as scope_mod, state
 from .dataset import _slug
 
 try:
@@ -917,15 +917,20 @@ def render_brief_html(rep: dict, title: str = "", work_dir: str | None = None,
     return (
         "<!doctype html><html><head><meta charset='utf-8'>"
         f"<title>Amber Brief -- Job #{d['job_id']}</title>"
-        "<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:960px;margin:24px auto;padding:0 16px;"
-        "background:#f8fafc;color:#0f172a}h1{margin-bottom:4px}.meta{color:#475569;margin-bottom:14px}"
-        ".verdict{background:#fff;border-left:4px solid #f59e0b;padding:10px 14px;font-weight:600;margin-bottom:18px}"
-        "h2{font-size:15px;text-transform:uppercase;letter-spacing:.04em;color:#334155;margin-top:20px}"
-        "table{width:100%;border-collapse:collapse;background:#fff;font-size:14px}"
-        "th,td{border:1px solid #cbd5e1;padding:7px 9px;text-align:left}th{background:#0f172a;color:#fff}"
-        ".sev-red td:first-child{color:#dc2626}.sev-amber td:first-child{color:#b45309}.sev-green td:first-child{color:#059669}"
-        "ul,ol{background:#fff;border:1px solid #cbd5e1;padding:12px 28px;border-radius:4px}"
-        ".footer{margin-top:18px;padding:10px 14px;background:#0f172a;color:#f8fafc;font-family:monospace;font-size:13px}"
+        "<style>"
+        "@page{size:letter;margin:11mm}"
+        "body{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;max-width:920px;margin:20px auto;padding:0 16px;"
+        "background:#fff;color:#0a0a0a;line-height:1.38}h1{margin:0 0 4px;font-size:20px;border-bottom:2px solid #0a0a0a;padding-bottom:6px}"
+        ".meta{color:#404040;font-size:12px;margin:8px 0 12px}"
+        ".verdict{background:#fafafa;border:1px solid #0a0a0a;border-left:5px solid #0a0a0a;padding:9px 12px;font-weight:700;margin-bottom:14px}"
+        "h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#0a0a0a;border-bottom:1px solid #d4d4d4;padding-bottom:3px;margin:14px 0 6px}"
+        "table{width:100%;border-collapse:collapse;background:#fff;font-size:12px;page-break-inside:avoid}"
+        "th,td{border:1px solid #d4d4d4;padding:5px 7px;text-align:left;vertical-align:top}"
+        "th{background:#0a0a0a;color:#fff;font-size:11px;text-transform:uppercase;letter-spacing:.04em}"
+        ".sev-red td:first-child{color:#b91c1c;font-weight:700}.sev-amber td:first-child{color:#92400e;font-weight:700}.sev-green td:first-child{color:#166534}"
+        "ul,ol{background:#fff;border:1px solid #d4d4d4;padding:8px 24px;margin:0;font-size:12px;page-break-inside:avoid}"
+        ".footer{margin-top:14px;padding:8px 12px;border:1px solid #0a0a0a;background:#fafafa;color:#0a0a0a;font-family:monospace;font-size:11px;page-break-inside:avoid}"
+        "@media print{body{margin:0;padding:0;font-size:10pt}h1{font-size:15pt}table{font-size:9pt}ul,ol{font-size:9pt}.footer{font-size:8.5pt}}"
         "</style></head><body>"
         f"<h1>Amber Brief -- Job #{d['job_id']}: {e(d['title'])}</h1>"
         f"<div class='meta'>Day {d['day']} ({e(d['date'])})"
@@ -969,6 +974,39 @@ def write_brief_files(rep: dict, out_dir: str = "outputs", title: str = "", work
         f.write(render_brief_html(rep, title=title, work_dir=work_dir, emails_sent=emails_sent,
                                   duplicates=duplicates, elapsed_seconds=elapsed_seconds))
     return md_path, html_path
+
+
+def render_brief_pdf(rep: dict, out_path: str, title: str = "", work_dir: str | None = None,
+                     emails_sent: int | None = None, duplicates: int | None = None,
+                     elapsed_seconds: float | None = None) -> str:
+    """Write a clean print-friendly PDF executive brief using Amber's zero-dependency PDF writer."""
+    txt = render_brief(rep, title=title, work_dir=work_dir, emails_sent=emails_sent,
+                       duplicates=duplicates, elapsed_seconds=elapsed_seconds, use_color=False)
+    lines = [ln for ln in txt.splitlines() if not set(ln) <= {"=", "-"}]
+    max_lines_per_page = 52
+    pages = [lines[i:i + max_lines_per_page] for i in range(0, max(1, len(lines)), max_lines_per_page)]
+    jid = rep.get("job_id") or 0
+    return documents.write_pdf(out_path, pages, title=f"AMBER EXECUTIVE BRIEF -- JOB #{jid}")
+
+
+def export_brief(rep: dict, fmt: str = "html", out_path: str = "", out_dir: str = "outputs",
+                 title: str = "", work_dir: str | None = None) -> str:
+    """Export job brief in 'html', 'md', or 'pdf' format and return the written path."""
+    fmt_l = str(fmt or "html").strip().lower()
+    if fmt_l not in ("html", "md", "pdf"):
+        raise ValueError(f"unsupported brief format {fmt!r}; expected html, md, or pdf")
+    jid = rep.get("job_id") or 0
+    target = out_path or os.path.join(out_dir, f"brief_job_{jid}.{fmt_l}")
+    os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
+    if fmt_l == "pdf":
+        render_brief_pdf(rep, target, title=title, work_dir=work_dir)
+    elif fmt_l == "md":
+        with open(target, "w", encoding="utf-8") as f:
+            f.write(render_brief_markdown(rep, title=title, work_dir=work_dir))
+    else:
+        with open(target, "w", encoding="utf-8") as f:
+            f.write(render_brief_html(rep, title=title, work_dir=work_dir))
+    return target
 
 
 def render_approval_card(ctx: dict) -> str:
