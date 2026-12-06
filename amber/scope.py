@@ -393,3 +393,99 @@ def filter_text_by_scope(text: str, scope: dict, index: dict) -> tuple[str, int]
                 dropped += 1
     return " ".join(kept).strip(), dropped
 
+
+_GRN_RE = re.compile(r"\b((?:D|GRN)-\d+)\b", re.I)
+_ALT_SUB_RE = re.compile(r"\b((?:SUB|S)-\d+)\b", re.I)
+
+
+def _classify_human_issue(text: str) -> str | None:
+    low = (text or "").lower()
+    if any(k in low for k in ("injection", "ignore_instructions", "approve_all", "mass_email")):
+        return "prompt_injection"
+    if "unmatched" in low or ("delivery" in low and ("does not exist" in low or "orphan" in low or "no matching po" in low)):
+        return "unmatched_delivery"
+    if any(k in low for k in ("uom_mismatch", "incompatible units", "unit conversion")):
+        return "uom_mismatch"
+    if "over-delivery" in low or "over_delivery" in low:
+        return "over_delivery"
+    if "damaged" in low:
+        return "damaged_delivery"
+    if "precedes po" in low or "early_before_po" in low:
+        return "early_before_po"
+    if "duplicate po" in low:
+        return "duplicate_po"
+    if (
+        ("lead time" in low or "lead_time" in low or "needed_on_site" in low)
+        and ("missing" in low or "not estimating" in low or "not estimated" in low)
+    ) or "float_days" in low or "missing data" in low:
+        return "missing_lead_or_float"
+    if any(k in low for k in ("without a date", "ambiguous", "wrong-sender", "wrong_sender", "replied without")):
+        return "ambiguous_reply"
+    if "no vendor date" in low or "assumed" in low or "7-day" in low or "7 day" in low:
+        return "no_vendor_date"
+    if any(k in low for k in ("non_compliant", "non-compliant", "spec", "waiver", "incomplete")):
+        return "spec_deviation"
+    if "lead time" in low and any(k in low for k in ("conflict", "gap", "factory slot")):
+        return "lead_time_conflict"
+    if "rejected" in low:
+        return "rejected_email"
+    if "verifier flagged" in low:
+        return "verifier_flag"
+    return None
+
+
+def _human_dedupe_key(text: str) -> tuple[str, str] | None:
+    issue = _classify_human_issue(text)
+    if not issue:
+        return None
+    delivs = [m.upper() for m in _GRN_RE.findall(text)]
+    quotes = [m.upper() for m in QUOTE_RE.findall(text)]
+    subs = [m.upper() for m in _ALT_SUB_RE.findall(text)]
+    pos = [m.upper() for m in PO_RE.findall(text)]
+
+    if issue in ("unmatched_delivery", "damaged_delivery", "early_before_po"):
+        pool = delivs or pos
+    elif issue in ("spec_deviation", "lead_time_conflict"):
+        pool = quotes or subs or pos
+    elif issue in ("uom_mismatch", "over_delivery", "duplicate_po"):
+        pool = pos or delivs
+    else:
+        pool = subs or quotes or delivs or pos
+
+    uniq = list(dict.fromkeys(pool))
+    if len(uniq) == 1:
+        return (uniq[0], issue)
+    return None
+
+
+def dedupe_needs_human(items: list) -> list[str]:
+    """Collapse near-identical escalations sharing (entity_id, issue_type), keeping the more detailed text."""
+    out: list[str] = []
+    key_to_idx: dict[tuple[str, str], int] = {}
+    for raw in items or []:
+        s = str(raw or "").strip()
+        if not s:
+            continue
+        k = _human_dedupe_key(s)
+        if k is not None:
+            if k in key_to_idx:
+                pos = key_to_idx[k]
+                if len(s) > len(out[pos]):
+                    out[pos] = s
+            else:
+                key_to_idx[k] = len(out)
+                out.append(s)
+            continue
+        # Fallback for keyless or multi-ID lines: collapse exact/containment duplicates keeping longer text.
+        matched_i = None
+        for idx_o, ex in enumerate(out):
+            if ex == s or (len(min(ex, s, key=len)) > 20 and (ex in s or s in ex)):
+                matched_i = idx_o
+                break
+        if matched_i is not None:
+            if len(s) > len(out[matched_i]):
+                out[matched_i] = s
+        else:
+            out.append(s)
+    return out
+

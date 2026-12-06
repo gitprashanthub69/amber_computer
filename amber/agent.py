@@ -684,7 +684,7 @@ class Agent:
         for a in actions:
             sources.extend(a.get("sources") or [])
         unique_sources = list(dict.fromkeys(sources))
-        needs_human = list(dict.fromkeys(str(x) for x in needs_human if x))
+        needs_human = scope_mod.dedupe_needs_human([str(x) for x in needs_human if x])
 
         # Compute conservative confidence if not explicitly provided.
         confs = []

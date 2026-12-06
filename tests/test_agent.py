@@ -1661,6 +1661,40 @@ def test_vague_spec_and_duplicate_lead_conflict_normalized_keeps_shortage_in_do_
     assert ("PO-1001 L2", "chase") in do_items
 
 
+def test_dedupe_near_identical_needs_human_keeps_detailed_version(ws):
+    from amber import render, scope
+
+    ag = Agent(OfflinePlanner)
+    rep = ag.run(ag.start_job("Check site deliveries against POs and flag shortages"))
+    d06_lines = [h for h in rep["needs_human"] if "D-06" in h]
+    assert len(d06_lines) == 1
+    assert "Unmatched delivery D-06 (PO-9999 line 1)" in d06_lines[0]
+
+    brief = render.render_brief(rep)
+    assert "delivery D-06:" not in brief
+    dec_sec = brief.split("NEEDS YOUR DECISION:")[1].split("WHAT CHANGED:")[0]
+    assert dec_sec.count("D-06") == 1
+    assert "Unmatched delivery D-06 (PO-9999 line 1)" in dec_sec
+
+    # Distinct issue types for the same submittal ID must NOT collapse, while same (id, type) must collapse.
+    mixed = [
+        "delivery D-06: delivery references a PO line that does not exist; not matched, not guessing",
+        "Unmatched delivery D-06 (PO-9999 line 1): delivery references a PO line that does not exist; not matched, not guessing",
+        "SUB-008: missing lead_time_days; not estimating",
+        "SUB-008: lead time, schedule activity, or needed_on_site date missing; not estimating (confidence 0.4); not estimated",
+        "SUB-008: vendor replied without a date (EM-4-0); confirm by phone",
+        "Q-01: confirm spec waiver",
+        "Q-01 (Voltera Switchgear Co.): lowest bid fails mandatory specs; reject or issue spec waiver",
+    ]
+    deduped = scope.dedupe_needs_human(mixed)
+    assert len(deduped) == 4
+    assert deduped[0].startswith("Unmatched delivery D-06 (PO-9999 line 1):")
+    assert "needed_on_site date missing" in deduped[1]
+    assert "without a date (EM-4-0)" in deduped[2]
+    assert "lowest bid fails mandatory specs" in deduped[3]
+
+
+
 
 
 

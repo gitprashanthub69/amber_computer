@@ -460,7 +460,7 @@ def _build_do_today(rep: dict, limit: int = 5, work_dir: str | None = None) -> l
         _track_ids(item, s.get("po_id"))
 
     unlisted_human = []
-    for h in rep.get("needs_human") or []:
+    for h in scope_mod.dedupe_needs_human(rep.get("needs_human") or []):
         hs = str(h or "").strip()
         if not hs:
             continue
@@ -532,7 +532,7 @@ def _build_decisions(rep: dict) -> list[dict]:
         what = f"{p.get('tool')} -> {args.get('to') or args.get('subject') or 'vendor'}"
         why = p.get("reason") or args.get("subject") or "human sign-off required"
         items.append({"action_id": f"#{aid}", "what": what, "why": why, "cmd": cmd_base})
-    for h in rep.get("needs_human") or []:
+    for h in scope_mod.dedupe_needs_human(rep.get("needs_human") or []):
         items.append({"action_id": "manual", "what": "Human escalation", "why": str(h), "cmd": "Review and handle manually"})
     return items
 
