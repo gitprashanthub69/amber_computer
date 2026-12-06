@@ -168,6 +168,11 @@ def draft_email(to, subject, body):
     return {"data": {"drafted": True}, "sources": []}
 
 
+def _promote_temp_file(tmp_path: str, final_path: str) -> None:
+    """Atomically promote a flushed temporary file to its permanent path."""
+    os.replace(tmp_path, final_path)
+
+
 def _write_outbox_eml_atomic(
     eml_rel: str,
     to: str,
@@ -206,7 +211,7 @@ def _write_outbox_eml_atomic(
         f.write(bytes(msg))
         f.flush()
         os.fsync(f.fileno())
-    os.replace(tmp_path, fpath)
+    _promote_temp_file(tmp_path, fpath)
     return eml_rel
 
 

@@ -143,12 +143,17 @@ class Agent:
 
     def _retry_failed_actions(self, job_id):
         """Automatically recover approved incomplete outbox actions or transient failures on resume."""
+        queued_aids = {
+            int(ob["action_id"])
+            for ob in state.list_outbox(job_id)
+            if ob.get("status") == "queued"
+        }
         for a in state.list_actions(job_id):
-            if a["status"] not in ("failed", "approved"):
+            if a["status"] not in ("failed", "approved") and int(a["id"]) not in queued_aids:
                 continue
             spec = TOOLS.get(a["tool"])
             if spec and (not spec.irreversible or a["approved"]):
-                tag = "reconciled incomplete outbox" if a["status"] == "approved" else "auto-retried"
+                tag = "auto-retried" if a["status"] == "failed" else "reconciled incomplete outbox"
                 state.add_note(a["id"], f"{tag} on day {state.day()} resume")
                 self._run(a, spec)
 
