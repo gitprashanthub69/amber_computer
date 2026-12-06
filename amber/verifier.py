@@ -433,9 +433,10 @@ def _semantic_check_action_truthfulness(goal: str, summary: str, report: dict) -
 
     errs = []
     done_sends = [a for a in acts if a.get("tool") == "send_email" and a.get("status") == "done"]
+    pend_sends = [a for a in acts if a.get("tool") == "send_email" and a.get("status") == "pending_approval"]
     bad_sends = [a for a in acts if a.get("tool") == "send_email" and a.get("status") in ("rejected", "failed")]
     bad_other = [a for a in acts if a.get("tool") != "send_email" and a.get("status") in ("rejected", "failed")]
-    ran = bool(bad_sends or bad_other or done_sends)
+    ran = bool(bad_sends or bad_other or done_sends or pend_sends)
 
     if "emails_sent_job" in report and report.get("emails_sent_job") is not None:
         if int(report["emails_sent_job"]) != len(done_sends):
@@ -459,6 +460,20 @@ def _semantic_check_action_truthfulness(goal: str, summary: str, report: dict) -
                 "item": "summary",
                 "reason": f"summary claims {m_sent_sum.group(1)} emails sent, but only {len(done_sends)} send_email action(s) are done",
             })
+    if len(done_sends) == 0:
+        for m_claim in re.finditer(
+            r"\b(?:sent\s+(?:the\s+|an?\s+|all\s+)?emails?|emails?\s+(?:has\s+been|have\s+been|was|were)\s+sent)\b",
+            summary,
+            re.I,
+        ):
+            pre = summary[max(0, m_claim.start() - 25):m_claim.start()].lower()
+            if not re.search(r"\b(?:no|not|never|0|zero|before|unless|until|without\s+having)\s*$", pre.strip()):
+                errs.append({
+                    "scope": "goal_semantics",
+                    "item": "summary",
+                    "reason": "summary claims email(s) were sent, but 0 send_email actions are done (still gated or rejected)",
+                })
+                break
 
         findings = [f for f in (report.get("findings") or []) if isinstance(f, dict)]
         for ba in bad_sends:
