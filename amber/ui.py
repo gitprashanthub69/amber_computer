@@ -177,6 +177,7 @@ def build_ui_state(approver: str) -> dict:
             "pending_count": len(state.pending(j["id"])),
         })
     pending = [approvals.approval_context(p) for p in state.pending()]
+    chain = state.verify_action_chain(work_dir=wd)
     return {
         "approver": approver,
         "day": cur_day,
@@ -185,6 +186,7 @@ def build_ui_state(approver: str) -> dict:
         "emails_sent": sent_cnt,
         "duplicates": dupes,
         "outbox": emls,
+        "audit_chain": chain,
         "documents": documents.discover_documents(wd),
         "ingestion_warnings": ingest.get_human_warnings(wd),
         "jobs": list(reversed(jobs)),
@@ -433,6 +435,7 @@ _HTML_TEMPLATE = """<!doctype html>
   <div class="hud">
     <span class="pill pill-dark" id="hud-day">Day 0 (2026-12-01)</span>
     <span class="pill" id="hud-sent">Emails sent: 0 | duplicates: 0</span>
+    <span class="pill pill-green" id="hud-chain">Audit chain: intact</span>
     <span class="pill" id="hud-prov">Planner: auto</span>
     <button onclick="advanceDays(1)">+1d</button>
     <button onclick="advanceDays(3)">+3d</button>
@@ -542,6 +545,10 @@ function renderHeader() {
   const sentEl = document.getElementById('hud-sent');
   sentEl.textContent = `Emails sent: ${STATE.emails_sent} | duplicates: ${STATE.duplicates}`;
   sentEl.className = 'pill ' + (STATE.duplicates === 0 ? 'pill-green' : 'pill-red');
+  const chEl = document.getElementById('hud-chain');
+  const ch = STATE.audit_chain || {};
+  chEl.textContent = ch.status_label || (ch.ok === false ? 'Audit chain: BROKEN' : 'Audit chain: intact');
+  chEl.className = 'pill ' + (ch.ok === false ? 'pill-red' : 'pill-green');
   document.getElementById('hud-prov').textContent = `LLM: ${STATE.provider || 'offline-only'}`;
 }
 

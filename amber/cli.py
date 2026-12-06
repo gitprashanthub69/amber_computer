@@ -46,6 +46,9 @@ def main():
         p.add_argument("--approver", default="cli")
     sub.add_parser("advance").add_argument("days", type=int)
     sub.add_parser("log").add_argument("job", type=int)
+    vl = sub.add_parser("verify-log", help="Verify tamper-evident SHA-256 hash chain in SQLite actions")
+    vl.add_argument("--job", type=int, default=None)
+    vl.add_argument("--json", action="store_true")
     a = ap.parse_args()
     if a.cmd == "demo":
         demo.run_demo(planner=a.planner, data_dir=a.data_dir, messy=a.messy, out_dir=a.out_dir)
@@ -101,6 +104,19 @@ def main():
     elif a.cmd == "log":
         for row in export_log(a.job):
             print(row["id"], f"d{row['day']}", row["tool"], row["status"], row["reason"], row["notes"] or "")
+    elif a.cmd == "verify-log":
+        res = state.verify_action_chain(job_id=a.job)
+        if a.json:
+            print(json.dumps(res, indent=1))
+        else:
+            head_short = (res.get("head_hash") or "")[:12]
+            if res["ok"]:
+                extra = f" | job #{a.job} rows={res['job_rows']}" if a.job is not None else ""
+                print(f"{res['status_label']}{extra} | head {head_short}")
+            else:
+                print(res["status_label"])
+        if not res["ok"]:
+            raise SystemExit(1)
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ import contextlib, sqlite3, json, hashlib, os, uuid, datetime as dt
 from . import config
 
 PLAN_STATUSES = ("pending", "in_progress", "done", "waiting_approval", "blocked")
+GENESIS_HASH = "0" * 64
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
@@ -12,6 +13,7 @@ CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, goal TEXT,
 CREATE TABLE IF NOT EXISTS actions(id INTEGER PRIMARY KEY AUTOINCREMENT, job_id INT, tool TEXT,
   args TEXT, idem TEXT, status TEXT, result TEXT, reason TEXT, sources TEXT,
   approved INT DEFAULT 0, approved_by TEXT, comment TEXT, notes TEXT DEFAULT '', sim_day INT, ts TEXT,
+  prev_hash TEXT DEFAULT '', hash TEXT DEFAULT '',
   UNIQUE(job_id, idem));
 CREATE TABLE IF NOT EXISTS plan_steps(id INTEGER PRIMARY KEY AUTOINCREMENT, job_id INT, step_key TEXT,
   title TEXT, status TEXT, notes TEXT DEFAULT '', updated_day INT,
@@ -22,6 +24,52 @@ CREATE TABLE IF NOT EXISTS outbox(action_id INT PRIMARY KEY, job_id INT NOT NULL
   approved_by TEXT DEFAULT '', eml_file TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'queued', created_ts TEXT NOT NULL, exported_ts TEXT);
 """
+
+
+def _canonical_action_payload(row: dict, prev_hash: str) -> str:
+    payload = {
+        "id": int(row["id"]),
+        "job_id": int(row["job_id"]),
+        "tool": row["tool"] or "",
+        "args": row["args"] or "",
+        "idem": row["idem"] or "",
+        "status": row["status"] or "",
+        "result": row["result"] or "",
+        "reason": row["reason"] or "",
+        "sources": row["sources"] or "",
+        "approved": int(row["approved"] or 0),
+        "approved_by": row["approved_by"] or "",
+        "comment": row["comment"] or "",
+        "notes": row["notes"] or "",
+        "sim_day": int(row["sim_day"] if row["sim_day"] is not None else 0),
+        "ts": row["ts"] or "",
+        "prev_hash": prev_hash or "",
+    }
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def _compute_action_hash(row: dict, prev_hash: str) -> str:
+    return hashlib.sha256(_canonical_action_payload(row, prev_hash).encode("utf-8")).hexdigest()
+
+
+def _rechain_from(c: sqlite3.Connection, start_aid: int) -> None:
+    """Recompute SHA-256 hash chain from start_aid forward inside the current SQLite transaction."""
+    prev_row = c.execute("SELECT hash FROM actions WHERE id < ? ORDER BY id DESC LIMIT 1", (int(start_aid),)).fetchone()
+    prev = (prev_row["hash"] if prev_row else GENESIS_HASH) or GENESIS_HASH
+    rows = c.execute("SELECT * FROM actions WHERE id >= ? ORDER BY id ASC", (int(start_aid),)).fetchall()
+    updates = []
+    for r in rows:
+        rd = dict(r)
+        h = _compute_action_hash(rd, prev)
+        updates.append((prev, h, rd["id"]))
+        prev = h
+    if updates:
+        c.executemany("UPDATE actions SET prev_hash=?, hash=? WHERE id=?", updates)
+    last_row = c.execute("SELECT hash FROM actions ORDER BY id DESC LIMIT 1").fetchone()
+    head = (last_row["hash"] if last_row else GENESIS_HASH) or GENESIS_HASH
+    total = int(c.execute("SELECT COUNT(*) FROM actions").fetchone()[0])
+    c.execute("INSERT OR REPLACE INTO meta VALUES('audit_chain_head', ?)", (head,))
+    c.execute("INSERT OR REPLACE INTO meta VALUES('audit_chain_count', ?)", (str(total),))
 
 
 @contextlib.contextmanager
@@ -42,10 +90,23 @@ def conn():
 
 
 def init():
-    """Initialize SQLite tables and default simulated day=0 metadata."""
+    """Initialize SQLite tables, default simulated day=0 metadata, and migrate audit hash columns if needed."""
     with conn() as c:
         c.execute("PRAGMA journal_mode=WAL")
         c.executescript(SCHEMA)
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(actions)").fetchall()}
+        if "prev_hash" not in cols:
+            c.execute("ALTER TABLE actions ADD COLUMN prev_hash TEXT DEFAULT ''")
+        if "hash" not in cols:
+            c.execute("ALTER TABLE actions ADD COLUMN hash TEXT DEFAULT ''")
+        has_head = c.execute("SELECT 1 FROM meta WHERE k='audit_chain_head'").fetchone() is not None
+        if not has_head:
+            rows = c.execute("SELECT id, hash FROM actions ORDER BY id ASC").fetchall()
+            if not rows:
+                c.execute("INSERT OR IGNORE INTO meta VALUES('audit_chain_head', ?)", (GENESIS_HASH,))
+                c.execute("INSERT OR IGNORE INTO meta VALUES('audit_chain_count', '0')")
+            elif all(not (r["hash"] or "") for r in rows):
+                _rechain_from(c, int(rows[0]["id"]))
         c.execute("INSERT OR IGNORE INTO meta VALUES('day','0')")
 
 
@@ -150,6 +211,7 @@ def new_action(job_id, tool, args, reason, key_args=None):
         cur = c.execute("INSERT INTO actions(job_id,tool,args,idem,status,reason,sim_day,ts) VALUES(?,?,?,?,?,?,?,?)",
                         (job_id, tool, json.dumps(args), idem, "planned", reason, day(),
                          dt.datetime.now().isoformat(timespec="seconds")))
+        _rechain_from(c, cur.lastrowid)
         return _dec(c.execute("SELECT * FROM actions WHERE id=?", (cur.lastrowid,)).fetchone()), False
 
 
@@ -161,12 +223,17 @@ def get_action(aid: int):
 
 def update_action(aid: int, **kw):
     """Update fields on an action row."""
+    allowed = {"status", "result", "sources", "approved", "approved_by", "comment", "notes", "reason", "sim_day"}
+    bad = set(kw) - allowed
+    if bad:
+        raise ValueError(f"unsupported action update columns: {sorted(bad)}")
     for k in ("result", "sources"):
         if k in kw:
             kw[k] = json.dumps(kw[k])
     sets = ",".join(f"{k}=?" for k in kw)
     with conn() as c:
         c.execute(f"UPDATE actions SET {sets} WHERE id=?", (*kw.values(), aid))
+        _rechain_from(c, aid)
 
 
 def list_actions(job_id: int) -> list[dict]:
@@ -188,6 +255,7 @@ def add_note(aid: int, text: str):
     """Append a note entry onto an action row."""
     with conn() as c:
         c.execute("UPDATE actions SET notes = notes || ? WHERE id=?", (text + "; ", aid))
+        _rechain_from(c, aid)
 
 
 def deterministic_eml_filename(action_id: int, subject: str, submittal_id: str = "", chase_round: int = 1) -> str:
@@ -212,6 +280,7 @@ def approve_action_and_enqueue_outbox(aid: int, who: str, comment: str) -> dict 
             "UPDATE actions SET status='approved', approved=1, approved_by=?, comment=? WHERE id=?",
             (who, comment, aid),
         )
+        _rechain_from(c, aid)
         if act["tool"] == "send_email":
             args = act.get("args") or {}
             sid = str(args.get("submittal_id") or "")
@@ -292,6 +361,147 @@ def mark_outbox_delivered_and_action_done(aid: int, result_data: dict, sources: 
             "UPDATE actions SET status='done', result=?, sources=? WHERE id=?",
             (json.dumps(result_data), json.dumps(sources), aid),
         )
+        _rechain_from(c, aid)
+
+
+def verify_action_chain(job_id: int | None = None, work_dir: str | None = None) -> dict:
+    """Verify the SHA-256 hash chain over SQLite actions (detecting modified, missing, or truncated rows)."""
+    dbp = os.path.join(work_dir, "amber_state.db") if work_dir else config.db_path()
+    if not os.path.exists(dbp):
+        return {
+            "ok": True,
+            "checked_rows": 0,
+            "job_rows": 0,
+            "broken_action_id": None,
+            "broken_job_id": None,
+            "error": "",
+            "head_hash": GENESIS_HASH,
+            "status_label": "Audit chain: intact (0 rows)",
+        }
+    c = sqlite3.connect(dbp)
+    c.row_factory = sqlite3.Row
+    try:
+        has_actions = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='actions'").fetchone()
+        if not has_actions:
+            return {
+                "ok": True,
+                "checked_rows": 0,
+                "job_rows": 0,
+                "broken_action_id": None,
+                "broken_job_id": None,
+                "error": "",
+                "head_hash": GENESIS_HASH,
+                "status_label": "Audit chain: intact (0 rows)",
+            }
+        rows = c.execute("SELECT * FROM actions ORDER BY id ASC").fetchall()
+        m_head = c.execute("SELECT v FROM meta WHERE k='audit_chain_head'").fetchone()
+        m_cnt = c.execute("SELECT v FROM meta WHERE k='audit_chain_count'").fetchone()
+        meta_head = m_head["v"] if m_head else None
+        meta_cnt = int(m_cnt["v"]) if m_cnt else None
+    finally:
+        c.close()
+
+    job_rows = sum(1 for r in rows if job_id is None or int(r["job_id"]) == int(job_id))
+    if not rows:
+        if meta_cnt is not None and meta_cnt > 0:
+            err = f"expected {meta_cnt} action row(s) per meta, found 0 (deleted rows)"
+            return {
+                "ok": False,
+                "checked_rows": 0,
+                "job_rows": 0,
+                "broken_action_id": None,
+                "broken_job_id": None,
+                "error": err,
+                "head_hash": GENESIS_HASH,
+                "status_label": f"Audit chain: BROKEN ({err})",
+            }
+        return {
+            "ok": True,
+            "checked_rows": 0,
+            "job_rows": 0,
+            "broken_action_id": None,
+            "broken_job_id": None,
+            "error": "",
+            "head_hash": GENESIS_HASH,
+            "status_label": "Audit chain: intact (0 rows)",
+        }
+
+    expected_prev = GENESIS_HASH
+    checked = 0
+    for idx, r in enumerate(rows):
+        rd = dict(r)
+        aid = int(rd["id"])
+        jid = int(rd["job_id"])
+        stored_prev = rd.get("prev_hash") or ""
+        stored_hash = rd.get("hash") or ""
+        if stored_prev != expected_prev:
+            err = (
+                f"prev_hash mismatch at action #{aid} (possible deleted or reordered row)"
+                if idx > 0 else f"prev_hash mismatch at first action #{aid} (initial row may have been deleted)"
+            )
+            return {
+                "ok": False,
+                "checked_rows": checked,
+                "job_rows": job_rows,
+                "broken_action_id": aid,
+                "broken_job_id": jid,
+                "error": err,
+                "head_hash": expected_prev,
+                "status_label": f"Audit chain: BROKEN at action #{aid} ({err})",
+            }
+        exp_hash = _compute_action_hash(rd, stored_prev)
+        if not stored_hash or stored_hash != exp_hash:
+            err = f"hash mismatch at action #{aid} (row contents altered)"
+            return {
+                "ok": False,
+                "checked_rows": checked,
+                "job_rows": job_rows,
+                "broken_action_id": aid,
+                "broken_job_id": jid,
+                "error": err,
+                "head_hash": expected_prev,
+                "status_label": f"Audit chain: BROKEN at action #{aid} ({err})",
+            }
+        expected_prev = exp_hash
+        checked += 1
+
+    if meta_cnt is not None and meta_cnt != len(rows):
+        last_aid = int(rows[-1]["id"])
+        err = f"action count mismatch ({len(rows)} vs expected {meta_cnt}; row deletion suspected)"
+        return {
+            "ok": False,
+            "checked_rows": checked,
+            "job_rows": job_rows,
+            "broken_action_id": last_aid,
+            "broken_job_id": int(rows[-1]["job_id"]),
+            "error": err,
+            "head_hash": expected_prev,
+            "status_label": f"Audit chain: BROKEN ({err})",
+        }
+    if meta_head and meta_head != expected_prev:
+        last_aid = int(rows[-1]["id"])
+        err = f"chain head mismatch at action #{last_aid}"
+        return {
+            "ok": False,
+            "checked_rows": checked,
+            "job_rows": job_rows,
+            "broken_action_id": last_aid,
+            "broken_job_id": int(rows[-1]["job_id"]),
+            "error": err,
+            "head_hash": expected_prev,
+            "status_label": f"Audit chain: BROKEN at action #{last_aid} ({err})",
+        }
+
+    return {
+        "ok": True,
+        "checked_rows": checked,
+        "job_rows": job_rows,
+        "broken_action_id": None,
+        "broken_job_id": None,
+        "error": "",
+        "head_hash": expected_prev,
+        "status_label": f"Audit chain: intact ({checked} rows)",
+    }
 
 
 def list_outbox(job_id: int | None = None) -> list[dict]:

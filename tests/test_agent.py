@@ -2724,6 +2724,104 @@ def test_evidence_span_grounding_pdf_email_and_cockpit(ws):
     assert ui_bad["ok"] and ui_bad["highlight_matched"] is False
 
 
+def test_audit_hash_chain_tamper_deletion_crash_and_cli(ws, monkeypatch):
+    import sqlite3
+    import subprocess
+    import sys
+    from amber import render, ui
+    from amber.agent import SimulatedCrash
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    py_path = root + (os.pathsep + os.environ["PYTHONPATH"] if os.environ.get("PYTHONPATH") else "")
+    env = dict(os.environ, AMBER_WORK=str(ws), PYTHONPATH=py_path)
+
+    # 1. Simulate crash after 5 actions, then restart, approve & reject (1 each), verify intact chain
+    ag1 = Agent(OfflinePlanner, crash_after=5)
+    jid = ag1.start_job(GOAL)
+    with pytest.raises(SimulatedCrash):
+        ag1.run(jid)
+
+    ag2 = Agent(OfflinePlanner)
+    decided = []
+    def _approve_except_first(p):
+        if not decided:
+            decided.append("reject")
+            return False, "phone vendor directly"
+        decided.append("approve")
+        return True, "ok"
+
+    rep = ag2.run_until_settled(jid, _approve_except_first)
+    acts = state.list_actions(jid)
+    assert len(acts) >= 10
+    assert acts[0]["prev_hash"] == state.GENESIS_HASH
+    assert all(len(a["hash"]) == 64 and len(a["prev_hash"]) == 64 for a in acts)
+
+    ch_ok = state.verify_action_chain(job_id=jid)
+    assert ch_ok["ok"] is True and ch_ok["checked_rows"] == len(acts)
+    assert "Audit chain: intact" in render.render_brief(rep)
+    assert "Audit chain: intact" in render.render_brief_html(rep)
+    assert ui.build_ui_state("pm")["audit_chain"]["ok"] is True
+
+    cli_ok = subprocess.run(
+        [sys.executable, "-m", "amber", "verify-log", "--job", str(jid)],
+        cwd=root, env=env, capture_output=True, text=True, check=False,
+    )
+    assert cli_ok.returncode == 0
+    assert "Audit chain: intact" in cli_ok.stdout
+
+    # Helper to copy DB cleanly for isolated destructive tamper assertions
+    db_file = ws / "amber_state.db"
+    snap = db_file.read_bytes()
+
+    def _restore():
+        db_file.write_bytes(snap)
+        for ext in ("-wal", "-shm"):
+            p_ext = ws / f"amber_state.db{ext}"
+            if p_ext.exists():
+                p_ext.unlink()
+
+    # Force WAL checkpoint into main DB file so snapshot includes every committed row
+    def _sql(stmt, params=()):
+        conn_s = sqlite3.connect(db_file)
+        try:
+            conn_s.execute(stmt, params)
+            conn_s.commit()
+        finally:
+            conn_s.close()
+
+    _sql("PRAGMA wal_checkpoint(TRUNCATE)")
+    snap = db_file.read_bytes()
+
+    # 2. Modify an old row directly -> fails verification at that exact row
+    target_id = acts[2]["id"]
+    _sql("UPDATE actions SET reason='tampered reason' WHERE id=?", (target_id,))
+    ch_mod = state.verify_action_chain(job_id=jid)
+    assert ch_mod["ok"] is False and ch_mod["broken_action_id"] == target_id
+
+    cli_bad = subprocess.run(
+        [sys.executable, "-m", "amber", "verify-log", "--job", str(jid)],
+        cwd=root, env=env, capture_output=True, text=True, check=False,
+    )
+    assert cli_bad.returncode != 0
+    assert f"#{target_id}" in cli_bad.stdout
+
+    # 3. Delete a middle row -> fails verification on subsequent row linkage
+    _restore()
+    mid_id = acts[1]["id"]
+    _sql("DELETE FROM actions WHERE id=?", (mid_id,))
+    ch_del_mid = state.verify_action_chain()
+    assert ch_del_mid["ok"] is False and ch_del_mid["broken_action_id"] == acts[2]["id"]
+
+    # 4. Delete first row or last row -> fails verification
+    _restore()
+    _sql("DELETE FROM actions WHERE id=?", (acts[0]["id"],))
+    assert state.verify_action_chain()["ok"] is False
+
+    _restore()
+    _sql("DELETE FROM actions WHERE id=?", (acts[-1]["id"],))
+    assert state.verify_action_chain()["ok"] is False
+
+
 
 
 
