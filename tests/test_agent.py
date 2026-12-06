@@ -1610,6 +1610,58 @@ def test_xlarge_1000_submittals_scale_and_capped_rendering(tmp_path, monkeypatch
     assert f"Showing top {render.MAX_RENDER_RISKS} of {len(rep['schedule_risks'])} risks" in html_doc
 
 
+def test_vague_spec_and_duplicate_lead_conflict_normalized_keeps_shortage_in_do_today(ws):
+    from amber import render
+
+    events.advance(5)
+    T = types.SimpleNamespace
+    use = lambda i, n, a: T(type="tool_use", id=i, name=n, input=a)
+
+    class SloppyScopedLLM:
+        def __init__(self):
+            self.turns = [
+                [
+                    use("s1", "call_specialist", {"name": "schedule_risk", "input": {}, "reason": "risks"}),
+                    use("s2", "call_specialist", {"name": "spec_compliance", "input": {"package_id": "PKG-SG480"}, "reason": "specs"}),
+                    use("s3", "call_specialist", {"name": "bid_and_lead_time", "input": {"package_id": ""}, "reason": "leads"}),
+                    use("s4", "call_specialist", {"name": "delivery_shortfall", "input": {}, "reason": "pos"}),
+                ],
+                [use("f1", "finish_job", {
+                    "summary": "Audited Voltera Switchgear Co.",
+                    "confidence": 0.9,
+                    "scope": {"vendors": ["Voltera Switchgear Co."]},
+                    "findings": [
+                        {"item": "Q-01", "detail": "Provided quotes show non-compliance.", "confidence": 1.0,
+                         "sources": ["quotes.csv:row 2", "quotes.csv:row 8"]},
+                    ],
+                    "conflicts": [
+                        {"type": "lead_time_conflict", "quote_id": "Q-01", "detail": "Quoted lead time conflicts.", "confidence": 0.9,
+                         "sources": ["quotes.csv:row 2", "submittals.csv:row 2"]},
+                        {"type": "lead_time_conflict", "quote_id": "Q-21", "detail": "Quoted lead time conflicts.", "confidence": 0.9,
+                         "sources": ["quotes.csv:row 8", "submittals.csv:row 4"]},
+                    ],
+                })],
+            ]
+            self.messages = T(create=self._create)
+
+        def _create(self, **kw):
+            return T(content=self.turns.pop(0), usage=T(input_tokens=10, output_tokens=5))
+
+    ag = Agent(lambda: LLMPlanner(client=SloppyScopedLLM()))
+    rep = ag.run(ag.start_job(
+        "Find everything across submittals, quotes, and purchase orders for Voltera Switchgear Co. and flag every schedule or spec risk"
+    ))
+    assert rep["verification"]["failed"] == []
+    assert len(rep["conflicts"]) == 2
+    assert all(c["type"] == "lead_time_discrepancy" and c["confidence"] == 0.55 for c in rep["conflicts"])
+    q01_f = [f for f in rep["findings"] if f.get("quote_id") == "Q-01"]
+    assert len(q01_f) == 1 and "42 kAIC" in q01_f[0]["detail"] and q01_f[0]["confidence"] <= 0.95
+    do_items = {(r["item"], r["action_id"]): r for r in render.build_brief_data(rep)["do_today"]}
+    assert ("Q-01", "spec") in do_items
+    assert ("PO-1001 L2", "chase") in do_items
+
+
+
 
 
 

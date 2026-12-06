@@ -60,7 +60,7 @@ Add **one** API key in `.env` for live `--planner llm` mode (`.env` is git-ignor
 
 ## How to Run
 
-- **Full test suite (47 tests, offline + mocked LLM + foreign spreadsheets + xlarge 1,000-row scale + JSON schema + live MCP stdio)**:
+- **Full test suite (48 tests, offline + mocked LLM + foreign spreadsheets + xlarge 1,000-row scale + JSON schema + live MCP stdio)**:
   ```bat
   .venv\Scripts\python.exe -m pytest -q tests
   ```
@@ -191,7 +191,7 @@ amber_computer/
 │   └── unseen/          # Saved reports & logs from the 4 unseen LLM jobs
 ├── scripts/
 │   └── eval.py          # Dev (0..19) & held-out (20..39) precision/recall evaluation harness
-├── tests/               # 47 automated tests + tests/foreign_data/ hand-written foreign registers
+├── tests/               # 48 automated tests + tests/foreign_data/ hand-written foreign registers
 ├── Amber_Computer_Pitch.pptx  # Identical root copy of docs/Amber_Computer_Pitch.pptx (edit docs/ master first)
 ├── CHANGELOG.md
 ├── mcp_server.py        # FastMCP stdio server exposing 8 structured JSON tools

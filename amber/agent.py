@@ -433,12 +433,13 @@ class Agent:
             elif a["status"] == "done" and a["tool"] == "chase_late_submittals" and isinstance(a.get("result"), dict):
                 latest_chase_wf = a["result"]
 
-        # Merge spec_compliance findings deterministically without duplicating existing findings.
-        covered_qids = set()
+        # Merge spec_compliance findings deterministically without duplicating or leaving vague LLM claims.
+        findings_by_qid = {}
         for f in in_findings:
             if isinstance(f, dict):
                 blob = " ".join(str(f.get(k) or "") for k in ("item", "quote_id", "detail"))
-                covered_qids.update(m.upper() for m in scope_mod.QUOTE_RE.findall(blob))
+                for qtok in scope_mod.QUOTE_RE.findall(blob):
+                    findings_by_qid.setdefault(qtok.upper(), []).append(f)
         for qid, sp in spec_by_qid.items():
             in_sp = (not scoped) or scope_mod.item_in_scope(sp, job_scope, idx)
             st = sp.get("overall_status")
@@ -446,22 +447,46 @@ class Agent:
                 if st in ("non_compliant", "incomplete"):
                     oos_findings += 1
                 continue
-            if st in ("non_compliant", "incomplete") and qid.upper() not in covered_qids:
+            if st in ("non_compliant", "incomplete"):
                 detail_txt = "; ".join(sp["deviations"]) if sp.get("deviations") else (
                     f"Incomplete submittal (missing {', '.join(sp.get('missing') or [])})"
                 )
-                in_findings.append({
-                    "item": f"{qid} {sp.get('vendor', '')}".strip(),
-                    "quote_id": qid,
-                    "vendor": sp.get("vendor", ""),
-                    "status": st,
-                    "detail": detail_txt,
-                    "confidence": sp.get("confidence", 0.95),
-                    "sources": sp.get("sources") or [],
-                })
-                covered_qids.add(qid.upper())
+                sp_conf = float(sp.get("confidence", 0.95))
+                sp_srcs = list(sp.get("sources") or [])
+                existing_list = findings_by_qid.get(qid.upper()) or []
+                if not existing_list:
+                    new_f = {
+                        "item": f"{qid} {sp.get('vendor', '')}".strip(),
+                        "quote_id": qid,
+                        "vendor": sp.get("vendor", ""),
+                        "status": st,
+                        "detail": detail_txt,
+                        "confidence": sp_conf,
+                        "sources": sp_srcs,
+                    }
+                    in_findings.append(new_f)
+                    findings_by_qid[qid.upper()] = [new_f]
+                else:
+                    for f in existing_list:
+                        f.setdefault("quote_id", qid)
+                        if not f.get("vendor") and sp.get("vendor"):
+                            f["vendor"] = sp["vendor"]
+                        if not f.get("status") or f.get("status") == "compliant":
+                            f["status"] = st
+                        cur_det = str(f.get("detail") or "")
+                        spec_tokens = [chk.get("quoted", "") for chk in (sp.get("checks") or []) if chk.get("status") in ("deviation", "missing")]
+                        if not cur_det or (spec_tokens and not any(tok and tok != "(missing)" and tok.lower() in cur_det.lower() for tok in spec_tokens)):
+                            f["detail"] = detail_txt
+                        cur_srcs = list(f.get("sources") or [])
+                        if not any("specs." in str(s).lower() for s in cur_srcs):
+                            f["sources"] = list(dict.fromkeys(cur_srcs + sp_srcs))
+                        cur_c = f.get("confidence")
+                        if isinstance(cur_c, (int, float)) and not isinstance(cur_c, bool):
+                            f["confidence"] = round(min(float(cur_c), sp_conf), 2)
+                        else:
+                            f["confidence"] = sp_conf
 
-        # Merge bid_and_lead_time conflicts cleanly when not already recorded.
+        # Merge bid_and_lead_time conflicts cleanly, replacing duplicate LLM-authored lead-time phrasings.
         for qid, bi in bid_by_qid.items():
             if not bi.get("lead_time_conflict"):
                 continue
@@ -469,19 +494,40 @@ class Agent:
             if not in_bi:
                 oos_conflicts += 1
                 continue
-            already_lt = any(
-                isinstance(c, dict) and str(c.get("quote_id", "")).upper() == qid.upper()
-                and c.get("type") == "lead_time_discrepancy"
-                for c in in_conflicts
-            )
-            if not already_lt:
+            bi_conf = float(bi.get("confidence", 0.55))
+            bi_srcs = list(bi.get("sources") or [])
+            matched_idx = []
+            for ci, c in enumerate(in_conflicts):
+                if not isinstance(c, dict):
+                    continue
+                ctype = str(c.get("type") or "").lower()
+                if ctype == "commercial_vs_spec_disagreement":
+                    continue
+                cblob = " ".join(str(c.get(k) or "") for k in ("quote_id", "item", "detail"))
+                cqids = {m.upper() for m in scope_mod.QUOTE_RE.findall(cblob)}
+                if qid.upper() in cqids and ("lead" in ctype or "lead time" in str(c.get("detail") or "").lower()):
+                    matched_idx.append(ci)
+            if matched_idx:
+                keep = in_conflicts[matched_idx[0]]
+                old_c = keep.get("confidence")
+                keep.update({
+                    "type": "lead_time_discrepancy",
+                    "quote_id": qid,
+                    "vendor": keep.get("vendor") or bi.get("vendor", ""),
+                    "detail": bi.get("why", ""),
+                    "confidence": round(min(float(old_c), bi_conf), 2) if isinstance(old_c, (int, float)) and not isinstance(old_c, bool) else bi_conf,
+                    "sources": list(dict.fromkeys(list(keep.get("sources") or []) + bi_srcs)),
+                })
+                for drop_i in reversed(matched_idx[1:]):
+                    in_conflicts.pop(drop_i)
+            else:
                 in_conflicts.append({
                     "type": "lead_time_discrepancy",
                     "quote_id": qid,
                     "vendor": bi.get("vendor", ""),
                     "detail": bi.get("why", ""),
-                    "confidence": bi.get("confidence", 0.55),
-                    "sources": bi.get("sources") or [],
+                    "confidence": bi_conf,
+                    "sources": bi_srcs,
                 })
 
         # Merge schedule_risk flagged risks (levels consumes_float / delays_activity) + missing-data escalations.
