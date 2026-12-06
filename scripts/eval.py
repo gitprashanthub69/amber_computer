@@ -113,6 +113,29 @@ def evaluate_scenario(seed: int, size: str, messy: bool, planner: str = "offline
                 if fl.get("scope") == "report.sources" or "invalid source" in str(fl.get("reason", "")) or "unrecognized citation" in str(fl.get("reason", "")):
                     fab_count += 1
 
+        # Calibration tuples (predicted_confidence, observed_correctness 0|1) against ground_truth.json
+        cal_points = []
+        for r in rep_a.get("schedule_risks") or []:
+            if not isinstance(r, dict) or not r.get("submittal_id") or r.get("level") not in ("consumes_float", "delays_activity"):
+                continue
+            c_val = r.get("confidence")
+            if isinstance(c_val, (int, float)) and not isinstance(c_val, bool):
+                ok = 1 if (r["submittal_id"], r["level"]) in truth_risks else 0
+                cal_points.append({"category": "schedule_risk", "confidence": round(float(c_val), 4), "correct": ok})
+        for s in rep_b.get("shortages") or []:
+            if not isinstance(s, dict) or not s.get("po_id") or s.get("short_by") is None:
+                continue
+            raw_line = str(s.get("line") if s.get("line") is not None else "").strip()
+            if raw_line.lower().startswith("line"):
+                raw_line = raw_line[4:].lstrip(" #").strip()
+            try:
+                tup = (str(s["po_id"]), raw_line, int(s["short_by"]))
+            except (TypeError, ValueError):
+                continue
+            c_val = s.get("confidence")
+            if isinstance(c_val, (int, float)) and not isinstance(c_val, bool):
+                cal_points.append({"category": "shortage", "confidence": round(float(c_val), 4), "correct": 1 if tup in truth_shorts else 0})
+
         cost_usd = sum(float((r.get("llm_usage") or {}).get("estimated_cost_usd", 0.0)) for r in (rep_a, rep_b, rep_a5))
         lp, lr, _ = _prf1(pred_late, truth_late)
         rp, rr, _ = _prf1(pred_risks, truth_risks)
@@ -130,6 +153,7 @@ def evaluate_scenario(seed: int, size: str, messy: bool, planner: str = "offline
             "inj_r": ir,
             "abstain_rate": abstain_rate,
             "fabricated_citations": fab_count,
+            "calibration_points": cal_points,
             "cost_usd": round(cost_usd, 6),
             "seconds": dt_sec,
         }
@@ -362,6 +386,109 @@ def append_held_out_eval_md(out_path: str, offline_rows: list[dict], live_rows: 
         f.write(existing + block)
 
 
+CALIBRATION_BUCKETS = (
+    ("[0.00, 0.50)", 0.0, 0.50, False),
+    ("[0.50, 0.70)", 0.50, 0.70, False),
+    ("[0.70, 0.90)", 0.70, 0.90, False),
+    ("[0.90, 1.00]", 0.90, 1.00, True),
+)
+
+
+def compute_calibration_metrics(rows: list[dict]) -> dict:
+    """Compute Brier score and predicted-confidence vs observed-correctness buckets across eval rows."""
+    pts = []
+    for r in rows:
+        for p in r.get("calibration_points") or []:
+            c = float(p.get("confidence", 0.0))
+            y = int(p.get("correct", 0))
+            pts.append((max(0.0, min(1.0, c)), 1 if y else 0))
+    n = len(pts)
+    brier = round(sum((c - y) ** 2 for c, y in pts) / n, 4) if n else None
+    buckets = []
+    for label, lo, hi, inclusive_hi in CALIBRATION_BUCKETS:
+        if inclusive_hi:
+            sub = [(c, y) for c, y in pts if lo <= c <= hi]
+        else:
+            sub = [(c, y) for c, y in pts if lo <= c < hi]
+        cnt = len(sub)
+        avg_c = round(sum(c for c, _ in sub) / cnt, 4) if cnt else None
+        acc = round(sum(y for _, y in sub) / cnt, 4) if cnt else None
+        gap = round(abs(avg_c - acc), 4) if (avg_c is not None and acc is not None) else None
+        buckets.append({
+            "bucket": label,
+            "count": cnt,
+            "avg_confidence": avg_c,
+            "observed_accuracy": acc,
+            "abs_gap": gap,
+        })
+    return {"total_predictions": n, "brier_score": brier, "buckets": buckets}
+
+
+def write_calibration_md(out_path: str, offline_rows: list[dict], live_rows: list[dict], live_note: str = "") -> None:
+    """Write docs/CALIBRATION.md summarizing reliability buckets, Brier score, and honest score semantics."""
+    off_cal = compute_calibration_metrics(offline_rows)
+    live_cal = compute_calibration_metrics(live_rows) if live_rows else None
+    today = dt.date.today().isoformat()
+    lines = [
+        "# Confidence Calibration & Score Semantics (`scripts/eval.py`)",
+        "",
+        f"- **Date:** `{today}`",
+        f"- **Offline Suite (`offline-playbooks`):** `{len(offline_rows)}` scenarios, `{off_cal['total_predictions']}` item predictions (`schedule_risks` + `shortages`), **Brier score = `{off_cal['brier_score']}`**",
+    ]
+    if live_rows and live_cal and live_cal["total_predictions"]:
+        model_name = live_rows[0].get("model", "llm")
+        total_live_cost = round(sum(r["cost_usd"] for r in live_rows), 4)
+        lines.append(
+            f"- **Live LLM Suite (`{model_name}`, total `${total_live_cost:.4f}`):** `{len(live_rows)}` scenarios, `{live_cal['total_predictions']}` item predictions, **Brier score = `{live_cal['brier_score']}`**"
+        )
+    elif live_note:
+        lines.append(f"- **Live LLM Suite:** {live_note}")
+
+    def _emit_table(heading: str, cal: dict):
+        lines.extend([
+            "",
+            f"## {heading}",
+            "",
+            "| Confidence Bucket | Count | Avg Predicted Conf | Observed Correctness | Abs Calibration Gap |",
+            "|---|---:|---:|---:|---:|",
+        ])
+        for b in cal["buckets"]:
+            ac = f"{b['avg_confidence']:.4f}" if b["avg_confidence"] is not None else "n/a"
+            oa = f"{b['observed_accuracy']:.4f}" if b["observed_accuracy"] is not None else "n/a"
+            gp = f"{b['abs_gap']:.4f}" if b["abs_gap"] is not None else "n/a"
+            lines.append(f"| `{b['bucket']}` | {b['count']} | {ac} | {oa} | {gp} |")
+        lines.append("")
+        lines.append(f"- **Brier Score (`mean((p - y)^2)`):** `{cal['brier_score']}` over `{cal['total_predictions']}` predictions (`0.0` is ideal under true probabilistic calibration).")
+
+    _emit_table("Reliability Buckets -- Offline Deterministic Suite", off_cal)
+    if live_rows and live_cal and live_cal["total_predictions"]:
+        _emit_table(f"Reliability Buckets -- Live LLM (`{live_rows[0].get('model', 'llm')}`)", live_cal)
+
+    lines.extend([
+        "",
+        "## What Amber's Confidence Scores Actually Mean (Honest Distinction)",
+        "",
+        "Amber Computer's numeric `confidence` values are **deterministic decision-gating heuristics**, **not** empirically trained posterior probabilities (`P(correct)`):",
+        "",
+        "1. **Code-Defined Tiers (Not Learned Probabilities):**",
+        "   - `0.95` (`delivery_shortfall`, complete `spec_compliance`): PO/delivery rows or all mandatory spec fields matched cleanly (`amber/specialists.py`).",
+        "   - `0.90` (`schedule_risk`): Vendor-confirmed `eta` present in `submittals` and valid baseline float (`amber/specialists.py`).",
+        "   - `0.65` (`schedule_risk`): Vendor `eta` missing -- slack is computed from an unconfirmed `today + 7d` assumed return placeholder, explicitly marked `< HUMAN_BELOW (0.7)` to route to human review (`amber/specialists.py`).",
+        "   - `0.50`–`0.55` (`spec_compliance` incomplete, `bid_and_lead_time` lead-time gap `> 14d`, duplicate PO lines, orphan deliveries): Missing fields, conflicting lead times, or unmapped references (`amber/specialists.py`).",
+        "   - `<= 0.40` (`schedule_risk` missing activity/lead time, `amber/verifier.py` failure cap): Refuses to guess on missing inputs, or verifier detected failed citations / recomputation / evidence-span checks (`amber/verifier.py`).",
+        "2. **Why `0.65` Often Shows `1.00` Agreement on Synthetic Eval (Why Brier > `0.0`):**",
+        "   - In synthetic Day-0 scenarios, both `ground_truth.json` and `schedule_risk` apply the exact same `+7d` assumed-return formula when a vendor has not yet replied, so `0.65` predictions match Day-0 synthetic labels `100%` of the time (`|0.65 - 1.00| = 0.35`, raising Brier score).",
+        "   - In live deployment, an unconfirmed `+7d` return assumption carries genuine real-world schedule uncertainty (vendors frequently reply later), which is why Amber intentionally scores assumed-ETA risks below `HUMAN_BELOW = 0.7` rather than inflating them to `1.0` just to minimize synthetic Brier score.",
+        "   - Top-level `report['confidence']` uses the **conservative minimum** across items (`amber/agent.py`) rather than an average, guaranteeing one unconfirmed or verifier-flagged item drops the whole report below `0.7`.",
+        "",
+        "See [`docs/CONFIDENCE.md`](CONFIDENCE.md) for full line-by-line score assignments and routing rules.",
+        "",
+    ])
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+
+
 def main():
     ap = argparse.ArgumentParser(description="Run 20-scenario Amber Computer evaluation.")
     ap.add_argument("--seed-start", type=int, default=0)
@@ -372,6 +499,7 @@ def main():
     ap.add_argument("--load-offline", default="")
     ap.add_argument("--append-held-out", action="store_true")
     ap.add_argument("--live-note", default="")
+    ap.add_argument("--calibration-out", default="", help="Optional path to write calibration buckets and Brier report (e.g. docs/CALIBRATION.md)")
     ap.add_argument("--out", default=os.path.join(ROOT, "docs", "EVAL.md"))
     args = ap.parse_args()
     off, live = run_suite(
@@ -386,8 +514,12 @@ def main():
         append_held_out_eval_md(args.out, off, live, args.seed_start, args.seed_count, live_note=args.live_note)
     else:
         write_eval_md(args.out, off, live)
+    if args.calibration_out:
+        write_calibration_md(args.calibration_out, off, live, live_note=args.live_note)
+    off_cal = compute_calibration_metrics(off)
     print(f"Wrote {args.out}: offline={len(off)} scenarios, live={len(live)} scenarios, "
-          f"fabricated_citations={sum(r['fabricated_citations'] for r in off + live)}")
+          f"fabricated_citations={sum(r['fabricated_citations'] for r in off + live)}, "
+          f"offline_brier={off_cal['brier_score']}")
 
 
 if __name__ == "__main__":

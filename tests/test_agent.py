@@ -2822,6 +2822,39 @@ def test_audit_hash_chain_tamper_deletion_crash_and_cli(ws, monkeypatch):
     assert state.verify_action_chain()["ok"] is False
 
 
+def test_eval_calibration_buckets_and_brier_score(tmp_path):
+    import sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from scripts import eval as eval_mod
+
+    rows = [
+        {
+            "calibration_points": [
+                {"category": "schedule_risk", "confidence": 0.4, "correct": 0},   # sq=0.16
+                {"category": "schedule_risk", "confidence": 0.65, "correct": 1},  # sq=0.1225
+                {"category": "schedule_risk", "confidence": 0.85, "correct": 1},  # sq=0.0225
+                {"category": "shortage", "confidence": 0.95, "correct": 1},       # sq=0.0025
+            ]
+        }
+    ]
+    cal = eval_mod.compute_calibration_metrics(rows)
+    assert cal["total_predictions"] == 4
+    # (0.16 + 0.1225 + 0.0225 + 0.0025) / 4 = 0.076875 -> 0.0769
+    assert cal["brier_score"] == 0.0769
+    by_b = {b["bucket"]: b for b in cal["buckets"]}
+    assert by_b["[0.00, 0.50)"]["count"] == 1 and by_b["[0.00, 0.50)"]["observed_accuracy"] == 0.0
+    assert by_b["[0.50, 0.70)"]["count"] == 1 and by_b["[0.50, 0.70)"]["observed_accuracy"] == 1.0
+    assert by_b["[0.70, 0.90)"]["count"] == 1 and by_b["[0.70, 0.90)"]["avg_confidence"] == 0.85
+    assert by_b["[0.90, 1.00]"]["count"] == 1 and by_b["[0.90, 1.00]"]["avg_confidence"] == 0.95
+
+    out_md = tmp_path / "CAL.md"
+    eval_mod.write_calibration_md(str(out_md), rows, [])
+    txt = out_md.read_text(encoding="utf-8")
+    assert "Brier" in txt and "0.0769" in txt and "heuristic" in txt.lower()
+
+
 
 
 
