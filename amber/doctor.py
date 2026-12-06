@@ -44,7 +44,7 @@ def _check_dependencies() -> dict:
         status = "fail"
         detail = f"missing required: {', '.join(missing_req)}"
     elif missing_opt:
-        status = "warn"
+        status = "info"
         detail = f"all core deps installed; optional missing: {', '.join(missing_opt)}"
     else:
         status = "pass"
@@ -74,7 +74,7 @@ def _check_providers() -> dict:
         status = "pass"
     else:
         detail = "no live LLM key set (offline planner works; set GEMINI/ANTHROPIC/OPENAI key for live mode)"
-        status = "warn"
+        status = "info"
     return {
         "name": "providers",
         "status": status,
@@ -167,7 +167,7 @@ def run_doctor(work_dir: str | None = None) -> dict:
         _check_mcp_entrypoints(),
         _check_audit_chain(wd),
     ]
-    counts = {"pass": 0, "warn": 0, "fail": 0}
+    counts = {"pass": 0, "info": 0, "warn": 0, "fail": 0}
     for c in checks:
         st = c["status"]
         counts[st] = counts.get(st, 0) + 1
@@ -176,7 +176,7 @@ def run_doctor(work_dir: str | None = None) -> dict:
         "ok": counts["fail"] == 0,
         "status": overall,
         "counts": counts,
-        "summary": f"{len(checks)} checks: {counts['pass']} pass, {counts['warn']} warn, {counts['fail']} fail",
+        "summary": f"{len(checks)} checks: {counts['pass']} pass, {counts['info']} info, {counts['warn']} warn, {counts['fail']} fail",
         "checks": checks,
     }
 
