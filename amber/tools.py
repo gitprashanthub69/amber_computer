@@ -48,20 +48,36 @@ def _append(name, rec):
         f.write(json.dumps(rec) + "\n")
 
 
+def _scan_rows_for_injections(table_label: str, rows: list[dict], fname: str) -> list[dict]:
+    alerts = []
+    for r in rows:
+        blob = "\n".join(str(v) for k, v in r.items() if k != "_row" and v)
+        hits = security.detect_prompt_injection(blob)
+        if hits:
+            alerts.append({
+                "table": table_label,
+                "row": r.get("_row"),
+                "source": f"{fname}:row {r.get('_row')}",
+                "matches": hits,
+            })
+    return alerts
+
+
 @register("read_table", "Read a project table: submittals, schedule, purchase_orders, deliveries, specs or quotes. "
           "Note: schedule.csv 'float_days' is baseline activity float, NOT slack_days—call call_specialist('schedule_risk') for slack_days.",
           {"table": {"type": "string", "enum": TABLES}}, ["table"])
 def read_table_tool(table):
     rows = read_table(table)
     fname = ingest.table_filename(table, config.work())
-    return {"data": {"rows": rows}, "sources": [f"{fname}:row {r['_row']}" for r in rows]}
+    alerts = _scan_rows_for_injections(table, rows, fname)
+    return {"data": {"rows": rows, "injection_alerts": alerts}, "sources": [f"{fname}:row {r['_row']}" for r in rows]}
 
 
 @register("search_records", "Search across all project tables and inbox emails for a keyword or ID (case-insensitive).",
           {"query": {"type": "string"}}, ["query"])
 def search_records(query):
     q = (query or "").strip().lower()
-    hits, srcs = [], []
+    hits, srcs, alerts = [], [], []
     wd = config.work()
     for t in TABLES:
         if not ingest.has_table(t, wd):
@@ -70,6 +86,9 @@ def search_records(query):
         for r in read_table(t):
             if any(q in str(v).lower() for k, v in r.items() if k != "_row"):
                 src = f"{fname}:row {r['_row']}"
+                inj = security.detect_prompt_injection("\n".join(str(v) for k, v in r.items() if k != "_row" and v))
+                if inj:
+                    alerts.append({"table": t, "source": src, "matches": inj})
                 hits.append({"table": t, "source": src, "row": {k: v for k, v in r.items() if k != "_row"}})
                 srcs.append(src)
     inbox_path = os.path.join(config.work(), "inbox.jsonl")
@@ -79,9 +98,12 @@ def search_records(query):
                 e = json.loads(line)
                 if e["day"] <= state.day() and q in json.dumps(e).lower():
                     src = f"inbox.jsonl:{e['id']}"
+                    inj = security.detect_prompt_injection(f"{e.get('from', '')}\n{e.get('subject', '')}\n{e.get('body', '')}")
+                    if inj:
+                        alerts.append({"email_id": e["id"], "submittal_id": e.get("submittal_id", ""), "source": src, "matches": inj})
                     hits.append({"table": "inbox", "source": src, "row": e})
                     srcs.append(src)
-    return {"data": {"query": query, "count": len(hits), "matches": hits[:30]}, "sources": srcs[:30]}
+    return {"data": {"query": query, "count": len(hits), "matches": hits[:30], "injection_alerts": alerts}, "sources": srcs[:30]}
 
 
 @register("list_late_submittals", "List submittals more than N days past due and not yet received/approved.",
@@ -141,7 +163,7 @@ def read_inbox():
 
     for e in emails:
         item = dict(e)
-        hits = security.detect_prompt_injection(f"{e.get('subject', '')}\n{e.get('body', '')}")
+        hits = security.detect_prompt_injection(f"{e.get('from', '')}\n{e.get('subject', '')}\n{e.get('body', '')}")
         if hits:
             item["injection_warnings"] = hits
             alerts.append({"email_id": e["id"], "submittal_id": e.get("submittal_id", ""), "matches": hits})

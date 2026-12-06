@@ -414,11 +414,11 @@ class Agent:
                         oos_escalations += 1
                     elif not any(f"possible prompt injection in {al['email_id']}" in h for h in needs_human):
                         needs_human.append(msg)
-            elif a["tool"] == "read_document" and isinstance(a.get("result"), dict):
+            elif a["tool"] in ("read_document", "read_table", "search_records") and isinstance(a.get("result"), dict):
                 for al in a["result"].get("injection_alerts") or []:
                     if al not in security_alerts:
                         security_alerts.append(al)
-                    src_tag = al.get("source") or al.get("document", "")
+                    src_tag = al.get("source") or al.get("document") or al.get("email_id") or al.get("table", "")
                     msg = f"possible prompt injection in {src_tag}: matched {', '.join(al.get('matches', []))}"
                     if not any(f"possible prompt injection in {src_tag}" in h for h in needs_human):
                         needs_human.append(msg)

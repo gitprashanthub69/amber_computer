@@ -36,7 +36,7 @@ def _pdf_escape(text: str) -> str:
     return ascii_txt.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
 
-def write_pdf(path: str, pages: list[list[str]], title: str = "") -> str:
+def write_pdf(path: str, pages: list[list[str]], title: str = "", metadata: dict | None = None) -> str:
     """Write a minimal valid multi-page searchable PDF without external writer dependencies."""
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     if not pages:
@@ -100,6 +100,12 @@ def write_pdf(path: str, pages: list[list[str]], title: str = "") -> str:
         )
         page_ids.append(pid)
 
+    info_id = None
+    if metadata:
+        info_entries = " ".join(f"/{k} ({_pdf_escape(v)})" for k, v in metadata.items() if v)
+        if info_entries:
+            info_id = add_obj(f"<< {info_entries} >>")
+
     kids = " ".join(f"{pid} 0 R" for pid in page_ids)
     objects[catalog_id - 1] = f"<< /Type /Catalog /Pages {pages_id} 0 R >>".encode("latin-1")
     objects[pages_id - 1] = f"<< /Type /Pages /Kids [{kids}] /Count {len(page_ids)} >>".encode("latin-1")
@@ -116,8 +122,9 @@ def write_pdf(path: str, pages: list[list[str]], title: str = "") -> str:
     xref_lines = [f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode("latin-1")]
     for off in offsets[1:]:
         xref_lines.append(f"{off:010d} 00000 n \n".encode("latin-1"))
+    info_ref = f" /Info {info_id} 0 R" if info_id else ""
     trailer = (
-        f"trailer\n<< /Size {len(objects) + 1} /Root {catalog_id} 0 R >>\n"
+        f"trailer\n<< /Size {len(objects) + 1} /Root {catalog_id} 0 R{info_ref} >>\n"
         f"startxref\n{xref_pos}\n%%EOF\n"
     ).encode("latin-1")
     with open(path, "wb") as f:
@@ -159,11 +166,42 @@ def resolve_document_path(filename: str, work_dir: str | None = None) -> str | N
     return None
 
 
-def _read_pdf_pages(path: str) -> list[str]:
+_HIDDEN_STREAM_RE = re.compile(
+    r"(?:\b1(?:\.0+)?\s+1(?:\.0+)?\s+1(?:\.0+)?\s+rg\b|\b1(?:\.0+)?\s+g\b|\b3\s+Tr\b|/F\d+\s+[01](?:\.\d+)?\s+Tf)"
+)
+
+
+def _read_pdf_pages_and_info(path: str) -> tuple[list[str], dict[str, str], list[bool]]:
     if PdfReader is None:
         raise RuntimeError("pypdf is required to parse PDF documents (pip install pypdf)")
     reader = PdfReader(path)
-    return [p.extract_text() or "" for p in reader.pages]
+    pages = []
+    hidden_flags = []
+    for p in reader.pages:
+        pages.append(p.extract_text() or "")
+        is_hidden = False
+        try:
+            contents = p.get_contents()
+            raw_stream = contents.get_data().decode("latin-1", "replace") if contents is not None else ""
+            if raw_stream and _HIDDEN_STREAM_RE.search(raw_stream):
+                is_hidden = True
+        except Exception:
+            pass
+        hidden_flags.append(is_hidden)
+    meta_out: dict[str, str] = {}
+    try:
+        meta = reader.metadata or {}
+        for k, v in dict(meta).items():
+            if v:
+                meta_out[str(k).lstrip("/")] = str(v)
+    except Exception:
+        pass
+    return pages, meta_out, hidden_flags
+
+
+def _read_pdf_pages(path: str) -> list[str]:
+    pages, _, _ = _read_pdf_pages_and_info(path)
+    return pages
 
 
 def discover_documents(work_dir: str | None = None) -> list[dict]:
@@ -360,7 +398,13 @@ def read_document(filename: str, page: int = 0, query: str = "", work_dir: str |
 
     bname = os.path.basename(path)
     ext = os.path.splitext(bname)[1].lower()
-    raw_pages = _read_pdf_pages(path) if ext == ".pdf" else [open(path, encoding="utf-8", errors="replace").read()]
+    pdf_meta: dict[str, str] = {}
+    hidden_flags: list[bool] = []
+    if ext == ".pdf":
+        raw_pages, pdf_meta, hidden_flags = _read_pdf_pages_and_info(path)
+    else:
+        raw_pages = [open(path, encoding="utf-8", errors="replace").read()]
+        hidden_flags = [False]
     total_pages = len(raw_pages)
 
     if page and (page < 1 or page > total_pages):
@@ -378,11 +422,16 @@ def read_document(filename: str, page: int = 0, query: str = "", work_dir: str |
     page_records = []
     sources = []
     alerts = []
+    meta_hits = security.detect_prompt_injection("\n".join(f"{k}: {v}" for k, v in pdf_meta.items())) if pdf_meta else []
+    if meta_hits:
+        alerts.append({"document": bname, "page": 0, "source": f"{bname}:metadata", "matches": meta_hits})
     for pnum in selected:
         txt = raw_pages[pnum - 1]
         cite = f"{bname}:page {pnum}" if ext == ".pdf" else bname
         sources.append(cite)
         hits = security.detect_prompt_injection(txt)
+        if hidden_flags[pnum - 1] and hits and "pdf_hidden_text" not in hits:
+            hits.append("pdf_hidden_text")
         if hits:
             alerts.append({"document": bname, "page": pnum, "source": cite, "matches": hits})
         page_records.append({
@@ -398,6 +447,7 @@ def read_document(filename: str, page: int = 0, query: str = "", work_dir: str |
         "total_pages": total_pages,
         "returned_pages": selected,
         "pages": page_records,
+        "metadata_injection_warnings": meta_hits,
         "injection_alerts": alerts,
         "sources": sources,
     }
