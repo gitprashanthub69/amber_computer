@@ -325,11 +325,17 @@ def _check_numbers(item: dict, category: str, base: dict, work_dir: str | None =
 
 
 _APPROVAL_REQ_RE = re.compile(r"\b(?:pending|awaiting|for)\s+(?:my|your|user|human)?\s*approval\b", re.I)
-_EMPTY_APPROVAL_OK_RE = re.compile(r"\b(?:no\s+(?:unresponsive|vendor|email|notice|action)|0\s+(?:email|notice|vendor)|none\b)", re.I)
+_EMPTY_APPROVAL_OK_RE = re.compile(
+    r"\b(?:no\s+(?:unresponsive|non[- ]?responsive|unreplied|vendor|email|notice|action|overdue)\w*|0\s+(?:emails?|notices?|vendors?|drafts?)\b|none\b)",
+    re.I,
+)
 _NEXT_DAYS_RE = re.compile(r"\bwithin\s+(?:the\s+)?next\s+(\d+)\s+(days?|weeks?)\b|\bnext\s+(\d+)\s+(days?|weeks?)\b", re.I)
 _LAST_DAYS_RE = re.compile(r"\b(?:within|in)\s+(?:the\s+)?(?:last|past)\s+\d+\s+(?:days?|weeks?)\b", re.I)
 _NO_DELIVERY_GOAL_RE = re.compile(r"\b(?:no\s+deliver(?:y|ies)|without\s+(?:a\s+)?deliver(?:y|ies)|undelivered|not\s+(?:yet\s+)?delivered)\b", re.I)
-_PARTIAL_OPEN_GOAL_RE = re.compile(r"\b(?:partial(?:ly)?\s+deliver|incomplete\s+deliver|outstanding\s+deliver|open\s+deliver)\b", re.I)
+_PARTIAL_OPEN_GOAL_RE = re.compile(
+    r"\b(?:partial(?:ly)?\s+deliver\w*|incomplete\s+deliver\w*|outstanding\s+deliver\w*|open\s+deliver\w*|partial\s+shipment\w*)\b",
+    re.I,
+)
 _UNREPLIED_GOAL_RE = re.compile(r"\b(?:not\s+replied|haven't\s+replied|have\s+not\s+replied|unreplied|no\s+reply)\b", re.I)
 _APPROVED_SUB_GOAL_RE = re.compile(r"\bapproved\s+submittals?\b|\bsubmittals?\s+marked\s+(?:as\s+)?['\"]?approved['\"]?\b", re.I)
 
@@ -374,7 +380,8 @@ def _semantic_check_approval(goal: str, summary: str, report: dict) -> tuple[lis
         except Exception:
             pass
 
-    claims_drafted = bool(re.search(r"\b(drafted|prepared|queued)\b", summary, re.I)) and bool(_APPROVAL_REQ_RE.search(summary))
+    empty_ok = bool(_EMPTY_APPROVAL_OK_RE.search(summary))
+    claims_drafted = bool(re.search(r"\b(drafted|prepared|queued)\b", summary, re.I)) and bool(_APPROVAL_REQ_RE.search(summary)) and not empty_ok
     # Active pending count vs explicit count claimed in summary
     m_cnt = re.search(r"\b(\d+)\s+(?:[a-z-]+\s+){0,3}emails?\s+(?:are\s+)?(?:pending|awaiting|queued\s+for)\s+(?:your|my|human)?\s*approval\b", summary, re.I)
     if m_cnt and int(m_cnt.group(1)) != len(pend) and int(m_cnt.group(1)) != sent_job:
@@ -403,7 +410,7 @@ def _semantic_check_approval(goal: str, summary: str, report: dict) -> tuple[lis
                 "item": "pending_approvals",
                 "reason": f"{len(send_rejected)} send_email action(s) were rejected; pending_approvals is empty",
             })
-        elif has_draft_act or claims_drafted or (not _EMPTY_APPROVAL_OK_RE.search(summary) and not send_rejected):
+        elif has_draft_act or claims_drafted or (not empty_ok and not send_rejected):
             errs.append({
                 "scope": "goal_semantics",
                 "item": "pending_approvals",
