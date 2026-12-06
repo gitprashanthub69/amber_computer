@@ -2,7 +2,8 @@
 
 [![Tests](https://github.com/gitprashanthub69/amber_computer/actions/workflows/tests.yml/badge.svg)](https://github.com/gitprashanthub69/amber_computer/actions/workflows/tests.yml)
 
-**Amber Computer** is a general-purpose, restart-safe construction procurement agent built for **Track 1 (Amber General Intelligence)** of the Kaya AI Grand Challenge. Give it a plain-English procurement job—chasing overdue submittals across weeks, reconciling site deliveries against purchase orders, or resolving conflicting vendor bids and technical specifications—and it plans multi-step workflows from tool descriptions, orchestrates specialist agents, guards every irreversible action behind human approval, verifies all citations and recomputed numbers before returning, defends against prompt injection in vendor emails, and resumes seamlessly across crashes and simulated days without ever repeating a side effect.
+General-purpose, restart-safe construction procurement agent built for **Track 1 (Amber General Intelligence)** of the Kaya AI Grand Challenge.
+Plans multi-step jobs in plain English, pauses every irreversible action for human approval, defends against prompt injection, verifies every citation against source files, and resumes cleanly across crashes and days.
 
 ## Submission
 
@@ -10,9 +11,42 @@
 - **Demo video:** TBD *(add your recorded `<= 5:00` video link here)*
 - **Pitch Deck:** [docs/Amber_Computer_Pitch.pptx](docs/Amber_Computer_Pitch.pptx)
 - **Output Schema Contract (`1.0`):** [docs/OUTPUT_SCHEMA.md](docs/OUTPUT_SCHEMA.md) · [docs/report.schema.json](docs/report.schema.json)
-- **Confidence Calibration & Brief Ranking:** [docs/CONFIDENCE.md](docs/CONFIDENCE.md)
-- **Changelog & Roadmap:** [CHANGELOG.md](CHANGELOG.md) · [docs/ROADMAP.md](docs/ROADMAP.md)
-- **Verified Outputs & Benchmarks:** [outputs/examples/](outputs/examples/) · [outputs/unseen/](outputs/unseen/) · [docs/EVAL.md](docs/EVAL.md) · [docs/CONSISTENCY.md](docs/CONSISTENCY.md) · [docs/ROBUSTNESS.md](docs/ROBUSTNESS.md) · [docs/VERIFICATION.md](docs/VERIFICATION.md)
+- **Confidence, Verification & Roadmap:** [docs/CONFIDENCE.md](docs/CONFIDENCE.md) · [docs/VERIFICATION.md](docs/VERIFICATION.md) · [docs/ROADMAP.md](docs/ROADMAP.md) · [CHANGELOG.md](CHANGELOG.md)
+- **Verified Outputs & Benchmarks:** [outputs/examples/](outputs/examples/) · [outputs/unseen/](outputs/unseen/) · [docs/EVAL.md](docs/EVAL.md) · [docs/CONSISTENCY.md](docs/CONSISTENCY.md) · [docs/ROBUSTNESS.md](docs/ROBUSTNESS.md)
+
+## Quickstart (no API key needed)
+
+```bash
+pip install -r requirements.txt
+pip install -e .
+python -m amber demo
+```
+
+## Live-Mode Setup (Optional, for `--planner llm`)
+
+### Windows (`cmd.exe` or PowerShell)
+```bat
+git clone https://github.com/gitprashanthub69/amber_computer.git
+cd amber_computer
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\pip install -e .
+copy .env.example .env
+```
+
+### Linux / macOS
+```bash
+git clone https://github.com/gitprashanthub69/amber_computer.git
+cd amber_computer
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+pip install -e .
+cp .env.example .env
+```
+
+Add **one** API key in `.env` for live `--planner llm` mode (`.env` is git-ignored):
+- **Google Gemini (tested live)**: `GEMINI_API_KEY=...` (default `gemini-3.5-flash-lite`)
+- **Optional**: `ANTHROPIC_API_KEY=...` (`claude-sonnet-4-5`), `OPENAI_API_KEY=...` (`gpt-4o-mini`), or `AMBER_PROVIDER=ollama` (`qwen2.5:7b`)
 
 ## Architecture
 
@@ -34,30 +68,6 @@ flowchart LR
 - **Logs every action & specialist call**: Every read, specialist call, plan update, email decision (approver identity + comment), retry note, and verifier check is stored in SQLite `actions` (`python -m amber.cli log JOB` or MCP `action_log`).
 - **Keeps own state across days & restarts**: `jobs`, `plan_steps`, `actions`, and simulated clock live in SQLite (`amber/state.py`). Side effects use deterministic identity keys (`to + submittal_id + round`), preventing duplicate sends across crashes, replays, or retries (`Agent.run` auto-retries approved-but-failed actions on resume).
 - **Trust & Verification**: `amber/verifier.py` checks every cited `file:row` / `inbox.jsonl:id` and recomputes numbers (`slack_days`, `short_by`, `ordered`/`received`, quoted kAIC/lead days) directly from CSVs; `amber/security.py` wraps external data in `<<<UNTRUSTED_DATA>>>` markers and flags instruction-like vendor emails.
-
-## Quick Setup (Under 5 Commands)
-
-### Windows (`cmd.exe` or PowerShell)
-```bat
-git clone https://github.com/gitprashanthub69/amber_computer.git
-cd amber_computer
-python -m venv .venv
-.venv\Scripts\pip install -r requirements.txt
-copy .env.example .env
-```
-
-### Linux / macOS
-```bash
-git clone https://github.com/gitprashanthub69/amber_computer.git
-cd amber_computer
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env
-```
-
-Add **one** API key in `.env` for live `--planner llm` mode (`.env` is git-ignored):
-- **Google Gemini (tested live)**: `GEMINI_API_KEY=...` (default `gemini-3.5-flash-lite`)
-- **Optional**: `ANTHROPIC_API_KEY=...` (`claude-sonnet-4-5`), `OPENAI_API_KEY=...` (`gpt-4o-mini`), or `AMBER_PROVIDER=ollama` (`qwen2.5:7b`)
 
 ## How to Run
 
@@ -197,7 +207,8 @@ amber_computer/
 │   └── unseen/          # Saved reports & logs from the 4 unseen LLM jobs
 ├── scripts/
 │   └── eval.py          # Dev (0..19) & held-out (20..39) precision/recall evaluation harness
-├── tests/               # 48 automated tests + tests/foreign_data/ hand-written foreign registers
+├── .github/workflows/tests.yml  # CI running offline test suite on Python 3.12 (no secrets required)
+├── tests/               # 53 automated tests + tests/foreign_data/ hand-written foreign registers
 ├── CHANGELOG.md
 ├── mcp_server.py        # FastMCP stdio server exposing 8 structured JSON tools
 ├── pyproject.toml       # Editable package & console script (`amber`) metadata
