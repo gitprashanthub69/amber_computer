@@ -61,10 +61,31 @@ def historical_lead_time(vendor: str, category: str = "") -> dict:
     return specialists.historical_lead_time(vendor=vendor, category=category)
 
 
+@mcp.tool()
+def what_if_schedule(
+    submittal_id: str = "",
+    activity_id: str = "",
+    slip_days: int = 0,
+    lead_time_days: int | None = None,
+    activity_slip_days: int = 0,
+    use_working_days: bool = False,
+) -> dict:
+    """Pure read-only what-if schedule simulation: evaluate before/after float and newly RED transitions."""
+    _ensure_ready()
+    return specialists.what_if_schedule({
+        "submittal_id": submittal_id,
+        "activity_id": activity_id,
+        "slip_days": int(slip_days or 0),
+        "lead_time_days": int(lead_time_days) if lead_time_days is not None else None,
+        "activity_slip_days": int(activity_slip_days or 0),
+        "use_working_days": bool(use_working_days),
+    })
+
+
 def main():
     """Start Amber Specialists FastMCP stdio server and exit cleanly on KeyboardInterrupt."""
     _ensure_ready()
-    print("Amber Specialists MCP server ready (stdio, 5 tools); waiting for client", file=sys.stderr, flush=True)
+    print("Amber Specialists MCP server ready (stdio, 6 tools); waiting for client", file=sys.stderr, flush=True)
     try:
         mcp.run()
     except KeyboardInterrupt:

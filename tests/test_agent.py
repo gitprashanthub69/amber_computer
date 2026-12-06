@@ -2111,7 +2111,7 @@ def test_specialist_mcp_server_and_client_routing(ws, monkeypatch):
         check=False,
     )
     assert p.returncode == 0
-    assert "Amber Specialists MCP server ready (stdio, 5 tools); waiting for client" in p.stderr
+    assert "Amber Specialists MCP server ready (stdio, 6 tools); waiting for client" in p.stderr
 
     # 2. Route Agent specialist calls through specialists_mcp.py via AMBER_SPECIALISTS_MCP=1
     monkeypatch.setenv("AMBER_SPECIALISTS_MCP", "1")
@@ -2128,7 +2128,7 @@ def test_specialist_mcp_server_and_client_routing(ws, monkeypatch):
                 await sess.initialize()
                 t = await sess.list_tools()
                 assert {x.name for x in t.tools} == {
-                    "schedule_risk", "delivery_shortfall", "spec_compliance", "bid_and_lead_time", "historical_lead_time"
+                    "schedule_risk", "delivery_shortfall", "spec_compliance", "bid_and_lead_time", "historical_lead_time", "what_if_schedule"
                 }
 
     asyncio.run(check_sp_mcp())

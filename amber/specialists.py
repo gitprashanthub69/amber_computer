@@ -434,6 +434,157 @@ def bid_and_lead_time(p):
     return {"specialist": "bid_and_lead_time", "items": items}
 
 
+def what_if_schedule(p):
+    """Pure read-only deterministic sensitivity simulator: project submittal slip, lead-time change, or activity slip."""
+    today = state.day()
+    wd = config.work()
+    sub_file = ingest.table_filename("submittals", wd)
+    sched_file = ingest.table_filename("schedule", wd)
+    sub_rows = read_table("submittals")
+    subs = {r["submittal_id"]: r for r in sub_rows}
+    acts = {r["activity_id"]: r for r in read_table("schedule")}
+
+    slip_days = int(p.get("slip_days") if p.get("slip_days") is not None else (p.get("slip") or 0))
+    act_slip_days = int(p.get("activity_slip_days") or 0)
+    lead_override = p.get("lead_time_days")
+    lead_override = int(lead_override) if lead_override is not None and str(lead_override).strip() != "" else None
+    use_wd = bool(p.get("use_working_days"))
+
+    target_act = str(p.get("activity_id") or "").strip().upper()
+    sids = list(p.get("submittal_ids") or [])
+    if p.get("submittal_id"):
+        sid_one = str(p["submittal_id"]).strip().upper()
+        if sid_one and sid_one not in sids:
+            sids.append(sid_one)
+    if not sids and target_act:
+        sids = [r["submittal_id"] for r in sub_rows if str(r.get("activity_id") or "").strip().upper() == target_act]
+    if not sids:
+        pkg = (p.get("package_id") or "").strip().lower()
+        if pkg:
+            sids = [r["submittal_id"] for r in sub_rows if pkg in (r.get("package") or "").lower()]
+        else:
+            sids = [r["submittal_id"] for r in sub_rows if not ingest.is_closed_submittal_status(r.get("status", ""))]
+
+    def _calc(ret_day: int, rev_d: int, ld_d: int, need_day: int, flt_val: int | None) -> dict:
+        arr = ret_day + rev_d + ld_d
+        cal_sl = need_day - arr
+        w_sl, hols = config.working_days_between(config.date_of(arr), config.date_of(need_day))
+        sl = w_sl if use_wd else cal_sl
+        if flt_val is not None:
+            lvl = "ok" if sl >= 0 else ("consumes_float" if -sl <= flt_val else "delays_activity")
+            fleft = flt_val if sl >= 0 else (flt_val + sl)
+        else:
+            lvl = "ok" if sl >= 0 else "float_unknown"
+            fleft = None
+        return {
+            "level": lvl,
+            "slack_days": sl,
+            "cal_slack_days": cal_sl,
+            "working_slack_days": w_sl,
+            "holidays_skipped": hols,
+            "float_left_days": fleft,
+            "arrive_date": config.date_of(arr).isoformat(),
+            "needed_on_site": config.date_of(need_day).isoformat(),
+            "lead_time_days": ld_d,
+        }
+
+    items = []
+    all_srcs = []
+    for sid in sids:
+        s = subs.get(sid)
+        if not s:
+            items.append({
+                "submittal_id": sid, "before": {"level": "unknown"}, "after": {"level": "unknown"},
+                "turned_red": False, "turned_amber": False, "worsened": False,
+                "confidence": 0.0, "needs_human": True, "sources": [], "why": "submittal not found",
+            })
+            continue
+        a = acts.get(s.get("activity_id", ""))
+        src = [f"{sub_file}:row {s['_row']}"] + ([f"{sched_file}:row {a['_row']}"] if a else [])
+        all_srcs.extend(src)
+        raw_lt = str(s.get("lead_time_days") or "").strip()
+        if not a or not a.get("needed_on_site") or ((not raw_lt or not re.match(r"^\d+$", raw_lt)) and lead_override is None):
+            items.append({
+                "submittal_id": sid, "package": s["package"], "activity_id": s.get("activity_id", ""),
+                "before": {"level": "unknown", "slack_days": None, "float_left_days": None},
+                "after": {"level": "unknown", "slack_days": None, "float_left_days": None},
+                "turned_red": False, "turned_amber": False, "worsened": False,
+                "confidence": 0.4, "needs_human": True, "sources": src,
+                "why": "lead time, schedule activity, or needed_on_site date missing; not estimating",
+            })
+            continue
+        has_eta = bool(s.get("eta"))
+        base_ret = config.day_of(s["eta"]) if has_eta else today + 7
+        raw_rev = str(s.get("review_days") or "").strip()
+        rev_days = int(raw_rev) if raw_rev.isdigit() else 0
+        base_lt = int(raw_lt) if re.match(r"^\d+$", raw_lt) else int(lead_override or 0)
+        new_lt = int(lead_override) if lead_override is not None else base_lt
+        base_need = config.day_of(a["needed_on_site"])
+        new_need = base_need - act_slip_days
+        raw_flt = str(a.get("float_days") or "").strip()
+        flt = int(raw_flt) if re.match(r"^-?\d+$", raw_flt) else None
+
+        before = _calc(base_ret, rev_days, base_lt, base_need, flt)
+        after = _calc(base_ret + slip_days, rev_days, new_lt, new_need, flt)
+        turned_red = before["level"] != "delays_activity" and after["level"] == "delays_activity"
+        turned_amber = before["level"] == "ok" and after["level"] == "consumes_float"
+        worsened = _LEVEL_RANK.get(after["level"], 9) < _LEVEL_RANK.get(before["level"], 9)
+        conf = 0.9 if has_eta else 0.65
+        if flt is None and after["level"] != "ok":
+            conf = 0.45
+        items.append({
+            "submittal_id": sid,
+            "package": s["package"],
+            "vendor": s.get("vendor", ""),
+            "activity_id": a["activity_id"],
+            "activity_baseline_float_days": flt,
+            "before": before,
+            "after": after,
+            "delta_slack_days": after["slack_days"] - before["slack_days"],
+            "turned_red": turned_red,
+            "turned_amber": turned_amber,
+            "worsened": worsened,
+            "confidence": conf,
+            "needs_human": conf < HUMAN_BELOW or turned_red,
+            "sources": src,
+            "why": f"{sid} ({s['package']}): {before['level']} ({before['slack_days']}d slack, float_left={before['float_left_days']}) -> "
+                   f"{after['level']} ({after['slack_days']}d slack, float_left={after['float_left_days']})",
+        })
+
+    items.sort(key=lambda it: (
+        0 if it.get("turned_red") else (1 if it.get("turned_amber") else 2),
+        _LEVEL_RANK.get((it.get("after") or {}).get("level"), 9),
+        (it.get("after") or {}).get("slack_days") if isinstance((it.get("after") or {}).get("slack_days"), (int, float)) else 999999,
+    ))
+    newly_red = [it["submittal_id"] for it in items if it.get("turned_red")]
+    newly_amber = [it["submittal_id"] for it in items if it.get("turned_amber")]
+    before_red = sum(1 for it in items if (it.get("before") or {}).get("level") == "delays_activity")
+    after_red = sum(1 for it in items if (it.get("after") or {}).get("level") == "delays_activity")
+    confs = [it["confidence"] for it in items if isinstance(it.get("confidence"), (int, float))]
+    return {
+        "specialist": "what_if_schedule",
+        "scenario": {
+            "submittal_ids": sids if len(sids) <= 10 else sids[:10],
+            "activity_id": target_act or None,
+            "slip_days": slip_days,
+            "lead_time_days": lead_override,
+            "activity_slip_days": act_slip_days,
+            "use_working_days": use_wd,
+        },
+        "evaluated_count": len(items),
+        "before_red_count": before_red,
+        "after_red_count": after_red,
+        "newly_red": newly_red,
+        "newly_amber": newly_amber,
+        "summary": f"Simulated {len(items)} item(s): RED {before_red} -> {after_red}"
+                   + (f"; newly RED: {', '.join(newly_red)}" if newly_red else "; 0 new RED transitions")
+                   + (f"; newly AMBER: {', '.join(newly_amber)}" if newly_amber else ""),
+        "confidence": round(min(confs), 2) if confs else 0.9,
+        "sources": list(dict.fromkeys(all_srcs)),
+        "items": items,
+    }
+
+
 SPECIALISTS = {
     "schedule_risk": {"fn": schedule_risk, "takes": {"submittal_ids": "list[str] (optional; omit or pass {} to evaluate ALL open submittals)", "package_id": "str (optional)", "use_working_days": "bool (optional)"},
                       "returns": "ranked items[{submittal_id, level (delays_activity|consumes_float|unknown|ok), slack_days (float remaining vs needed_on_site; negative means late), working_slack_days, activity_baseline_float_days, history_sample_size, confidence, needs_human, sources}]"},
@@ -443,4 +594,7 @@ SPECIALISTS = {
                         "returns": "items[{quote_id, vendor, overall_status, deviations, missing, confidence, sources}]"},
     "bid_and_lead_time": {"fn": bid_and_lead_time, "takes": {"package_id": "str", "budget_usd": "int (optional)"},
                           "returns": "items[{quote_id, vendor, commercial_rank, price_usd, lead_time_range_days, lead_time_conflict, confidence, sources}]"},
+    "what_if_schedule": {"fn": what_if_schedule,
+                         "takes": {"submittal_id": "str (optional)", "activity_id": "str (optional)", "slip_days": "int (optional)", "lead_time_days": "int (optional)", "activity_slip_days": "int (optional)"},
+                         "returns": "before/after levels, slack_days, float_left_days, newly_red[], newly_amber[], sources[]"},
 }

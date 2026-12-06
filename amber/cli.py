@@ -1,7 +1,7 @@
-"""CLI: python -m amber demo | reset | jobs | run "goal" [--day N] [--inbox-dir PATH] | import-inbox PATH | status JOB | plan JOB | approvals | ui | approvals-ui | pending | approve ID | reject ID | advance N | log JOB | verify-log [--job N]"""
+"""CLI: python -m amber demo | reset | jobs | run "goal" [--day N] [--inbox-dir PATH] | import-inbox PATH | whatif [SUB/ACT] --slip N | status JOB | plan JOB | approvals | ui | approvals-ui | pending | approve ID | reject ID | advance N | log JOB | verify-log [--job N]"""
 import argparse, json
 from functools import partial
-from . import approvals, dataset, demo, events, inbox_import, render, state
+from . import approvals, dataset, demo, events, inbox_import, render, specialists, state
 from .agent import Agent, export_log, make_planner
 
 
@@ -55,6 +55,15 @@ def main():
     imp.add_argument("--day", type=int, default=None)
     imp.add_argument("--replace", action="store_true")
     imp.add_argument("--json", action="store_true")
+    wi = sub.add_parser("whatif", help="Simulate schedule impact of submittal/activity slip or lead-time change")
+    wi.add_argument("target", nargs="?", default="", help="Optional submittal ID (SUB-...) or activity ID (ACT-...)")
+    wi.add_argument("--submittal", default="")
+    wi.add_argument("--activity", default="")
+    wi.add_argument("--slip", type=int, default=0, help="Submittal delay in days")
+    wi.add_argument("--lead-time", type=int, default=None, help="Override vendor lead_time_days")
+    wi.add_argument("--activity-slip", type=int, default=0, help="Pull activity needed_on_site earlier by N days")
+    wi.add_argument("--working-days", action="store_true")
+    wi.add_argument("--json", action="store_true")
     a = ap.parse_args()
     if a.cmd == "demo":
         demo.run_demo(planner=a.planner, data_dir=a.data_dir, messy=a.messy, out_dir=a.out_dir)
@@ -132,6 +141,29 @@ def main():
         else:
             print(f"Imported {res['imported']} email(s) (skipped dupes={res['skipped_duplicates']}, "
                   f"PDFs={len(res['extracted_pdfs'])}, warnings={len(res['warnings'])})")
+    elif a.cmd == "whatif":
+        tgt = (a.target or "").strip().upper()
+        sid = a.submittal or (tgt if tgt.startswith("SUB-") else "")
+        aid = a.activity or (tgt if tgt.startswith("ACT-") else "")
+        res = specialists.what_if_schedule({
+            "submittal_id": sid,
+            "activity_id": aid,
+            "slip_days": a.slip,
+            "lead_time_days": a.lead_time,
+            "activity_slip_days": a.activity_slip,
+            "use_working_days": a.working_days,
+        })
+        if a.json:
+            print(json.dumps(res, indent=1))
+        else:
+            print(res["summary"])
+            for it in res["items"][:15]:
+                b, af = it["before"], it["after"]
+                tag = " [NEW RED]" if it["turned_red"] else (" [NEW AMBER]" if it["turned_amber"] else "")
+                print(
+                    f"  {it['submittal_id']:<8} {b.get('level')}(slack={b.get('slack_days')}, float_left={b.get('float_left_days')}) -> "
+                    f"{af.get('level')}(slack={af.get('slack_days')}, float_left={af.get('float_left_days')}){tag}"
+                )
 
 
 if __name__ == "__main__":

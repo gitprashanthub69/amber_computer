@@ -464,6 +464,14 @@ _HTML_TEMPLATE = """<!doctype html>
     <button class="preset-btn" onclick="fillGoal('Evaluate the 480V switchgear vendor quotes against project specs and schedule, catch any specialist conflicts, and recommend who to award or clarify')">Track 1.2 Switchgear quotes</button>
     <button class="preset-btn" onclick="fillGoal('Check deliveries against purchase orders and tell vendors about shortages')">Delivery reconciliation</button>
   </div>
+  <div class="presets" style="margin-top:6px;padding-top:6px;border-top:1px dashed var(--line)">
+    <span class="meta-line">What-If Simulator:</span>
+    <input type="text" id="wi-sub" placeholder="SUB-004 (or blank=all)" style="width:150px;padding:4px 8px;font-size:12px">
+    <input type="number" id="wi-slip" value="10" min="-60" max="180" title="Slip days" style="width:82px;padding:4px 8px;font-size:12px">
+    <input type="number" id="wi-lead" placeholder="Lead d" min="1" max="365" title="Override lead_time_days" style="width:86px;padding:4px 8px;font-size:12px">
+    <button type="button" class="preset-btn" onclick="runWhatIf()">Simulate What-If</button>
+    <span id="wi-summary" class="meta-line"></span>
+  </div>
 </section>
 
 <main class="layout">
@@ -792,6 +800,37 @@ function renderPending() {
   </div>`).join('');
 }
 
+async function runWhatIf() {
+  const rawId = document.getElementById('wi-sub').value.trim().toUpperCase();
+  const slip = parseInt(document.getElementById('wi-slip').value || '0', 10) || 0;
+  const leadRaw = document.getElementById('wi-lead').value.trim();
+  const payload = {
+    submittal_id: rawId.startsWith('ACT-') ? '' : rawId,
+    activity_id: rawId.startsWith('ACT-') ? rawId : '',
+    slip_days: slip,
+  };
+  if (leadRaw) payload.lead_time_days = parseInt(leadRaw, 10);
+  const res = await api('/api/whatif', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) { alert(res.error || 'What-If failed'); return; }
+  const wi = res.result;
+  document.getElementById('wi-summary').textContent = wi.summary || '';
+  const el = document.getElementById('inspector');
+  const rows = (wi.items || []).slice(0, 12).map(it => {
+    const b = it.before || {}, af = it.after || {};
+    const tag = it.turned_red ? '<span class="pill pill-red">NEW RED</span>' : (it.turned_amber ? '<span class="pill pill-amber">NEW AMBER</span>' : `<span class="pill">${esc(af.level || '')}</span>`);
+    return `<tr><td><b>${esc(it.submittal_id)}</b></td><td>${esc(b.level)} (${esc(b.slack_days)}d, fl=${esc(b.float_left_days)})</td><td>${esc(af.level)} (${esc(af.slack_days)}d, fl=${esc(af.float_left_days)}) ${tag}</td><td>${renderCiteButtons(it.sources || [])}</td></tr>`;
+  }).join('');
+  el.innerHTML = `<div class="card">
+    <div style="font-weight:700;margin-bottom:6px">What-If Schedule Simulation</div>
+    <div class="meta-line" style="margin-bottom:8px">${esc(wi.summary)}</div>
+    <table><thead><tr><th>Submittal</th><th>Before</th><th>After</th><th>Sources</th></tr></thead><tbody>${rows}</tbody></table>
+  </div>`;
+}
+
 async function runGoal() {
   const goal = document.getElementById('goal-input').value.trim();
   if (!goal) { alert('Enter a job goal first.'); return; }
@@ -1080,6 +1119,12 @@ def make_cockpit_handler(approver: str | None = None):
                 days = max(1, min(30, int(body.get("days") or 1)))
                 new_day = events.advance(days)
                 self._send_json(200, {"ok": True, "day": new_day, "date": config.date_of(new_day).isoformat()})
+                return
+
+            if parsed.path == "/api/whatif":
+                from . import specialists as sp_mod
+                res = sp_mod.what_if_schedule(body or {})
+                self._send_json(200, {"ok": True, "result": res})
                 return
 
             if parsed.path == "/api/reset":
