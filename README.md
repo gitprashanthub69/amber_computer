@@ -71,7 +71,7 @@ flowchart LR
 
 ## How to Run
 
-- **Full test suite (`61` tests, offline + mocked LLM + transactional outbox crash-recovery + semantic edge checks + PDF parsing/verification + `.eml` outbox + Cockpit HTTP API + specialist MCP + foreign spreadsheets + xlarge `1,000`-row scale):**
+- **Full test suite (`64` tests, offline + mocked LLM + transactional outbox crash-recovery + partial/full PO & empty-result semantic checks + PDF parsing/verification + `.eml` outbox + Cockpit HTTP API + specialist MCP + foreign spreadsheets + xlarge `1,000`-row scale):**
   ```bat
   .venv\Scripts\python.exe -m pytest -q tests
   ```
@@ -212,7 +212,7 @@ amber_computer/
 │   ├── eval.py          # Dev (0..19) & held-out (20..39) precision/recall evaluation harness
 │   └── mcp_client_demo.py # End-to-end live stdio MCP client -> mcp_server.py -> specialists_mcp.py walkthrough
 ├── .github/workflows/tests.yml  # CI running offline test suite on Python 3.12 (no secrets required)
-├── tests/               # 61 automated tests + tests/foreign_data/ hand-written foreign registers
+├── tests/               # 64 automated tests + tests/foreign_data/ hand-written foreign registers
 ├── CHANGELOG.md
 ├── mcp_server.py        # FastMCP stdio server exposing 8 orchestration & audit tools
 ├── specialists_mcp.py   # Standalone Track 1.2 specialist FastMCP stdio server (5 domain tools)

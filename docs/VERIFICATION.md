@@ -5,7 +5,7 @@
 Verified in an isolated virtual environment (`2026-12-06`):
 
 - **Environment setup:** `pip install -r requirements.txt` and `pip install -e .`
-- **Automated test suite (`python -m pytest -q tests`):** **`61 passed`** (`0` failed, `0` skipped; includes transactional SQLite outbox post-write crash-recovery tests, semantic verifier edge-case tests, packaged `mcp_server` and `specialists_mcp` import checks)
+- **Automated test suite (`python -m pytest -q tests`):** **`64 passed`** (`0` failed, `0` skipped; includes transactional SQLite outbox crash recovery across enqueue / mid-`.eml` promote / post-write boundaries, semantic partial/full PO & empty-result verifier checks, false-positive shortage rejection, and packaged `mcp_server` / `specialists_mcp` import checks)
 - **Offline multi-day demo (`python run_demo.py --planner offline`):** exit `0`, `Emails actually sent: 12; duplicates: 0` (`15` workspace emails across Jobs A–C, `0` duplicates, durable `outbox` table + RFC-2822 `.eml` outbox exported)
 - **MCP servers (`mcp_server.py` & `specialists_mcp.py`):** **`8` orchestrator tools** + **`5` specialist tools** verified over live JSON-RPC stdio (`tests/test_agent.py` and `scripts/mcp_client_demo.py`)
 - **Amber Web Cockpit (`python -m amber ui --port 8765`):** Verified via automated HTTP API tests (`/api/state`, `/api/run` crash & resume, `/api/decide`, `/api/advance`, `/api/source` CSV/PDF/inbox provenance & traversal guard, `/api/outbox`) AND live browser visual verification (`1440x900` Swiss 3-column layout, PDF Page 2 inspector, `d0` audit trail)
