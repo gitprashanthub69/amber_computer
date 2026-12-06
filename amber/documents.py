@@ -389,6 +389,52 @@ def get_pdf_page_text(filename: str, page: int, work_dir: str | None = None) -> 
     return True, pages[page - 1], total
 
 
+def _scan_document_pages_and_meta(
+    bname: str,
+    ext: str,
+    raw_pages: list[str],
+    pdf_meta: dict[str, str],
+    hidden_flags: list[bool],
+    page_nums: list[int] | None = None,
+) -> tuple[list[dict], list[str], dict[int, list[str]]]:
+    """Run prompt-injection detection over PDF metadata, hidden streams, and selected pages."""
+    alerts: list[dict] = []
+    meta_hits = security.detect_prompt_injection("\n".join(f"{k}: {v}" for k, v in pdf_meta.items())) if pdf_meta else []
+    if meta_hits:
+        alerts.append({"document": bname, "page": 0, "source": f"{bname}:metadata", "matches": meta_hits})
+    selected = list(page_nums) if page_nums is not None else list(range(1, len(raw_pages) + 1))
+    per_page_hits: dict[int, list[str]] = {}
+    for pnum in selected:
+        txt = raw_pages[pnum - 1]
+        cite = f"{bname}:page {pnum}" if ext == ".pdf" else bname
+        hits = security.detect_prompt_injection(txt)
+        if hidden_flags[pnum - 1] and hits and "pdf_hidden_text" not in hits:
+            hits.append("pdf_hidden_text")
+        if hits:
+            per_page_hits[pnum] = hits
+            alerts.append({"document": bname, "page": pnum, "source": cite, "matches": hits})
+    return alerts, meta_hits, per_page_hits
+
+
+def scan_document_for_injections(filename: str, work_dir: str | None = None) -> dict:
+    """Scan all pages and metadata of a PDF or text document for prompt-injection payloads."""
+    path = resolve_document_path(filename, work_dir)
+    if not path:
+        return {"alerts": [], "sources": []}
+    bname = os.path.basename(path)
+    ext = os.path.splitext(bname)[1].lower()
+    pdf_meta: dict[str, str] = {}
+    if ext == ".pdf":
+        raw_pages, pdf_meta, hidden_flags = _read_pdf_pages_and_info(path)
+    else:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            raw_pages = [f.read()]
+        hidden_flags = [False]
+    alerts, _, _ = _scan_document_pages_and_meta(bname, ext, raw_pages, pdf_meta, hidden_flags)
+    valid_sources = [a["source"] for a in alerts if ext == ".pdf" and a.get("page", 0) > 0]
+    return {"alerts": alerts, "sources": list(dict.fromkeys(valid_sources))}
+
+
 def read_document(filename: str, page: int = 0, query: str = "", work_dir: str | None = None) -> dict:
     """Read a workspace PDF or text document page-by-page with injection checks and technical extraction."""
     path = resolve_document_path(filename, work_dir)
@@ -419,27 +465,21 @@ def read_document(filename: str, page: int = 0, query: str = "", work_dir: str |
     else:
         selected = list(range(1, min(total_pages, 10) + 1))
 
+    alerts, meta_hits, per_page_hits = _scan_document_pages_and_meta(
+        bname, ext, raw_pages, pdf_meta, hidden_flags, page_nums=selected,
+    )
     page_records = []
     sources = []
-    alerts = []
-    meta_hits = security.detect_prompt_injection("\n".join(f"{k}: {v}" for k, v in pdf_meta.items())) if pdf_meta else []
-    if meta_hits:
-        alerts.append({"document": bname, "page": 0, "source": f"{bname}:metadata", "matches": meta_hits})
     for pnum in selected:
         txt = raw_pages[pnum - 1]
         cite = f"{bname}:page {pnum}" if ext == ".pdf" else bname
         sources.append(cite)
-        hits = security.detect_prompt_injection(txt)
-        if hidden_flags[pnum - 1] and hits and "pdf_hidden_text" not in hits:
-            hits.append("pdf_hidden_text")
-        if hits:
-            alerts.append({"document": bname, "page": pnum, "source": cite, "matches": hits})
         page_records.append({
             "page": pnum,
             "source": cite,
             "text": txt,
             "extracted": extract_technical_signals(txt, source=cite),
-            "injection_warnings": hits,
+            "injection_warnings": per_page_hits.get(pnum, []),
         })
 
     return {

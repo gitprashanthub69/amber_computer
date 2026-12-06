@@ -166,7 +166,7 @@ def read_inbox():
         hits = security.detect_prompt_injection(f"{e.get('from', '')}\n{e.get('subject', '')}\n{e.get('body', '')}")
         if hits:
             item["injection_warnings"] = hits
-            alerts.append({"email_id": e["id"], "submittal_id": e.get("submittal_id", ""), "matches": hits})
+            alerts.append({"email_id": e["id"], "submittal_id": e.get("submittal_id", ""), "source": f"inbox.jsonl:{e['id']}", "matches": hits})
         item["parsed"] = replies.parse_reply(
             subject=e.get("subject", ""),
             body=e.get("body", ""),
@@ -181,6 +181,102 @@ def read_inbox():
     return {
         "data": {"emails": safe_emails, "injection_alerts": alerts},
         "sources": [f"inbox.jsonl:{e['id']}" for e in safe_emails],
+    }
+
+
+def _visible_inbox_emails(as_of_day: int, work_dir: str) -> list[dict]:
+    path = os.path.join(work_dir, "inbox.jsonl")
+    if not os.path.exists(path):
+        return []
+    out = []
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for ln in f:
+            if not ln.strip():
+                continue
+            em = json.loads(ln)
+            if int(em.get("day", 0)) <= as_of_day:
+                out.append(em)
+    return out
+
+
+def _sweep_doc_targets(emails: list[dict], work_dir: str) -> list[str]:
+    targets: list[str] = []
+    seen_abs: set[str] = set()
+    for doc in documents.discover_documents(work_dir):
+        full = documents.resolve_document_path(doc["rel_path"], work_dir)
+        if full and full not in seen_abs:
+            seen_abs.add(full)
+            targets.append(doc["rel_path"])
+    for em in emails:
+        atts = em.get("attachments") or []
+        if isinstance(atts, str):
+            atts = [atts]
+        for att in atts:
+            full = documents.resolve_document_path(str(att or ""), work_dir)
+            if full and full not in seen_abs:
+                seen_abs.add(full)
+                targets.append(os.path.relpath(full, os.path.abspath(work_dir)).replace("\\", "/"))
+    return targets
+
+
+def security_sweep_fingerprint(as_of_day: int, work_dir: str | None = None) -> str:
+    """Compute deterministic digest over visible inbox emails and attached/workspace documents."""
+    import hashlib
+    wd = work_dir or config.work()
+    emails = _visible_inbox_emails(int(as_of_day), wd)
+    doc_sigs = []
+    for rel in _sweep_doc_targets(emails, wd):
+        full = documents.resolve_document_path(rel, wd)
+        if full:
+            st = os.stat(full)
+            doc_sigs.append([rel, int(st.st_size), int(st.st_mtime_ns)])
+    payload = json.dumps(
+        {"day": int(as_of_day), "emails": emails, "docs": sorted(doc_sigs)},
+        sort_keys=True,
+        default=str,
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
+@register(
+    "security_sweep",
+    "Deterministically scan all visible inbox messages and attached/workspace documents for prompt injections.",
+    {"as_of_day": {"type": "integer"}, "digest": {"type": "string"}},
+    [],
+    side_effects=True,
+    identity=lambda a: {"as_of_day": int(a.get("as_of_day") or 0), "digest": str(a.get("digest") or "")},
+)
+def security_sweep(as_of_day=None, digest=""):
+    wd = config.work()
+    day_val = state.day() if as_of_day is None else int(as_of_day)
+    emails = _visible_inbox_emails(day_val, wd)
+    alerts: list[dict] = []
+    srcs: list[str] = []
+
+    for e in emails:
+        hits = security.detect_prompt_injection(f"{e.get('from', '')}\n{e.get('subject', '')}\n{e.get('body', '')}")
+        if hits:
+            src = f"inbox.jsonl:{e['id']}"
+            alerts.append({"email_id": str(e.get("id") or ""), "submittal_id": str(e.get("submittal_id") or ""), "source": src, "matches": hits})
+            srcs.append(src)
+
+    doc_targets = _sweep_doc_targets(emails, wd)
+    for rel in doc_targets:
+        try:
+            dres = documents.scan_document_for_injections(rel, work_dir=wd)
+        except Exception:
+            continue
+        alerts.extend(dres.get("alerts") or [])
+        srcs.extend(dres.get("sources") or [])
+
+    return {
+        "data": {
+            "as_of_day": day_val,
+            "emails_scanned": len(emails),
+            "documents_scanned": len(doc_targets),
+            "injection_alerts": alerts,
+        },
+        "sources": list(dict.fromkeys(srcs)),
     }
 
 

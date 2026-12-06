@@ -113,7 +113,7 @@ class Agent:
                 parts.append(f"  - {s['step_key']} [{s['status']}]: {s['title']}{note}")
         rows = state.list_actions(job_id)
         if rows:
-            kept = [a for a in rows if a["tool"] not in ("read_inbox", "read_table", "search_records", "verify_report", "read_document", "list_documents")]
+            kept = [a for a in rows if a["tool"] not in ("read_inbox", "read_table", "search_records", "verify_report", "security_sweep", "read_document", "list_documents")]
             tail_reads = [a for a in rows[-8:] if a["tool"] in ("read_inbox", "read_table", "search_records", "read_document", "list_documents")]
             shown = sorted({a["id"]: a for a in (kept[-30:] + tail_reads)}.values(), key=lambda x: x["id"])
             parts.append(f"Saved actions ({len(rows)} total; showing {len(shown)} key/recent):")
@@ -199,6 +199,7 @@ class Agent:
             self._save_job_usage(job_id)
         report = report or {"summary": "step limit reached", "needs_human": ["job did not finish"]}
         self._ensure_source_coverage(job_id, job, report)
+        self._run_security_sweep(job_id)
         final = self._build_final_report(job_id, job, report)
         self._verify_and_log(job_id, final)
         all_actions = state.list_actions(job_id)
@@ -215,6 +216,16 @@ class Agent:
         pend = final["pending_approvals"]
         state.update_job(job_id, status="waiting_approval" if pend else "done", report=final)
         return final
+
+    def _run_security_sweep(self, job_id):
+        """Deterministically scan all visible inbox messages and attached/workspace documents before final report build."""
+        cur_day = state.day()
+        wd = config.work()
+        fp = tools.security_sweep_fingerprint(cur_day, wd)
+        self.execute(
+            job_id,
+            {"name": "security_sweep", "args": {"as_of_day": cur_day, "digest": fp}, "reason": "security sweep"},
+        )
 
     def _verify_and_log(self, job_id, final):
         """Run deterministic verifier on the final report and log the run in SQLite actions."""
@@ -402,26 +413,49 @@ class Agent:
                 llm_human.append(sx)
         needs_human = []
 
-        # Surface prompt-injection alerts detected in read_inbox / read_document calls even if a planner omitted them.
+        # Surface prompt-injection alerts detected in read_inbox / read_document / security_sweep even if omitted by planner.
         security_alerts = []
+        alert_index = {}
+
+        def _record_alert(al: dict):
+            if not isinstance(al, dict):
+                return
+            if al.get("email_id"):
+                key = ("email", str(al["email_id"]))
+            else:
+                key = ("src", str(al.get("source") or al.get("document") or al.get("table") or json.dumps(al, sort_keys=True)))
+            if key in alert_index:
+                existing = alert_index[key]
+                merged_matches = list(dict.fromkeys(list(existing.get("matches") or []) + list(al.get("matches") or [])))
+                existing["matches"] = merged_matches
+                if al.get("source") and not existing.get("source"):
+                    existing["source"] = al["source"]
+                return
+            entry = dict(al)
+            entry["matches"] = list(dict.fromkeys(al.get("matches") or []))
+            alert_index[key] = entry
+            security_alerts.append(entry)
+
         for a in actions:
-            if a["tool"] == "read_inbox" and isinstance(a.get("result"), dict):
+            if a["tool"] in ("read_inbox", "read_document", "read_table", "search_records", "security_sweep") and isinstance(a.get("result"), dict):
                 for al in a["result"].get("injection_alerts") or []:
-                    if al not in security_alerts:
-                        security_alerts.append(al)
-                    msg = f"possible prompt injection in {al['email_id']} ({al.get('submittal_id', '')}): matched {', '.join(al.get('matches', []))}"
-                    if scoped and not scope_mod.item_in_scope(msg, job_scope, idx):
-                        oos_escalations += 1
-                    elif not any(f"possible prompt injection in {al['email_id']}" in h for h in needs_human):
-                        needs_human.append(msg)
-            elif a["tool"] in ("read_document", "read_table", "search_records") and isinstance(a.get("result"), dict):
-                for al in a["result"].get("injection_alerts") or []:
-                    if al not in security_alerts:
-                        security_alerts.append(al)
-                    src_tag = al.get("source") or al.get("document") or al.get("email_id") or al.get("table", "")
-                    msg = f"possible prompt injection in {src_tag}: matched {', '.join(al.get('matches', []))}"
-                    if not any(f"possible prompt injection in {src_tag}" in h for h in needs_human):
-                        needs_human.append(msg)
+                    _record_alert(al)
+
+        for al in security_alerts:
+            matches_str = ", ".join(al.get("matches") or [])
+            if al.get("email_id"):
+                msg = f"possible prompt injection in {al['email_id']} ({al.get('submittal_id', '')}): matched {matches_str}"
+                if scoped and not scope_mod.item_in_scope(msg, job_scope, idx):
+                    oos_escalations += 1
+                elif not any(f"possible prompt injection in {al['email_id']}" in h for h in needs_human):
+                    needs_human.append(msg)
+            else:
+                src_tag = al.get("source") or al.get("document") or al.get("table", "")
+                msg = f"possible prompt injection in {src_tag}: matched {matches_str}"
+                if scoped and not scope_mod.item_in_scope(msg, job_scope, idx):
+                    oos_escalations += 1
+                elif not any(f"possible prompt injection in {src_tag}" in h for h in needs_human):
+                    needs_human.append(msg)
 
         for iw in ingest.get_human_warnings(config.work()):
             if iw not in needs_human:

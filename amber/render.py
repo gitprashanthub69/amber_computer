@@ -583,7 +583,11 @@ def _build_security_trust(rep: dict) -> list[str]:
     if alerts:
         for al in alerts:
             matches = ", ".join(al.get("matches") or [])
-            out.append(f"BLOCKED injection in {al.get('email_id')} ({al.get('submittal_id', '')}): {matches}")
+            if al.get("email_id"):
+                target = f"{al['email_id']} ({al.get('submittal_id', '')})"
+            else:
+                target = al.get("source") or al.get("document") or al.get("table") or "document"
+            out.append(f"BLOCKED injection in {target}: {matches}")
     else:
         out.append("Injections blocked: 0")
 
