@@ -2207,6 +2207,170 @@ def test_cockpit_ui_api_run_crash_resume_decide_and_citation_inspector(ws):
         srv.server_close()
 
 
+def test_transactional_outbox_crash_between_file_write_and_sqlite_done_no_duplicate(ws, monkeypatch):
+    from amber import tools as tools_mod
+
+    ag = Agent(OfflinePlanner)
+    job = ag.start_job(GOAL)
+    rep = ag.run(job)
+    aid1 = rep["pending_approvals"][0]["action_id"]
+    aid2 = rep["pending_approvals"][1]["action_id"]
+
+    # Case 1: Simulate hard crash AFTER .eml and sent.jsonl are written to disk, BEFORE SQLite marks done/exported.
+    real_commit = state.mark_outbox_delivered_and_action_done
+
+    def crash_before_sqlite_commit(action_id, result_data, sources):
+        raise SimulatedCrash(f"hard kill after disk write before SQLite commit for #{action_id}")
+
+    monkeypatch.setattr(state, "mark_outbox_delivered_and_action_done", crash_before_sqlite_commit)
+    with pytest.raises(SimulatedCrash):
+        ag.decide(aid1, True, who="crash-pm", comment="approve before power loss")
+
+    # Disk already holds 1 .eml and 1 sent.jsonl record, while SQLite still shows action 'approved' & outbox 'queued'
+    outbox_dir = os.path.join(str(ws), "outbox")
+    assert len(os.listdir(outbox_dir)) == 1
+    assert len(sent(ws)) == 1
+    assert sent(ws)[0]["action_id"] == aid1
+    assert state.get_action(aid1)["status"] == "approved"
+    assert state.get_outbox_entry(aid1)["status"] == "queued"
+
+    # Restart fresh agent -> reconciles incomplete SQLite outbox with ZERO duplicate .eml or sent.jsonl rows
+    monkeypatch.setattr(state, "mark_outbox_delivered_and_action_done", real_commit)
+    ag_restarted = Agent(OfflinePlanner)
+    rep_resumed = ag_restarted.run(job)
+    assert len(os.listdir(outbox_dir)) == 1
+    assert len(sent(ws)) == 1
+    assert state.get_action(aid1)["status"] == "done"
+    assert state.get_outbox_entry(aid1)["status"] == "exported"
+    assert rep_resumed["emails_sent_job"] == 1
+
+    # Case 2: Simulate crash AFTER .eml write, BEFORE sent.jsonl append or SQLite commit.
+    real_append_sent = tools_mod._append_sent_once
+
+    def crash_before_sent_jsonl(record):
+        raise SimulatedCrash("hard kill after .eml atomic write, before sent.jsonl append")
+
+    monkeypatch.setattr(tools_mod, "_append_sent_once", crash_before_sent_jsonl)
+    with pytest.raises(SimulatedCrash):
+        ag_restarted.decide(aid2, True, who="crash-pm", comment="approve second")
+
+    assert len(os.listdir(outbox_dir)) == 2
+    assert len(sent(ws)) == 1
+    assert state.get_action(aid2)["status"] == "approved"
+
+    monkeypatch.setattr(tools_mod, "_append_sent_once", real_append_sent)
+    rep_resumed2 = Agent(OfflinePlanner).run(job)
+    assert len(os.listdir(outbox_dir)) == 2
+    assert len(sent(ws)) == 2
+    assert state.get_action(aid2)["status"] == "done"
+    assert state.get_outbox_entry(aid2)["status"] == "exported"
+    assert rep_resumed2["emails_sent_job"] == 2
+
+
+def test_semantic_verifier_edge_cases_rejected_failed_out_of_window_and_delivery_conditions(ws):
+    from amber import verifier
+
+    events.advance(5)  # Day 5 = 2026-12-06
+
+    # 1. Approval gate semantic checks: rejected or failed send_email cannot satisfy "pending approval"
+    goal_app = "Draft polite final-notice emails for unreplied vendors, pending my approval."
+    ag = Agent(OfflinePlanner)
+    j_rej = ag.start_job(goal_app)
+    act_r, _ = state.new_action(
+        j_rej, "send_email",
+        {"to": "submittals@northwind-cooling.example", "subject": "Notice", "body": "Hi", "submittal_id": "SUB-002", "round": 1},
+        "final notice",
+        {"to": "submittals@northwind-cooling.example", "submittal_id": "SUB-002", "round": 1},
+    )
+    state.update_action(act_r["id"], status="rejected", approved_by="pm", comment="skip")
+    rep_rej = {
+        "job_id": j_rej, "goal": goal_app, "as_of_day": 5, "as_of_date": "2026-12-06",
+        "summary": "Prepared final-notice email pending your approval.",
+        "confidence": 0.9, "sources": ["submittals.csv:row 3"],
+        "pending_approvals": [], "emails_sent_job": 0, "findings": [], "needs_human": [],
+    }
+    assert any("rejected" in f["reason"] for f in verifier.verify_report(rep_rej, str(ws))["verification"]["failed"])
+
+    j_fail = ag.start_job(goal_app)
+    act_f, _ = state.new_action(
+        j_fail, "send_email",
+        {"to": "submittals@northwind-cooling.example", "subject": "Notice", "body": "Hi", "submittal_id": "SUB-002", "round": 1},
+        "final notice",
+        {"to": "submittals@northwind-cooling.example", "submittal_id": "SUB-002", "round": 1},
+    )
+    state.update_action(act_f["id"], status="failed", approved=1, result={"error": "timeout"})
+    rep_fail = {
+        "job_id": j_fail, "goal": goal_app, "as_of_day": 5, "as_of_date": "2026-12-06",
+        "summary": "Queued final-notice email pending approval.",
+        "confidence": 0.9, "sources": ["submittals.csv:row 3"],
+        "pending_approvals": [], "emails_sent_job": 0, "findings": [], "needs_human": [],
+    }
+    assert any("failed" in f["reason"] for f in verifier.verify_report(rep_fail, str(ws))["verification"]["failed"])
+
+    # 2. Delivery condition recomputation: PO-1003 IS due within 14d (2026-12-11), AND already has D-05 delivered!
+    goal_po = "Which purchase orders are due within the next 14 days with no delivery logged?"
+    rep_false_no_del = {
+        "goal": goal_po, "as_of_day": 5, "as_of_date": "2026-12-06",
+        "summary": "1 purchase order (PO-1003) is due in the next 14 days with no delivery logged.",
+        "confidence": 0.9, "sources": ["purchase_orders.csv:row 5"],
+        "findings": [{
+            "item": "PO-1003",
+            "detail": "Due 2026-12-11 with no delivery logged.",
+            "confidence": 0.9,
+            "sources": ["purchase_orders.csv:row 5"],
+        }],
+    }
+    res_nd = verifier.verify_report(rep_false_no_del, str(ws))
+    assert any("PO-1003" in f["item"] or "lack logged deliveries" in f["reason"] for f in res_nd["verification"]["failed"])
+
+    # 3. Omitting an actually undelivered in-window PO is caught by independent recomputation
+    po_rows = dataset.read_table("purchase_orders")
+    po_rows.append({
+        "po_id": "PO-1099", "line": "1", "item": "Spare Bus Plug", "vendor": "Meridian Busway",
+        "qty_ordered": "4", "uom": "ea", "needed_on_site": "2026-12-15", "po_date": "2026-12-01",
+    })
+    dataset.write_table("purchase_orders", po_rows)
+    rep_missed = {
+        "goal": goal_po, "as_of_day": 5, "as_of_date": "2026-12-06",
+        "summary": "0 purchase orders are due within the next 14 days with no delivery.",
+        "confidence": 0.9, "sources": ["purchase_orders.csv:row 5"],
+        "findings": [],
+    }
+    res_missed = verifier.verify_report(rep_missed, str(ws))
+    assert any("PO-1099" in f["reason"] for f in res_missed["verification"]["failed"])
+
+    # 4. Unreplied vendor check vs inbox.jsonl (SUB-004 replied on Day 1 via EM-1-0)
+    rep_replied = {
+        "goal": "Which vendors have not replied to any chase email?",
+        "as_of_day": 5, "as_of_date": "2026-12-06",
+        "summary": "Halcyon Power Systems (SUB-004) has not replied.",
+        "confidence": 0.9, "sources": ["submittals.csv:row 5"],
+        "findings": [{
+            "item": "SUB-004 Halcyon Power Systems",
+            "detail": "Vendor has not replied to any chase email.",
+            "confidence": 0.9,
+            "sources": ["submittals.csv:row 5"],
+        }],
+    }
+    assert any("SUB-004" in f["item"] for f in verifier.verify_report(rep_replied, str(ws))["verification"]["failed"])
+
+    # 5. Approved-submittal status filter catches labeling Pending SUB-001 as approved
+    rep_bad_app = {
+        "goal": "Check which submittals marked approved have a spec deviation.",
+        "as_of_day": 5, "as_of_date": "2026-12-06",
+        "summary": "SUB-001 is marked approved with a deviation.",
+        "confidence": 0.9, "sources": ["submittals.csv:row 2"],
+        "findings": [{
+            "item": "SUB-001",
+            "detail": "Approved submittal has spec deviation.",
+            "confidence": 0.9,
+            "sources": ["submittals.csv:row 2"],
+        }],
+    }
+    assert any("SUB-001" in f["item"] for f in verifier.verify_report(rep_bad_app, str(ws))["verification"]["failed"])
+
+
+
 
 
 

@@ -64,14 +64,14 @@ flowchart LR
 ```
 
 ### Mapped to Track 1 Rules
-- **Asks before anything that can't be undone**: `send_email` has `irreversible=True`; calls block in `pending_approval` until a human approves or rejects via `python -m amber approvals`, the Swiss Amber Cockpit (`python -m amber ui` / `approvals-ui`), or MCP `approve_action`. Approved sends export inspectable RFC-2822 `.eml` files under `workspace/outbox/`. No bulk/auto-approve flag exists, and planners cannot call `approve_action`.
+- **Asks before anything that can't be undone**: `send_email` has `irreversible=True`; calls block in `pending_approval` until a human approves or rejects via `python -m amber approvals`, the Swiss Amber Cockpit (`python -m amber ui` / `approvals-ui`), or MCP `approve_action`. Approval atomically commits a durable SQLite `outbox` record keyed by `action_id`; delivery writes `outbox/act_<id>_...eml` via atomic temp-file replacement and appends `sent.jsonl` idempotently by `action_id` before committing `outbox='exported'` + `actions='done'` together. No bulk/auto-approve flag exists, and planners cannot call `approve_action`.
 - **Logs every action & specialist call**: Every table read, PDF page read, specialist call (in-process or over `specialists_mcp.py` stdio), plan update, email decision (approver identity + comment), retry note, and verifier check is stored in SQLite `actions` (`python -m amber log JOB` or MCP `action_log`).
-- **Keeps own state across days & restarts**: `jobs`, `plan_steps`, `actions`, and simulated clock live in SQLite (`amber/state.py`). Side effects use deterministic identity keys (`to + submittal_id + round`), preventing duplicate sends across crashes, replays, or retries (`Agent.run` auto-retries approved-but-failed actions on resume).
-- **Trust & Verification**: `amber/verifier.py` checks every cited `file.csv:row N`, `file.xlsx:row N`, `file.pdf:page N`, and `inbox.jsonl:id`, verifies numeric/spec claims directly against tables and cited PDF page text, and checks goal semantics (`_check_goal_semantics`); `amber/security.py` wraps external tables, emails, and PDF pages in `<<<UNTRUSTED_DATA>>>` markers and flags instruction injections.
+- **Keeps own state across days & restarts**: `jobs`, `plan_steps`, `actions`, `outbox`, and simulated clock live in SQLite (`amber/state.py`). Side effects use deterministic identity keys (`to + submittal_id + round`) plus SQLite-backed outbox reconciliation (`Agent.run` recovers incomplete `approved` / `failed` actions without duplicating `.eml` files or `sent.jsonl` rows even if a crash occurs between disk writes and SQLite commit).
+- **Trust & Verification**: `amber/verifier.py` checks every cited `file.csv:row N`, `file.xlsx:row N`, `file.pdf:page N`, and `inbox.jsonl:id`, verifies numeric/spec claims directly against tables and cited PDF page text, and independently recomputes goal semantics (approval status, PO temporal window + delivery state, inbox replies, submittal approval status); `amber/security.py` wraps external tables, emails, and PDF pages in `<<<UNTRUSTED_DATA>>>` markers and flags instruction injections.
 
 ## How to Run
 
-- **Full test suite (`59` tests, offline + mocked LLM + PDF parsing/verification + `.eml` outbox + Cockpit HTTP API + specialist MCP + foreign spreadsheets + xlarge `1,000`-row scale):**
+- **Full test suite (`61` tests, offline + mocked LLM + transactional outbox crash-recovery + semantic edge checks + PDF parsing/verification + `.eml` outbox + Cockpit HTTP API + specialist MCP + foreign spreadsheets + xlarge `1,000`-row scale):**
   ```bat
   .venv\Scripts\python.exe -m pytest -q tests
   ```
@@ -197,8 +197,8 @@ amber_computer/
 │   ├── scope.py         # Dynamic workspace entity index & job-scope filtering with out-of-scope summary
 │   ├── security.py      # Prompt-injection detector & <<<UNTRUSTED_DATA>>> framing (emails + PDFs)
 │   ├── specialists.py   # schedule_risk (P50/P80, working days, float_unknown), delivery_shortfall (UOM), spec_compliance (CSV+PDF), bid_and_lead_time
-│   ├── state.py         # SQLite WAL persistence (jobs, plan_steps, actions, meta)
-│   ├── tools.py         # 11 registered tools (CSV/XLSX/PDF reads, .eml outbox export, AMBER_SPECIALISTS_MCP routing)
+│   ├── state.py         # SQLite WAL persistence (jobs, plan_steps, actions, outbox, meta)
+│   ├── tools.py         # 11 registered tools (CSV/XLSX/PDF reads, atomic .eml/sent.jsonl outbox, AMBER_SPECIALISTS_MCP routing)
 │   ├── ui.py            # Swiss black-and-white Amber Cockpit & interactive citation/PDF provenance inspector
 │   ├── verifier.py      # Citation (CSV/XLSX/PDF/inbox), numeric/PDF-claim recomputation, and semantic verifier
 │   └── workflows.py     # Shared deterministic chase sub-workflow (ETA parse, ladder, cooldown, gated send)
@@ -212,7 +212,7 @@ amber_computer/
 │   ├── eval.py          # Dev (0..19) & held-out (20..39) precision/recall evaluation harness
 │   └── mcp_client_demo.py # End-to-end live stdio MCP client -> mcp_server.py -> specialists_mcp.py walkthrough
 ├── .github/workflows/tests.yml  # CI running offline test suite on Python 3.12 (no secrets required)
-├── tests/               # 59 automated tests + tests/foreign_data/ hand-written foreign registers
+├── tests/               # 61 automated tests + tests/foreign_data/ hand-written foreign registers
 ├── CHANGELOG.md
 ├── mcp_server.py        # FastMCP stdio server exposing 8 orchestration & audit tools
 ├── specialists_mcp.py   # Standalone Track 1.2 specialist FastMCP stdio server (5 domain tools)

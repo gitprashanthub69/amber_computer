@@ -16,6 +16,11 @@ CREATE TABLE IF NOT EXISTS actions(id INTEGER PRIMARY KEY AUTOINCREMENT, job_id 
 CREATE TABLE IF NOT EXISTS plan_steps(id INTEGER PRIMARY KEY AUTOINCREMENT, job_id INT, step_key TEXT,
   title TEXT, status TEXT, notes TEXT DEFAULT '', updated_day INT,
   UNIQUE(job_id, step_key));
+CREATE TABLE IF NOT EXISTS outbox(action_id INT PRIMARY KEY, job_id INT NOT NULL, idem TEXT NOT NULL UNIQUE,
+  recipient TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL,
+  submittal_id TEXT DEFAULT '', chase_round INT DEFAULT 1, sim_day INT NOT NULL,
+  approved_by TEXT DEFAULT '', eml_file TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'queued', created_ts TEXT NOT NULL, exported_ts TEXT);
 """
 
 
@@ -183,3 +188,116 @@ def add_note(aid: int, text: str):
     """Append a note entry onto an action row."""
     with conn() as c:
         c.execute("UPDATE actions SET notes = notes || ? WHERE id=?", (text + "; ", aid))
+
+
+def deterministic_eml_filename(action_id: int, subject: str, submittal_id: str = "", chase_round: int = 1) -> str:
+    """Compute immutable outbox relative path keyed strictly by SQLite action_id."""
+    import re
+    raw_tag = str(submittal_id or "").strip() or re.sub(r"[^A-Za-z0-9]+", "_", str(subject or "")).strip("_")[:28] or "msg"
+    safe_tag = re.sub(r"[^A-Za-z0-9_-]+", "_", raw_tag).strip("_") or "msg"
+    return f"outbox/act_{int(action_id):04d}_{safe_tag}_r{int(chase_round or 1)}.eml"
+
+
+def approve_action_and_enqueue_outbox(aid: int, who: str, comment: str) -> dict | None:
+    """Atomically approve an irreversible action and persist its durable outbox row in SQLite."""
+    now_ts = dt.datetime.now().isoformat(timespec="seconds")
+    with conn() as c:
+        row = c.execute("SELECT * FROM actions WHERE id=?", (aid,)).fetchone()
+        if not row:
+            return None
+        act = _dec(row)
+        if act["status"] != "pending_approval":
+            return None
+        c.execute(
+            "UPDATE actions SET status='approved', approved=1, approved_by=?, comment=? WHERE id=?",
+            (who, comment, aid),
+        )
+        if act["tool"] == "send_email":
+            args = act.get("args") or {}
+            sid = str(args.get("submittal_id") or "")
+            rnd = int(args.get("round") or 1)
+            subj = str(args.get("subject") or "")
+            eml_rel = deterministic_eml_filename(aid, subj, submittal_id=sid, chase_round=rnd)
+            c.execute(
+                """INSERT OR IGNORE INTO outbox
+                   (action_id, job_id, idem, recipient, subject, body, submittal_id, chase_round, sim_day, approved_by, eml_file, status, created_ts)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,'queued',?)""",
+                (
+                    aid,
+                    act["job_id"],
+                    act["idem"],
+                    str(args.get("to") or ""),
+                    subj,
+                    str(args.get("body") or ""),
+                    sid,
+                    rnd,
+                    int(act.get("sim_day") if act.get("sim_day") is not None else day()),
+                    who,
+                    eml_rel,
+                    now_ts,
+                ),
+            )
+        return _dec(c.execute("SELECT * FROM actions WHERE id=?", (aid,)).fetchone())
+
+
+def ensure_outbox_entry(act: dict) -> dict:
+    """Ensure a durable SQLite outbox row exists for an approved send_email action."""
+    aid = int(act["id"])
+    args = act.get("args") or {}
+    sid = str(args.get("submittal_id") or "")
+    rnd = int(args.get("round") or 1)
+    subj = str(args.get("subject") or "")
+    eml_rel = deterministic_eml_filename(aid, subj, submittal_id=sid, chase_round=rnd)
+    now_ts = dt.datetime.now().isoformat(timespec="seconds")
+    with conn() as c:
+        c.execute(
+            """INSERT OR IGNORE INTO outbox
+               (action_id, job_id, idem, recipient, subject, body, submittal_id, chase_round, sim_day, approved_by, eml_file, status, created_ts)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,'queued',?)""",
+            (
+                aid,
+                int(act["job_id"]),
+                str(act["idem"]),
+                str(args.get("to") or ""),
+                subj,
+                str(args.get("body") or ""),
+                sid,
+                rnd,
+                int(act.get("sim_day") if act.get("sim_day") is not None else day()),
+                str(act.get("approved_by") or ""),
+                eml_rel,
+                now_ts,
+            ),
+        )
+        row = c.execute("SELECT * FROM outbox WHERE action_id=?", (aid,)).fetchone()
+        return dict(row)
+
+
+def get_outbox_entry(aid: int) -> dict | None:
+    """Return durable SQLite outbox record for an action_id, if any."""
+    with conn() as c:
+        row = c.execute("SELECT * FROM outbox WHERE action_id=?", (aid,)).fetchone()
+    return dict(row) if row else None
+
+
+def mark_outbox_delivered_and_action_done(aid: int, result_data: dict, sources: list) -> None:
+    """Atomically commit outbox='exported' and actions='done' inside one SQLite transaction."""
+    now_ts = dt.datetime.now().isoformat(timespec="seconds")
+    with conn() as c:
+        c.execute(
+            "UPDATE outbox SET status='exported', exported_ts=? WHERE action_id=?",
+            (now_ts, aid),
+        )
+        c.execute(
+            "UPDATE actions SET status='done', result=?, sources=? WHERE id=?",
+            (json.dumps(result_data), json.dumps(sources), aid),
+        )
+
+
+def list_outbox(job_id: int | None = None) -> list[dict]:
+    """Return persisted outbox rows globally or filtered by job_id."""
+    q, a = "SELECT * FROM outbox", ()
+    if job_id is not None:
+        q, a = q + " WHERE job_id=?", (job_id,)
+    with conn() as c:
+        return [dict(r) for r in c.execute(q + " ORDER BY action_id", a)]

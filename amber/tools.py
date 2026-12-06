@@ -168,32 +168,129 @@ def draft_email(to, subject, body):
     return {"data": {"drafted": True}, "sources": []}
 
 
-def _write_outbox_eml(to: str, subject: str, body: str, submittal_id: str = "", chase_round: int = 1) -> str:
-    """Write an inspectable RFC-2822 .eml file under workspace/outbox/ for each approved send."""
+def _write_outbox_eml_atomic(
+    eml_rel: str,
+    to: str,
+    subject: str,
+    body: str,
+    submittal_id: str = "",
+    chase_round: int = 1,
+    action_id: int | None = None,
+    sim_day: int | None = None,
+    approved_by: str = "",
+) -> str:
+    """Atomically materialize a deterministic RFC-2822 .eml file keyed by stable outbox path."""
     wd = config.work()
-    outbox = os.path.join(wd, "outbox")
-    os.makedirs(outbox, exist_ok=True)
-    existing = sorted(f for f in os.listdir(outbox) if f.lower().endswith(".eml"))
-    seq = len(existing) + 1
-    raw_tag = submittal_id or re.sub(r"[^A-Za-z0-9]+", "_", subject).strip("_")[:28] or "msg"
-    fname = f"{seq:04d}_{raw_tag}_r{int(chase_round or 1)}.eml"
-    fpath = os.path.join(outbox, fname)
+    fpath = os.path.join(wd, eml_rel)
+    os.makedirs(os.path.dirname(fpath), exist_ok=True)
+    day_val = state.day() if sim_day is None else int(sim_day)
 
     msg = EmailMessage()
     msg["From"] = "amber-procurement@project-alpha.example"
     msg["To"] = to
     msg["Subject"] = subject
-    sim_dt = dt.datetime.combine(config.date_of(state.day()), dt.time(9, 0), tzinfo=dt.timezone.utc)
+    sim_dt = dt.datetime.combine(config.date_of(day_val), dt.time(9, 0), tzinfo=dt.timezone.utc)
     msg["Date"] = format_datetime(sim_dt)
-    msg["X-Amber-Sim-Day"] = str(state.day())
+    msg["X-Amber-Sim-Day"] = str(day_val)
+    if action_id is not None:
+        msg["X-Amber-Action-Id"] = str(action_id)
+    if approved_by:
+        msg["X-Amber-Approved-By"] = str(approved_by)
     if submittal_id:
         msg["X-Amber-Submittal-ID"] = str(submittal_id)
     msg["X-Amber-Chase-Round"] = str(int(chase_round or 1))
     msg.set_content(body, subtype="plain", charset="utf-8")
 
-    with open(fpath, "wb") as f:
+    tmp_path = fpath + ".tmp"
+    with open(tmp_path, "wb") as f:
         f.write(bytes(msg))
-    return f"outbox/{fname}"
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp_path, fpath)
+    return eml_rel
+
+
+def _sent_contains(action_id: int | None = None, idem: str | None = None, to: str = "", subject: str = "") -> bool:
+    path = os.path.join(config.work(), "sent.jsonl")
+    if not os.path.exists(path):
+        return False
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for ln in f:
+            if not ln.strip():
+                continue
+            try:
+                rec = json.loads(ln)
+            except Exception:
+                continue
+            if action_id is not None and rec.get("action_id") == action_id:
+                return True
+            if idem and rec.get("idem") == idem:
+                return True
+            if action_id is None and rec.get("to") == to and rec.get("subject") == subject:
+                return True
+    return False
+
+
+def _append_sent_once(record: dict) -> bool:
+    """Append to sent.jsonl idempotently keyed by action_id/idem so retries never duplicate."""
+    if _sent_contains(
+        action_id=record.get("action_id"),
+        idem=record.get("idem"),
+        to=record.get("to", ""),
+        subject=record.get("subject", ""),
+    ):
+        return False
+    path = os.path.join(config.work(), "sent.jsonl")
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(record) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+    return True
+
+
+def deliver_outbox_action(act: dict) -> dict:
+    """Execute or crash-reconcile a SQLite-persisted approved send_email outbox action."""
+    ob = state.ensure_outbox_entry(act)
+    aid = int(ob["action_id"])
+    to = ob["recipient"]
+    subject = ob["subject"]
+    body = ob["body"]
+    submittal_id = ob.get("submittal_id") or ""
+    chase_round = int(ob.get("chase_round") or 1)
+    eml_rel = ob["eml_file"]
+
+    already_materialized = (ob.get("status") == "exported") or _sent_contains(action_id=aid, idem=ob.get("idem"))
+    if not already_materialized:
+        left = int(state.get_meta("fail:send_email", "0"))
+        if left > 0:  # injected outage from the simulator
+            state.set_meta("fail:send_email", left - 1)
+            raise TransientToolError("mail gateway timeout")
+
+    _write_outbox_eml_atomic(
+        eml_rel,
+        to=to,
+        subject=subject,
+        body=body,
+        submittal_id=submittal_id,
+        chase_round=chase_round,
+        action_id=aid,
+        sim_day=ob.get("sim_day"),
+        approved_by=ob.get("approved_by") or "",
+    )
+    _append_sent_once({
+        "action_id": aid,
+        "idem": ob["idem"],
+        "day": state.day(),
+        "to": to,
+        "subject": subject,
+        "body": body,
+        "submittal_id": submittal_id,
+        "eml_file": eml_rel,
+    })
+    return {
+        "data": {"sent": True, "to": to, "eml_file": eml_rel, "action_id": aid, "reconciled": bool(already_materialized)},
+        "sources": [],
+    }
 
 
 @register("send_email", "SEND an email to a vendor. Irreversible: needs human approval first.",
@@ -203,13 +300,17 @@ def _write_outbox_eml(to: str, subject: str, body: str, submittal_id: str = "", 
           identity=lambda a: {"to": a.get("to"), "submittal_id": a.get("submittal_id", ""), "round": a.get("round", 1),
                               **({} if a.get("submittal_id") else {"subject": a.get("subject")})})
 def send_email(to, subject, body, submittal_id="", round=1):
-    left = int(state.get_meta("fail:send_email", "0"))
-    if left > 0:  # injected outage from the simulator
-        state.set_meta("fail:send_email", left - 1)
-        raise TransientToolError("mail gateway timeout")
-    eml_rel = _write_outbox_eml(to, subject, body, submittal_id=submittal_id, chase_round=round)
-    _append("sent.jsonl", {"day": state.day(), "to": to, "subject": subject, "body": body,
-                           "submittal_id": submittal_id, "eml_file": eml_rel})
+    # Direct standalone path (outside Agent._run); deterministic hash key prevents duplicate .eml writes.
+    idem = state.idem_key("send_email", {"to": to, "submittal_id": submittal_id, "round": round, "subject": subject})
+    if not _sent_contains(idem=idem, to=to, subject=subject):
+        left = int(state.get_meta("fail:send_email", "0"))
+        if left > 0:
+            state.set_meta("fail:send_email", left - 1)
+            raise TransientToolError("mail gateway timeout")
+    eml_rel = f"outbox/direct_{idem[:12]}.eml"
+    _write_outbox_eml_atomic(eml_rel, to=to, subject=subject, body=body, submittal_id=submittal_id, chase_round=round)
+    _append_sent_once({"idem": idem, "day": state.day(), "to": to, "subject": subject,
+                       "body": body, "submittal_id": submittal_id, "eml_file": eml_rel})
     return {"data": {"sent": True, "to": to, "eml_file": eml_rel}, "sources": []}
 
 

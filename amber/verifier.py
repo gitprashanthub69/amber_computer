@@ -1,9 +1,10 @@
 """Deterministic output verifier: checks citations, recomputes specialist numbers, and enforces confidence/sources."""
 import csv
+import datetime as dt
 import json
 import os
 import re
-from . import config, documents, ingest, state, specialists
+from . import config, documents, ingest, replies, security, state, specialists
 from .dataset import read_table
 
 VERIFIER_VERSION = "1"
@@ -274,81 +275,331 @@ def _check_numbers(item: dict, category: str, base: dict, work_dir: str | None =
 
 _APPROVAL_REQ_RE = re.compile(r"\b(?:pending|awaiting|for)\s+(?:my|your|user|human)?\s*approval\b", re.I)
 _EMPTY_APPROVAL_OK_RE = re.compile(r"\b(?:no\s+(?:unresponsive|vendor|email|notice|action)|0\s+(?:email|notice|vendor)|none\b)", re.I)
-_NEXT_DAYS_RE = re.compile(r"\b(?:due|scheduled|needed)?.*?\bwithin\s+(?:the\s+)?next\s+(\d+)\s+days?\b|\bwithin\s+(?:the\s+)?next\s+(\d+)\s+days?\b", re.I)
-_LAST_DAYS_RE = re.compile(r"\b(?:within|in)\s+(?:the\s+)?(?:last|past)\s+\d+\s+days?\b", re.I)
+_NEXT_DAYS_RE = re.compile(r"\bwithin\s+(?:the\s+)?next\s+(\d+)\s+(days?|weeks?)\b|\bnext\s+(\d+)\s+(days?|weeks?)\b", re.I)
+_LAST_DAYS_RE = re.compile(r"\b(?:within|in)\s+(?:the\s+)?(?:last|past)\s+\d+\s+(?:days?|weeks?)\b", re.I)
+_NO_DELIVERY_GOAL_RE = re.compile(r"\b(?:no\s+deliver(?:y|ies)|without\s+(?:a\s+)?deliver(?:y|ies)|undelivered|not\s+(?:yet\s+)?delivered)\b", re.I)
+_UNREPLIED_GOAL_RE = re.compile(r"\b(?:not\s+replied|haven't\s+replied|have\s+not\s+replied|unreplied|no\s+reply)\b", re.I)
+_APPROVED_SUB_GOAL_RE = re.compile(r"\bapproved\s+submittals?\b|\bsubmittals?\s+marked\s+(?:as\s+)?['\"]?approved['\"]?\b", re.I)
 
 
-def _check_goal_semantics(report: dict, work_dir: str) -> list[dict]:
-    """Catch high-impact goal-vs-output semantic mismatches (approval bypass via draft_email, inverted date windows)."""
+def _extract_next_days(goal: str) -> int | None:
+    m = _NEXT_DAYS_RE.search(goal or "")
+    if not m:
+        return None
+    val = int(m.group(1) or m.group(3))
+    unit = (m.group(2) or m.group(4) or "days").lower()
+    return val * 7 if unit.startswith("week") else val
+
+
+def _semantic_check_approval(goal: str, summary: str, report: dict) -> tuple[list[dict], bool]:
+    if not (_APPROVAL_REQ_RE.search(goal) or _APPROVAL_REQ_RE.search(summary)):
+        return [], False
     errs = []
-    goal = str(report.get("goal") or "")
-    summary = str(report.get("summary") or "")
-    if not goal and not summary:
-        return errs
+    pend = report.get("pending_approvals") or []
+    sent_job = int(report.get("emails_sent_job") or 0)
+    send_pending, send_done, send_rejected, send_failed, send_unfinished = [], [], [], [], []
+    has_draft_act = False
+    jid = report.get("job_id")
+    if jid is not None:
+        try:
+            acts = state.list_actions(int(jid))
+            for a in acts:
+                tl = a.get("tool")
+                st = a.get("status")
+                if tl == "send_email":
+                    if st == "pending_approval":
+                        send_pending.append(a)
+                    elif st == "done":
+                        send_done.append(a)
+                    elif st == "rejected":
+                        send_rejected.append(a)
+                    elif st == "failed":
+                        send_failed.append(a)
+                    else:
+                        send_unfinished.append(a)
+                elif tl == "draft_email":
+                    has_draft_act = True
+        except Exception:
+            pass
 
-    # 1. Approval gate semantic check: "pending my approval" / "for user approval" cannot be satisfied via draft_email alone.
-    if _APPROVAL_REQ_RE.search(goal) or _APPROVAL_REQ_RE.search(summary):
-        pend = report.get("pending_approvals") or []
-        sent_job = int(report.get("emails_sent_job") or 0)
-        has_send_act = False
-        has_draft_act = False
-        jid = report.get("job_id")
-        if jid is not None:
-            try:
-                acts = state.list_actions(int(jid))
-                has_send_act = any(a.get("tool") == "send_email" for a in acts)
-                has_draft_act = any(a.get("tool") == "draft_email" for a in acts)
-            except Exception:
-                pass
-        claims_drafted = bool(re.search(r"\b(drafted|prepared|queued)\b", summary, re.I)) and _APPROVAL_REQ_RE.search(summary)
-        if not pend and sent_job == 0 and not has_send_act and (
-            has_draft_act or claims_drafted or not _EMPTY_APPROVAL_OK_RE.search(summary)
-        ):
+    claims_drafted = bool(re.search(r"\b(drafted|prepared|queued)\b", summary, re.I)) and bool(_APPROVAL_REQ_RE.search(summary))
+    # Active pending count vs explicit count claimed in summary
+    m_cnt = re.search(r"\b(\d+)\s+(?:[a-z-]+\s+){0,3}emails?\s+(?:are\s+)?(?:pending|awaiting|queued\s+for)\s+(?:your|my|human)?\s*approval\b", summary, re.I)
+    if m_cnt and int(m_cnt.group(1)) != len(pend) and int(m_cnt.group(1)) != sent_job:
+        errs.append({
+            "scope": "goal_semantics",
+            "item": "pending_approvals",
+            "reason": f"summary claims {m_cnt.group(1)} email(s) pending approval, but pending_approvals has {len(pend)}",
+        })
+
+    if not pend and sent_job == 0 and not send_pending and not send_done:
+        if send_failed:
+            errs.append({
+                "scope": "goal_semantics",
+                "item": "pending_approvals",
+                "reason": f"{len(send_failed)} send_email action(s) failed; cannot claim emails are queued pending approval",
+            })
+        elif send_unfinished:
+            errs.append({
+                "scope": "goal_semantics",
+                "item": "pending_approvals",
+                "reason": "send_email action(s) remain unqueued (planned/approved) instead of pending_approval",
+            })
+        elif send_rejected and (claims_drafted or not re.search(r"\breject", summary, re.I)):
+            errs.append({
+                "scope": "goal_semantics",
+                "item": "pending_approvals",
+                "reason": f"{len(send_rejected)} send_email action(s) were rejected; pending_approvals is empty",
+            })
+        elif has_draft_act or claims_drafted or (not _EMPTY_APPROVAL_OK_RE.search(summary) and not send_rejected):
             errs.append({
                 "scope": "goal_semantics",
                 "item": "pending_approvals",
                 "reason": "goal/summary requires emails pending human approval, but pending_approvals is empty (call send_email, not draft_email)",
             })
+    return errs, True
 
-    # 2. Temporal window check for PO due queries ("within the next N days").
-    if _NEXT_DAYS_RE.search(goal) and re.search(r"\b(?:purchase orders?|pos?)\b", goal, re.I):
-        if _LAST_DAYS_RE.search(summary):
+
+def _semantic_check_po_window(goal: str, summary: str, report: dict, work_dir: str) -> tuple[list[dict], bool]:
+    n_days = _extract_next_days(goal)
+    asks_po = bool(re.search(r"\b(?:purchase orders?|pos?)\b", goal, re.I))
+    asks_no_del = bool(_NO_DELIVERY_GOAL_RE.search(goal))
+    if not asks_po or (n_days is None and not asks_no_del):
+        return [], False
+    errs = []
+    if n_days is not None and _LAST_DAYS_RE.search(summary):
+        errs.append({
+            "scope": "goal_semantics",
+            "item": "summary",
+            "reason": "goal requested items due within the 'next N days', but summary inverted window to 'last/past N days'",
+        })
+    if not _has_table(work_dir, "purchase_orders"):
+        return errs, True
+
+    as_of_iso = str(report.get("as_of_date") or "").strip()[:10]
+    if not as_of_iso:
+        as_of_iso = config.date_of(int(report.get("as_of_day", state.day()))).isoformat()
+    as_of_dt = dt.date.fromisoformat(as_of_iso)
+    win_end_iso = (as_of_dt + dt.timedelta(days=n_days)).isoformat() if n_days is not None else None
+
+    del_by_po_line = {}
+    del_by_po = {}
+    if _has_table(work_dir, "deliveries"):
+        for d in ingest.load_table("deliveries", work_dir):
+            pid = str(d.get("po_id") or "").upper()
+            ln = str(d.get("line") or "")
+            try:
+                qty_r = int(d.get("qty_received") or 0)
+            except (TypeError, ValueError):
+                qty_r = 0
+            if pid:
+                del_by_po_line[(pid, ln)] = del_by_po_line.get((pid, ln), 0) + qty_r
+                del_by_po[pid] = del_by_po.get(pid, 0) + qty_r
+
+    po_dates: dict[str, list[str]] = {}
+    for r in ingest.load_table("purchase_orders", work_dir):
+        pid = str(r.get("po_id") or "").upper()
+        nd = str(r.get("needed_on_site") or "")[:10]
+        if pid and re.match(r"^\d{4}-\d{2}-\d{2}$", nd):
+            po_dates.setdefault(pid, []).append(nd)
+
+    in_window_pos = set()
+    in_window_undelivered = set()
+    in_window_delivered = set()
+    past_due_only = set()
+    beyond_window_only = set()
+    for pid, dates in po_dates.items():
+        if win_end_iso is not None:
+            if any(as_of_iso <= nd <= win_end_iso for nd in dates):
+                in_window_pos.add(pid)
+                if del_by_po.get(pid, 0) == 0:
+                    in_window_undelivered.add(pid)
+                else:
+                    in_window_delivered.add(pid)
+            elif all(nd < as_of_iso for nd in dates):
+                past_due_only.add(pid)
+            elif all(nd > win_end_iso for nd in dates):
+                beyond_window_only.add(pid)
+
+    findings = [f for f in (report.get("findings") or []) if isinstance(f, dict)]
+    blob_all = summary + "\n" + "\n".join(f"{f.get('item', '')} {f.get('detail', '')} {f.get('status', '')}" for f in findings)
+    clarifies_none = bool(re.search(
+        r"\b(none|zero|0\s+(?:po|purchase order)|no\s+(?:po|purchase order)s?\s+(?:are|with|due|found|lack))\b",
+        summary.lower(),
+    ))
+
+    # Reject past-due or beyond-window POs falsely cited as matching the window
+    if win_end_iso is not None:
+        bad_window = []
+        for f in findings:
+            det = f"{f.get('item', '')} {f.get('detail', '')}"
+            det_low = det.lower()
+            if any(w in det_low for w in ("past due", "past-due", "prior", "outside", "beyond", "overdue")):
+                continue
+            for m in PO_ID_RE.finditer(det):
+                pid = m.group(1).upper()
+                if pid in past_due_only and not clarifies_none:
+                    bad_window.append(f"{pid} (needed_on_site {min(po_dates[pid])} < {as_of_iso})")
+                elif pid in beyond_window_only and not clarifies_none:
+                    bad_window.append(f"{pid} (needed_on_site {min(po_dates[pid])} > {win_end_iso})")
+        if bad_window:
             errs.append({
                 "scope": "goal_semantics",
-                "item": "summary",
-                "reason": "goal requested items due within the 'next N days', but summary inverted window to 'last/past N days'",
+                "item": "findings",
+                "reason": f"reported out-of-window PO(s) as matching 'next {n_days} days' ({as_of_iso}..{win_end_iso}): {', '.join(list(dict.fromkeys(bad_window)))}",
             })
-        as_of = str(report.get("as_of_date") or "").strip()[:10]
-        if not as_of:
-            as_of = config.date_of(int(report.get("as_of_day", state.day()))).isoformat()
-        if _has_table(work_dir, "purchase_orders"):
-            po_dates = {}
-            for r in ingest.load_table("purchase_orders", work_dir):
-                pid = str(r.get("po_id") or "").upper()
-                nd = str(r.get("needed_on_site") or "")[:10]
-                if pid and nd and pid not in po_dates:
-                    po_dates[pid] = nd
-            past_due_pos = []
-            sum_low = summary.lower()
-            clarifies_none = bool(re.search(r"\b(none|zero|0\s+(?:po|purchase order)|no\s+(?:po|purchase order)s?\s+(?:are|with|due|found))\b", sum_low))
-            for f in report.get("findings") or []:
-                if not isinstance(f, dict):
-                    continue
-                det = f"{f.get('item', '')} {f.get('detail', '')}"
-                if any(w in det.lower() for w in ("past due", "past-due", "prior", "outside")):
-                    continue
-                for m in PO_ID_RE.finditer(det):
-                    pid = m.group(1).upper()
-                    nd = po_dates.get(pid, "")
-                    if nd and nd < as_of and not clarifies_none:
-                        past_due_pos.append(f"{pid} (needed_on_site {nd} < {as_of})")
-            if past_due_pos:
+
+    # Recompute "with no delivery logged" condition
+    if asks_no_del and n_days is not None:
+        missing_undel = [pid for pid in sorted(in_window_undelivered) if pid not in blob_all.upper()]
+        if missing_undel:
+            errs.append({
+                "scope": "goal_semantics",
+                "item": "findings",
+                "reason": f"omitted in-window undelivered PO(s): {', '.join(missing_undel)}",
+            })
+        for f in findings:
+            det = f"{f.get('item', '')} {f.get('detail', '')} {f.get('status', '')}"
+            det_low = det.lower()
+            for m in PO_ID_RE.finditer(det):
+                pid = m.group(1).upper()
+                if pid in in_window_delivered:
+                    claims_no_del = bool(re.search(r"\b(?:no\s+deliver(?:y|ies|ed)?|undelivered|not\s+(?:yet\s+)?delivered|0\s+received)\b", det_low))
+                    notes_del = bool(re.search(
+                        r"(?<!\bno\s)(?<!\bwithout\s)\b(?:deliver(?:y|ies)\s+(?:was\s+|were\s+|has\s+been\s+|have\s+been\s+)?logged|already\s+(?:has\s+)?(?:a\s+)?(?:full\s+)?deliver|received|full\s+delivery|d-\d+)\b",
+                        det_low,
+                    ))
+                    if claims_no_del and not notes_del:
+                        errs.append({
+                            "scope": "goal_semantics",
+                            "item": pid,
+                            "reason": f"{pid} has {del_by_po[pid]} unit(s) delivered in deliveries; cannot report 'no delivery'",
+                        })
+        if not in_window_undelivered:
+            m_pos = re.search(r"\b([1-9]\d*)\s+(?:purchase orders?|pos?)\b[^.\n]{0,120}\b(?:no\s+deliver(?:y|ies|ed)?|undelivered)\b", summary, re.I)
+            if m_pos:
                 errs.append({
                     "scope": "goal_semantics",
-                    "item": "findings",
-                    "reason": f"reported past-due PO(s) as matching 'next N days' window without distinguishing as_of_date {as_of}: {', '.join(list(dict.fromkeys(past_due_pos)))}",
+                    "item": "summary",
+                    "reason": f"summary claims {m_pos.group(1)} in-window PO(s) with no delivery, but 0 POs in window lack logged deliveries",
                 })
-    return errs
+    return errs, True
+
+
+def _semantic_check_unreplied(goal: str, summary: str, report: dict, work_dir: str) -> tuple[list[dict], bool]:
+    if not _UNREPLIED_GOAL_RE.search(goal):
+        return [], False
+    if not _has_table(work_dir, "submittals"):
+        return [], True
+    errs = []
+    as_of_day = int(report.get("as_of_day", state.day()))
+    subs = ingest.load_table("submittals", work_dir)
+    expected_by_sid = {r.get("submittal_id", ""): r.get("vendor_email", "") for r in subs}
+    vendor_by_sid = {r.get("submittal_id", ""): r.get("vendor", "") for r in subs}
+    replied_sids: set[str] = set()
+    inbox_path = os.path.join(work_dir, "inbox.jsonl")
+    if os.path.exists(inbox_path):
+        with open(inbox_path, encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                if not ln.strip():
+                    continue
+                em = json.loads(ln)
+                if int(em.get("day", 0)) > as_of_day:
+                    continue
+                sid = str(em.get("submittal_id") or "").upper()
+                if not sid:
+                    continue
+                if security.detect_prompt_injection(f"{em.get('subject', '')}\n{em.get('body', '')}"):
+                    continue
+                parsed = replies.parse_reply(
+                    subject=em.get("subject", ""),
+                    body=em.get("body", ""),
+                    email_date=em.get("date"),
+                    email_day=em.get("day", 0),
+                    sender=em.get("from", ""),
+                    expected_vendor_email=expected_by_sid.get(sid, ""),
+                )
+                if not parsed.get("ignored"):
+                    replied_sids.add(sid)
+
+    for f in (report.get("findings") or []):
+        if not isinstance(f, dict):
+            continue
+        det = f"{f.get('item', '')} {f.get('detail', '')} {f.get('status', '')}"
+        if not re.search(r"\b(?:not\s+replied|unreplied|non-responsive|no\s+reply)\b", det, re.I):
+            continue
+        for m in SUB_ID_RE.finditer(det):
+            sid = m.group(1).upper()
+            if sid in replied_sids:
+                errs.append({
+                    "scope": "goal_semantics",
+                    "item": sid,
+                    "reason": f"{sid} ({vendor_by_sid.get(sid, '')}) has a valid reply in inbox.jsonl; cannot mark unreplied",
+                })
+    for p in (report.get("pending_approvals") or []):
+        args = p.get("args") or {}
+        sid = str(args.get("submittal_id") or "").upper()
+        if sid and sid in replied_sids and re.search(r"\b(?:final\s+notice|not\s+replied|no\s+reply|unreplied)\b",
+                                                     f"{args.get('subject', '')} {p.get('reason', '')}", re.I):
+            errs.append({
+                "scope": "goal_semantics",
+                "item": sid,
+                "reason": f"queued unreplied/final notice for {sid}, which already replied in inbox.jsonl",
+            })
+    return errs, True
+
+
+def _semantic_check_approved_submittals(goal: str, summary: str, report: dict, work_dir: str) -> tuple[list[dict], bool]:
+    if not _APPROVED_SUB_GOAL_RE.search(goal) or not _has_table(work_dir, "submittals"):
+        return [], False
+    errs = []
+    subs = ingest.load_table("submittals", work_dir)
+    approved_sids = {r.get("submittal_id", "").upper() for r in subs if str(r.get("status") or "").strip().lower() in ("approved", "a")}
+    non_approved = {r.get("submittal_id", "").upper(): r.get("status", "") for r in subs if r.get("submittal_id", "").upper() not in approved_sids}
+    for f in (report.get("findings") or []):
+        if not isinstance(f, dict):
+            continue
+        det = f"{f.get('item', '')} {f.get('detail', '')} {f.get('status', '')}"
+        det_low = det.lower()
+        if "approved" not in det_low or any(w in det_low for w in ("not approved", "unapproved", "pending", "missing", "rejected")):
+            continue
+        for m in SUB_ID_RE.finditer(det):
+            sid = m.group(1).upper()
+            if sid in non_approved:
+                errs.append({
+                    "scope": "goal_semantics",
+                    "item": sid,
+                    "reason": f"{sid} has status={non_approved[sid]!r}, not 'Approved'",
+                })
+    if approved_sids and re.search(
+        r"\b(?:0|no)\s+approved\s+submittals?\s+(?:exist|found|present|in\s+the|were\s+found|marked)\b|\bno\s+submittals?\s+(?:are\s+)?marked\s+(?:as\s+)?['\"]?approved['\"]?\b",
+        summary, re.I,
+    ):
+        errs.append({
+            "scope": "goal_semantics",
+            "item": "summary",
+            "reason": f"summary claims 0 approved submittals exist, but workspace has {len(approved_sids)}: {', '.join(sorted(approved_sids))}",
+        })
+    return errs, True
+
+
+def _check_goal_semantics(report: dict, work_dir: str) -> tuple[list[dict], bool]:
+    """Independently recompute goal predicates (approvals, PO windows/deliveries, replies, status filters)."""
+    goal = str(report.get("goal") or "")
+    summary = str(report.get("summary") or "")
+    if not goal and not summary:
+        return [], False
+    all_errs: list[dict] = []
+    ran_any = False
+    for errs, ran in (
+        _semantic_check_approval(goal, summary, report),
+        _semantic_check_po_window(goal, summary, report, work_dir),
+        _semantic_check_unreplied(goal, summary, report, work_dir),
+        _semantic_check_approved_submittals(goal, summary, report, work_dir),
+    ):
+        all_errs.extend(errs)
+        ran_any = ran_any or ran
+    return all_errs, ran_any
 
 
 def verify_report(report: dict, work_dir: str | None = None) -> dict:
@@ -415,16 +666,14 @@ def verify_report(report: dict, work_dir: str | None = None) -> dict:
             else:
                 passed += 1
 
-    # Semantic contract checks (approval gate usage & future date-window consistency)
-    sem_errs = _check_goal_semantics(report, wd)
+    # Semantic contract checks (approval gate status, PO date-window & delivery recomputation, replies, status filters)
+    sem_errs, ran_sem = _check_goal_semantics(report, wd)
     if sem_errs:
         for se in sem_errs:
             checked += 1
             failures.append(se)
             add_human(f"Verifier semantic check flagged {se['item']}: {se['reason']}")
-    elif _APPROVAL_REQ_RE.search(str(report.get("goal") or "")) or (
-        _NEXT_DAYS_RE.search(str(report.get("goal") or "")) and re.search(r"\b(?:purchase orders?|pos?)\b", str(report.get("goal") or ""), re.I)
-    ):
+    elif ran_sem:
         checked += 1
         passed += 1
 

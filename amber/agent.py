@@ -2,7 +2,7 @@
 import json
 import os
 import re
-from . import config, state, verifier, diff, ingest, workflows, scope as scope_mod
+from . import config, state, verifier, diff, ingest, workflows, tools, scope as scope_mod
 from .dataset import read_table
 from .tools import TOOLS, TransientToolError
 from .planner import LLMPlanner, OfflinePlanner
@@ -142,13 +142,14 @@ class Agent:
         return "\n".join(parts)
 
     def _retry_failed_actions(self, job_id):
-        """Automatically recover previously approved or non-irreversible actions that failed transiently."""
+        """Automatically recover approved incomplete outbox actions or transient failures on resume."""
         for a in state.list_actions(job_id):
-            if a["status"] != "failed":
+            if a["status"] not in ("failed", "approved"):
                 continue
             spec = TOOLS.get(a["tool"])
             if spec and (not spec.irreversible or a["approved"]):
-                state.add_note(a["id"], f"auto-retried on day {state.day()} resume")
+                tag = "reconciled incomplete outbox" if a["status"] == "approved" else "auto-retried"
+                state.add_note(a["id"], f"{tag} on day {state.day()} resume")
                 self._run(a, spec)
 
     def run(self, job_id):
@@ -871,12 +872,18 @@ class Agent:
                     if isinstance(sc_raw, dict) and scope_mod.is_scoped(sc_raw):
                         state.set_meta(f"scope:{act['job_id']}", json.dumps(sc_raw))
                     out = {"data": state.upsert_plan_step(act["job_id"], **pargs), "sources": []}
+                    state.update_action(act["id"], status="done", result=out["data"], sources=out["sources"])
+                elif act["tool"] == "send_email":
+                    out = tools.deliver_outbox_action(act)
+                    state.mark_outbox_delivered_and_action_done(act["id"], out["data"], out["sources"])
                 else:
                     out = spec.fn(**act["args"])
-                state.update_action(act["id"], status="done", result=out["data"], sources=out["sources"])
+                    state.update_action(act["id"], status="done", result=out["data"], sources=out["sources"])
                 return self._pack(state.get_action(act["id"]))
             except TransientToolError as e:
                 err = str(e)
+            except SimulatedCrash:
+                raise
             except Exception as e:
                 err = f"{type(e).__name__}: {e}"
                 break
@@ -897,8 +904,10 @@ class Agent:
         if not approve:
             state.update_action(action_id, status="rejected", approved_by=who, comment=comment)
             return self._pack(state.get_action(action_id))
-        state.update_action(action_id, status="approved", approved=1, approved_by=who, comment=comment)
-        return self._run(state.get_action(action_id), TOOLS[a["tool"]])
+        act = state.approve_action_and_enqueue_outbox(action_id, who=who, comment=comment)
+        if not act:
+            return {"error": "action is not pending approval"}
+        return self._run(act, TOOLS[act["tool"]])
 
     def run_until_settled(self, job_id, approver=None, rounds=4):
         """run -> ask human about pending approvals -> run again (resumes; nothing repeats)."""
