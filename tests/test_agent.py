@@ -1736,6 +1736,46 @@ def test_shorten_why_strips_duplicated_leading_word(ws):
     assert "Incomplete submittal" in brief
 
 
+def test_out_of_scope_line_wraps_whole_items_without_dangling_truncation(ws):
+    from amber import render
+
+    summary = (
+        "9 out-of-scope item(s): 4 schedule risk(s), 1 spec issue(s), "
+        "2 conflict(s), 1 shortage(s), 1 escalation(s)"
+    )
+    rep = {
+        "job_id": 100,
+        "title": "Scoped check",
+        "day": 5,
+        "date": "2026-12-06",
+        "planner": "offline-playbooks",
+        "confidence": 0.9,
+        "verdict": "Scoped check complete.",
+        "schedule_risks": [],
+        "findings": [],
+        "conflicts": [],
+        "shortages": [],
+        "needs_human": [],
+        "decisions": [],
+        "other_project_risks_out_of_scope": {"count": 9, "summary": summary},
+        "changes": [],
+        "security": {},
+        "verification": {},
+        "actions": [],
+        "emails": [],
+        "llm": {},
+    }
+    brief = render.render_brief(rep, work_dir=str(ws))
+    assert all(len(ln) <= 100 for ln in brief.splitlines())
+    idx = next(i for i, ln in enumerate(brief.splitlines()) if ln.startswith("Other project risks (out of scope):"))
+    block = brief.splitlines()[idx : idx + 2]
+    assert not any(ln.rstrip().endswith("1...") or ln.rstrip().endswith(" 1") for ln in block)
+    joined = " ".join(ln.strip() for ln in block)
+    for token in ("1 spec issue(s)", "1 shortage(s)", "1 escalation(s)"):
+        assert token in joined
+
+
+
 
 
 

@@ -116,6 +116,30 @@ def _wrap_lines(text: str, prefix: str = "", subsequent: str = "  ", width: int 
     return out
 
 
+def _wrap_comma_items(text: str, prefix: str, subsequent: str = "  ", width: int = MAX_LINE) -> list[str]:
+    s = ascii_clean(text)
+    if not s:
+        return []
+    if len(prefix) + len(s) <= width:
+        return [f"{prefix}{s}"]
+    parts = s.split(", ")
+    if len(parts) == 1 or len(prefix) + len(parts[0]) >= width or any(len(subsequent) + len(p) >= width for p in parts[1:]):
+        return _wrap_lines(s, prefix=prefix, subsequent=subsequent, width=width)
+    lines: list[str] = []
+    cur = prefix
+    for idx_p, part in enumerate(parts):
+        sep = "" if cur in (prefix, subsequent) else ", "
+        trail = 1 if idx_p < len(parts) - 1 else 0
+        if len(cur) + len(sep) + len(part) + trail <= width:
+            cur = f"{cur}{sep}{part}"
+        else:
+            lines.append(f"{cur},")
+            cur = f"{subsequent}{part}"
+    if cur.strip():
+        lines.append(cur)
+    return lines
+
+
 def _sent_stats(work_dir: str | None = None) -> tuple[int, int]:
     wd = work_dir or config.work()
     path = os.path.join(wd, "sent.jsonl")
@@ -730,7 +754,7 @@ def render_brief(rep: dict, title: str = "", work_dir: str | None = None,
         out.append("(no schedule risk items)")
     oos = d.get("other_project_risks_out_of_scope") or {}
     if oos.get("count", 0) > 0:
-        out.append(_trunc(f"Other project risks (out of scope): {oos.get('summary') or oos['count']}", MAX_LINE))
+        out.extend(_wrap_comma_items(str(oos.get("summary") or oos["count"]), prefix="Other project risks (out of scope): "))
 
     # 5. NEEDS YOUR DECISION
     out.append("")
