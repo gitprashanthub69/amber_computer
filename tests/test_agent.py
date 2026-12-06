@@ -1694,6 +1694,49 @@ def test_dedupe_near_identical_needs_human_keeps_detailed_version(ws):
     assert "lowest bid fails mandatory specs" in deduped[3]
 
 
+def test_shorten_why_strips_duplicated_leading_word(ws):
+    from amber import render
+
+    assert render._shorten_why("Incomplete: incomplete: Missing neutral lug spec") == "Incomplete: Missing neutral lug spec"
+    assert render._shorten_why("Incomplete: incomplete submittal (missing breaker details)") == "Incomplete submittal (missing breaker details)"
+    assert render._shorten_why("Spec incomplete: Incomplete submittal (missing Breaker trip unit)") == "Incomplete submittal (missing Breaker trip unit)"
+
+    rep = {
+        "job_id": 99,
+        "title": "Check Q-01 spec",
+        "day": 5,
+        "date": "2026-12-06",
+        "planner": "offline-playbooks",
+        "confidence": 0.9,
+        "verdict": "Q-01 spec incomplete.",
+        "schedule_risks": [],
+        "findings": [
+            {
+                "quote_id": "Q-01",
+                "vendor": "Voltera Switchgear Co.",
+                "status": "incomplete",
+                "detail": "Incomplete submittal (missing Breaker trip unit)",
+                "confidence": 0.9,
+                "sources": ["quotes.csv:row 2"],
+            }
+        ],
+        "conflicts": [],
+        "shortages": [],
+        "needs_human": [],
+        "decisions": [],
+        "changes": [],
+        "security": {},
+        "verification": {},
+        "actions": [],
+        "emails": [],
+        "llm": {},
+    }
+    brief = render.render_brief(rep, work_dir=str(ws))
+    assert "Incomplete: incomplete" not in brief
+    assert "Incomplete submittal" in brief
+
+
+
 
 
 

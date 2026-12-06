@@ -91,7 +91,12 @@ def _shorten_why(why: str, item: str = "", owner: str = "") -> str:
     s = re.sub(r"\s*\(([^)]+)\)\s*$", r": \1", s) if s.startswith("short by ") else s
     s = s.replace("lead time or schedule activity missing; not estimating (confidence 0.4); not estimated", "missing lead time/sched")
     s = s.replace("chase email rejected by approver, handle manually", "chase rejected")
-    return " ".join(s.split())
+    s = " ".join(s.split())
+    # Strip duplicated leading prefix/word (e.g. "Incomplete: incomplete: ..." or "Incomplete: incomplete ...") before _trunc.
+    s = re.sub(r"^([A-Za-z]+(?:\s+[A-Za-z]+)?):\s*\1:\s*", r"\1: ", s, flags=re.I)
+    s = re.sub(r"^([A-Za-z]+):\s*\1\b\s*", r"\1 ", s, flags=re.I)
+    s = re.sub(r"^([A-Za-z]+)\s+\1\b", r"\1", s, flags=re.I)
+    return s.strip()
 
 
 def _wrap_lines(text: str, prefix: str = "", subsequent: str = "  ", width: int = MAX_LINE) -> list[str]:
@@ -400,7 +405,18 @@ def _build_do_today(rep: dict, limit: int = 5, work_dir: str | None = None) -> l
         )
         st = str(f.get("status") or "non_compliant")
         det = det_raw or "spec non-compliance"
-        why = det if ("spec" in det.lower() or "kAIC" in det or "NEMA" in det or "deviation" in det.lower()) else f"{st}: {det}"
+        st_words = st.replace("_", " ").lower()
+        why = (
+            det
+            if (
+                "spec" in det.lower()
+                or "kAIC" in det
+                or "NEMA" in det
+                or "deviation" in det.lower()
+                or det.lower().startswith((st.lower(), st_words))
+            )
+            else f"{st}: {det}"
+        )
         candidates.append((
             (1, 420),
             {
