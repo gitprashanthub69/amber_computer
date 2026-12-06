@@ -187,7 +187,6 @@ def test_planner_rejects_bare_citation_once_then_moves_to_needs_human(ws):
 def test_schema_contract_and_package_entrypoints(ws, tmp_path, monkeypatch):
     import jsonschema
     import subprocess
-    import sys
     import mcp_server
 
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -830,7 +829,7 @@ def test_ground_truth_outside_workspace_and_unreadable_by_agent(ws):
     assert TOOLS["search_records"].fn(query="injection_emails")["data"]["count"] == 0
 
 def test_evidence_span_grounding_pdf_email_and_cockpit(ws):
-    from amber import documents, replies, specialists, ui, verifier
+    from amber import specialists, ui, verifier
 
     # 1. PDF & inbox extractors attach verbatim evidence spans
     doc = TOOLS["read_document"].fn(filename="Q-01_Voltera_Switchgear_Co_Quote.pdf", page=2)
@@ -936,7 +935,6 @@ def test_evidence_span_grounding_pdf_email_and_cockpit(ws):
 def test_audit_hash_chain_tamper_deletion_crash_and_cli(ws, monkeypatch):
     import sqlite3
     import subprocess
-    import sys
     from amber import render, ui
     from amber.agent import SimulatedCrash
 

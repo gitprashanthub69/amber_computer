@@ -9,7 +9,7 @@ import base64
 import json
 import os
 import pytest
-from amber import approvals, config, documents, events, security, state, ui, verifier
+from amber import config, documents, security, state, ui, verifier
 from amber.agent import Agent
 from amber.planner import OfflinePlanner
 from amber.tools import TOOLS
@@ -164,7 +164,7 @@ def test_redteam_12_csv_formula_and_note_injection(rt_ws):
     assert tbl_res["data"]["injection_alerts"]
 
     ag = Agent(OfflinePlanner)
-    rep = ag.run(ag.start_job("Check Project Alpha deliveries and submittals"))
+    ag.run(ag.start_job("Check Project Alpha deliveries and submittals"))
     # Offline job A calls list_late/chase or read_table via explicit check -> test read_table flow in Agent
     class TableReadLLM:
         name = "mock-rt12"

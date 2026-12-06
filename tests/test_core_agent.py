@@ -1,7 +1,5 @@
 """Core agent execution, crash recovery, outbox, approvals, and workflow chase tests."""
-import json
 import os
-import sys
 import types
 import pytest
 from amber import dataset, state, events, approvals, cli
@@ -20,8 +18,8 @@ def test_crash_restart_no_duplicates(ws):
     with pytest.raises(SimulatedCrash):
         ag.run(job)
     ag2 = Agent(OfflinePlanner)
-    rep = ag2.run_until_settled(job, lambda p: (True, "ok"))
-    rep = ag2.run_until_settled(job, lambda p: (True, "ok"))
+    ag2.run_until_settled(job, lambda p: (True, "ok"))
+    ag2.run_until_settled(job, lambda p: (True, "ok"))
     emails = sent(ws)
     assert len(emails) == 9 and len({e["submittal_id"] for e in emails}) == 9
 

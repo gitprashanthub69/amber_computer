@@ -1,5 +1,4 @@
 """Real-mailbox importer (.eml and .mbox) into Amber workspace inbox.jsonl & documents/."""
-import datetime as dt
 import difflib
 import email
 import email.policy
@@ -11,7 +10,6 @@ import mailbox
 import os
 import re
 from . import config, ingest, replies, state
-from .dataset import read_table
 
 _SUB_RE = re.compile(r"\b(SUB-\d+)\b", re.I)
 _PO_RE = re.compile(r"\b(PO-\d+)\b", re.I)

@@ -1,6 +1,5 @@
 """Shared deterministic procurement sub-workflows usable by both OfflinePlanner and LLMPlanner."""
 import re
-from . import config
 
 ETA_RE = re.compile(r"(\d{4}-\d{2}-\d{2})")
 REPLY_COOLDOWN_DAYS = 3

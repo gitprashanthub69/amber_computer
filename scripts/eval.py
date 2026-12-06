@@ -15,7 +15,7 @@ from functools import partial
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from amber import config, dataset, events, state, verifier
+from amber import config, dataset, events, state
 from amber.agent import Agent, make_planner
 
 
@@ -225,7 +225,7 @@ def write_eval_md(out_path: str, offline_rows: list[dict], live_rows: list[dict]
         "",
         f"- **Date:** `{today}`",
         f"- **Scenarios:** `{len(offline_rows)}` seeded synthetic scenarios (Seeds `0..19`, mixed `small=18` / `medium=60` / `large=200` submittals, 50% clean / 50% messy headers & dates)",
-        f"- **Offline Planner:** `offline-playbooks` (`$0.0000`)",
+        "- **Offline Planner:** `offline-playbooks` (`$0.0000`)",
         f"- **Live Suite (`{live_model}`):** `{len(live_rows)}` scenarios executed under `$1.00` cap",
         "",
         "## Aggregate Metrics",

@@ -117,7 +117,6 @@ def resolve_source_citation(cite: str, work_dir: str | None = None, snippet: str
             body = raw_rows[1:] if len(raw_rows) > 1 else []
         else:
             # Read normalized table / XLSX sheet rows via ingest
-            matched_rows = []
             headers = []
             body = []
             for stem in ("purchase_orders", "deliveries", "submittals", "schedule", "specs", "quotes", "history"):
@@ -130,7 +129,6 @@ def resolve_source_citation(cite: str, work_dir: str | None = None, snippet: str
                         by_r = {r["_row"]: [str(r.get(k, "")) for k in headers] for r in tbl}
                         body = [by_r.get(rn, [""] * len(headers)) for rn in range(2, max_r + 1)]
                     break
-                matched_rows = matched_rows  # lint-clean
         if not body:
             return {"ok": False, "citation": c, "kind": "table", "error": f"could not inspect rows for {fname}"}
         min_t, max_t = min(targets), max(targets)

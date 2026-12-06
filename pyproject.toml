@@ -27,3 +27,6 @@ py-modules = ["mcp_server", "specialists_mcp"]
 
 [tool.setuptools.packages.find]
 include = ["amber*"]
+
+[tool.ruff.lint]
+select = ["E711", "E712", "E713", "E714", "E721", "E722", "E9", "F"]

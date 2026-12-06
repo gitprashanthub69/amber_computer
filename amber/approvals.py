@@ -4,7 +4,7 @@ import getpass
 import os
 import socket
 import sys
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import HTTPServer
 from . import config, state, specialists
 from .agent import Agent
 from .dataset import _slug, read_table

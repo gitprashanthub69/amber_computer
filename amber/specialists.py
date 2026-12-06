@@ -2,7 +2,6 @@
 They never guess: missing or conflicting inputs lower confidence and set needs_human."""
 import json
 import math
-import os
 import re
 import statistics
 from . import config, documents, ingest, state

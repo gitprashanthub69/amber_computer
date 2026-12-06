@@ -1,5 +1,5 @@
 """Tool registry. `irreversible` tools need human approval. `side_effects` tools are de-duplicated."""
-import csv, datetime as dt, json, os, re
+import csv, datetime as dt, json, os
 from dataclasses import dataclass
 from email.message import EmailMessage
 from email.utils import format_datetime

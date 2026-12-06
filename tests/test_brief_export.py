@@ -7,7 +7,7 @@ import urllib.request
 from http.server import HTTPServer
 import pytest
 from pypdf import PdfReader
-from amber import dataset, render, state, ui
+from amber import dataset, state, ui
 from amber.agent import Agent
 from amber.planner import OfflinePlanner
 
@@ -23,7 +23,7 @@ def ws(tmp_path, monkeypatch):
 def test_cli_brief_export_html_md_pdf_and_cockpit_endpoint(ws, tmp_path):
     ag = Agent(OfflinePlanner)
     jid = ag.start_job("Chase every submittal more than a week late and tell me which put the schedule at risk")
-    rep = ag.run_until_settled(jid, lambda p: (True, "ok"))
+    ag.run_until_settled(jid, lambda p: (True, "ok"))
 
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     py_path = root + (os.pathsep + os.environ["PYTHONPATH"] if os.environ.get("PYTHONPATH") else "")

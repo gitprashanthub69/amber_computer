@@ -3,10 +3,6 @@ import asyncio
 import json
 import os
 import sys
-import pytest
-from amber import state, events, approvals
-from amber.agent import Agent, SimulatedCrash
-from amber.planner import OfflinePlanner
 from amber.tools import TOOLS
 from helpers import GOAL
 

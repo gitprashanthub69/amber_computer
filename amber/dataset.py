@@ -11,7 +11,6 @@ import os
 import random
 import re
 import shutil
-import sys
 from . import config, documents, ingest
 
 TABLE_HEADERS = {
