@@ -1,5 +1,7 @@
 # Amber Computer
 
+[![Tests](https://github.com/gitprashanthub69/amber_computer/actions/workflows/tests.yml/badge.svg)](https://github.com/gitprashanthub69/amber_computer/actions/workflows/tests.yml)
+
 **Amber Computer** is a general-purpose, restart-safe construction procurement agent built for **Track 1 (Amber General Intelligence)** of the Kaya AI Grand Challenge. Give it a plain-English procurement job—chasing overdue submittals across weeks, reconciling site deliveries against purchase orders, or resolving conflicting vendor bids and technical specifications—and it plans multi-step workflows from tool descriptions, orchestrates specialist agents, guards every irreversible action behind human approval, verifies all citations and recomputed numbers before returning, defends against prompt injection in vendor emails, and resumes seamlessly across crashes and simulated days without ever repeating a side effect.
 
 ## Submission
