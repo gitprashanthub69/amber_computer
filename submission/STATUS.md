@@ -16,7 +16,7 @@
 | Step 3 Out-of-Scope Line | Added `_wrap_comma_items` in `amber/render.py` to wrap whole comma items cleanly without dangling `"1..."`, added `test_out_of_scope_line_wraps_whole_items_without_dangling_truncation` | `DONE` | `5c09b68` | **`51 passed`** (`128.77s`) |
 | Step 4 MCP Docs & Exit | Added `stderr` banner + `KeyboardInterrupt` exit in `mcp_server.py`, `"Running the MCP server"` note in `README.md`, added `test_mcp_server_banner_and_clean_keyboard_interrupt` | `DONE` | `2049626` | **`52 passed`** (`154.18s`); 8 tools verified via `list_tools()` |
 | Step 5 `approvals-ui` Port Guard | Added `_ApprovalsHTTPServer` (`SO_EXCLUSIVEADDRUSE` on Windows) + `"Port <N> busy; try --port <N+1>"` nonzero exit in `amber/approvals.py`, added `test_approvals_ui_busy_port_exits_nonzero_with_helpful_error` | `DONE` | `623cbfe` | **`53 passed`** (`165.25s`) |
-| Step 6 Outputs, Docs & Clean Clone | Refreshed `outputs/examples/` via offline `run_demo.py` (`12.63s`, no live LLM calls), updated `CHANGELOG.md`, `README.md`, `submission/STATUS.md`, ran clean-clone venv + `git log -p --all` secret scan | `DONE` | HEAD | Clean-clone check + **`53 passed`** |
+| Step 6 Outputs, Docs & Clean Clone | Refreshed `outputs/examples/` via offline `run_demo.py` (`12.63s`, no live LLM calls), updated `CHANGELOG.md`, `README.md`, `submission/STATUS.md`, ran clean-clone venv (`97200f1`) + `git log -p --all` secret scan | `DONE` | `97200f1`..HEAD | Clean-clone check (**`53 passed in 130.83s`**) + `0` secrets leaked |
 
 ---
 
@@ -48,10 +48,10 @@
 
 ## Latest Verification Results (`2026-12-06`)
 
-1. **Fresh Clean-Clone Verification (isolated clone of `final-hardening` @ `4cdf883` + fresh `.venv` + `pip install -r requirements.txt` + `pip install -e .`):**
-   - `pytest -q tests`: **`47 passed in 164.29s`** (`0` warnings via `pytest.ini`, `0` failed, `0` skipped).
-   - `run_demo.py --planner offline`: **`9.97s`** (`10.53s` subprocess), `Emails actually sent: 12; duplicates: 0`.
-   - `python -m amber demo`: **`10.42s`** (`10.86s` subprocess), `Emails actually sent: 12; duplicates: 0`.
+1. **Fresh Clean-Clone Verification (isolated clone of `tiny-polish` @ `97200f1` + fresh `.venv` + `pip install -r requirements.txt` + `pip install -e .`):**
+   - `pytest -q tests`: **`53 passed in 130.83s`** (`0` warnings via `pytest.ini`, `0` failed, `0` skipped).
+   - `run_demo.py --planner offline`: **`10.06s`** (`10.37s` subprocess), `Emails actually sent: 12; duplicates: 0`.
+   - `python -m amber demo`: **`10.05s`** (`10.32s` subprocess), `Emails actually sent: 12; duplicates: 0`.
    - `mcp_server.mcp.list_tools()`: **`8` tools** (`run_job`, `list_jobs`, `job_plan`, `pending_approvals`, `approve_action`, `job_status`, `action_log`, `advance_simulated_days`).
 2. **Secret History & Env Hygiene Scan (`git log -p --all`):**
    - API key regex scan (`AIza...`, `sk-...`, `AQ....`, non-empty `*_API_KEY=`): **`0` real secrets leaked** (verified empty `.env.example` headers only).
