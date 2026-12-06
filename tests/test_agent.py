@@ -1550,7 +1550,7 @@ def test_foreign_data_registers_end_to_end(tmp_path, monkeypatch):
     monkeypatch.setenv("AMBER_WORK", str(work))
     dataset.reset_workspace(data_dir=foreign_dir)
     state.init()
-    state.set_day(5)
+    assert events.advance(5) == 5
 
     subs = {r["submittal_id"]: r for r in dataset.read_table("submittals")}
     assert set(subs) == {"S-101", "S-102", "S-103", "S-104", "S-105", "S-106"}

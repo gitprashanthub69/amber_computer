@@ -7,9 +7,13 @@ from .dataset import read_table, write_table
 
 
 def advance(n: int = 1) -> int:
-    """Advance simulated clock by n days and apply scheduled events from scenario.json."""
-    with open(os.path.join(config.work(), "scenario.json"), encoding="utf-8") as f:
-        sc = json.load(f)
+    """Advance simulated clock by n days and apply scheduled events from scenario.json if present."""
+    sc_path = os.path.join(config.work(), "scenario.json")
+    if os.path.exists(sc_path):
+        with open(sc_path, encoding="utf-8") as f:
+            sc = json.load(f)
+    else:
+        sc = {"events": []}
     d0 = state.day()
     for d in range(d0 + 1, d0 + n + 1):
         for k, e in enumerate(x for x in sc["events"] if x["day"] == d):
