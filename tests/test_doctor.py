@@ -1,0 +1,69 @@
+"""Tests for `python -m amber doctor` environment and audit-chain diagnostics."""
+import json
+import sqlite3
+import sys
+
+import pytest
+
+from amber import cli, dataset, doctor, state
+from amber.agent import Agent
+from amber.planner import OfflinePlanner
+
+
+@pytest.fixture
+def doc_ws(tmp_path, monkeypatch):
+    monkeypatch.setenv("AMBER_WORK", str(tmp_path))
+    dataset.reset_workspace()
+    state.init()
+    return tmp_path
+
+
+def test_doctor_cli_json_and_never_leaks_secrets(doc_ws, monkeypatch, capsys):
+    secret = "AIzaTestFakeSecretValueNeverLeak99"
+    monkeypatch.setenv("GEMINI_API_KEY", secret)
+
+    monkeypatch.setattr(sys, "argv", ["amber", "doctor", "--json"])
+    cli.main()
+    raw = capsys.readouterr().out
+    assert secret not in raw
+    payload = json.loads(raw)
+    assert payload["ok"] is True
+    assert payload["status"] in ("pass", "warn")
+    checks = {c["name"]: c for c in payload["checks"]}
+    assert checks["python"]["status"] == "pass"
+    assert checks["dependencies"]["status"] in ("pass", "warn")
+    assert checks["providers"]["configured"]["GEMINI_API_KEY"] == "set"
+    assert checks["workspace"]["writable"] is True
+    assert checks["mcp_entrypoints"]["status"] == "pass"
+    assert checks["audit_chain"]["status"] == "pass"
+
+    monkeypatch.setattr(sys, "argv", ["amber", "doctor"])
+    cli.main()
+    text_out = capsys.readouterr().out
+    assert "AMBER DOCTOR" in text_out
+    assert secret not in text_out
+
+
+def test_doctor_detects_tampered_audit_chain_and_exits_nonzero(doc_ws, monkeypatch, capsys):
+    job = Agent(OfflinePlanner).start_job("Test doctor audit check")
+    act, _ = state.new_action(job, "read_inbox", {}, "probe", key_args=None)
+    state.update_action(act["id"], status="done", result={"ok": True}, sources=[])
+
+    # Tamper directly in SQLite to corrupt the hash chain
+    dbp = doc_ws / "amber_state.db"
+    con = sqlite3.connect(dbp)
+    con.execute("UPDATE actions SET reason='tampered' WHERE id=?", (act["id"],))
+    con.commit()
+    con.close()
+
+    res = doctor.run_doctor(work_dir=str(doc_ws))
+    assert res["ok"] is False
+    checks = {c["name"]: c for c in res["checks"]}
+    assert checks["audit_chain"]["status"] == "fail"
+
+    monkeypatch.setattr(sys, "argv", ["amber", "doctor"])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 1
+    out = capsys.readouterr().out
+    assert "[FAIL] audit_chain" in out

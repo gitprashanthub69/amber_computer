@@ -1,7 +1,7 @@
-"""CLI: python -m amber demo | reset | jobs | run "goal" [--day N] [--inbox-dir PATH] | import-inbox PATH | whatif [SUB/ACT] --slip N | status JOB | plan JOB | approvals | ui | approvals-ui | pending | approve ID | reject ID | advance N | log JOB | verify-log [--job N]"""
+"""CLI: python -m amber demo | reset | jobs | run "goal" [--day N] [--inbox-dir PATH] | import-inbox PATH | whatif [SUB/ACT] --slip N | brief --job N | doctor [--json] | status JOB | plan JOB | approvals | ui | approvals-ui | pending | approve ID | reject ID | advance N | log JOB | verify-log [--job N]"""
 import argparse, json
 from functools import partial
-from . import approvals, dataset, demo, events, inbox_import, render, specialists, state
+from . import approvals, dataset, demo, doctor, events, inbox_import, render, specialists, state
 from .agent import Agent, export_log, make_planner
 
 
@@ -68,9 +68,20 @@ def main():
     br.add_argument("--job", type=int, required=True)
     br.add_argument("--format", default="html", choices=["html", "md", "pdf"])
     br.add_argument("--out", default="", help="Optional output file path (or '-' for html/md stdout)")
+    dr = sub.add_parser("doctor", help="Check Python, dependencies, provider config, workspace, MCP, and audit chain")
+    dr.add_argument("--json", action="store_true")
     a = ap.parse_args()
     if a.cmd == "demo":
         demo.run_demo(planner=a.planner, data_dir=a.data_dir, messy=a.messy, out_dir=a.out_dir)
+        return
+    if a.cmd == "doctor":
+        res = doctor.run_doctor()
+        if a.json:
+            print(json.dumps(res, indent=1))
+        else:
+            print(doctor.format_doctor_report(res))
+        if not res["ok"]:
+            raise SystemExit(1)
         return
     state.init()
     if a.cmd == "reset":
