@@ -130,7 +130,7 @@ All live measurements below were measured on **2026-12-05** on **Google Gemini**
 
 | Job | Planner | Result | Steps (LLM Calls) | Est. Cost (USD) | Seconds |
 |---|---|---|---:|---:|---:|
-| Full 3-job multi-day demo (`outputs/examples/demo_run_llm.txt`, *prior `accuracy-fixes` sweep*) | `gemini-3.1-flash-lite` | Pass (`0` verifier failures: Job A `44/44`, B `9/9`, C `55/55`; `8` sent, `0` dupes) | 33 | \$0.0216 | 249.8s |
+| Full 3-job multi-day demo (`outputs/examples/demo_run_llm.txt`, *earlier `2026-12-05` live run*) | `gemini-3.1-flash-lite` | Pass (`0` verifier failures: Job A `44/44`, B `9/9`, C `55/55`; `8` sent, `0` dupes) | 33 | \$0.0216 | 249.8s |
 | Full 3-job multi-day demo (`outputs/examples/demo_run_offline.txt`) | `offline-playbooks` | Pass (`15` workspace emails across Jobs A–C, `0` dupes, `0` verifier failures, injection blocked) | 0 | \$0.0000 | 8.3s |
 | Live Voltera scoped CLI query (`outputs/examples/voltera_report.json`, 3/3 consistent; [docs/CONSISTENCY.md](docs/CONSISTENCY.md)) | `gemini-3.1-flash-lite` | Pass (`verifier_failed=0`, `40/40`, `conf 0.55`, `1` risk + `1` spec fail `Q-01` + `2` conflicts + `1` PO shortage, `8` OOS collapsed) | 6 | \$0.0040 | 35.9s |
 | Unseen 1: POs due in 14d with no delivery (`outputs/unseen/job_1_report.json`) | `gemini-3.1-flash-lite` | Pass (`verifier_failed=0`, `51/51`, `conf 0.65`) | 6 | \$0.0035 | 40.6s |
@@ -140,7 +140,7 @@ All live measurements below were measured on **2026-12-05** on **Google Gemini**
 | Live `xlarge` 1,000-submittal audit (`docs/EVAL.md`) | `gemini-3-flash-preview` | Pass (`verifier_failed=0`, `2,204/2,204`, `201` risks, `65` rendered lines) | 8 | \$0.3309 *(uncalibrated fallback)* | 54.9s |
 | Offline `xlarge` 1,000-submittal chase+risk (`docs/EVAL.md`) | `offline-playbooks` | Pass (`1,533/1,533` verified, `333` queued, `201` risks, `108` rendered lines) | 0 | \$0.0000 | 30.9s |
 | Live 3-job demo 5x consistency (`docs/CONSISTENCY.md`) | `gemini-3.1-flash-lite` | Partial (`1/5` completed: `0` verifier fails, `8` sent, `0` dupes; Runs 2–5 blocked by Gemini `500` RPD `429`) | 41 (Run 1) | \$0.0309 | 284.8s |
-| 20-Scenario Live Eval Dev Sweep (`Seeds 0..19`, `docs/EVAL.md`) | `gemini-3.1-flash-lite` (`20/20` seeds under `$1` cap) | Late `1.00/1.00`, Risk `1.00/0.99`, Short `0.86/1.00`, Abstain `0.98`, Inj `1.00`, `0` fab cites | 20 seeds | \$0.0107 avg (`$0.2145` total) | 134.5s avg |
+| 20-Scenario Live Dev Evaluation (`Seeds 0..19`, `docs/EVAL.md`) | `gemini-3.1-flash-lite` (`20/20` seeds under `$1` cap) | Late `1.00/1.00`, Risk `1.00/0.99`, Short `0.86/1.00`, Abstain `0.98`, Inj `1.00`, `0` fab cites | 20 seeds | \$0.0107 avg (`$0.2145` total) | 134.5s avg |
 | 20-Scenario Held-Out Eval (`Seeds 20..39`, `docs/EVAL.md`) | `gemini-3.5-flash-lite` (`20/20` live) & `offline-playbooks` | **Live `1.00/1.00`** across Late/Risk/Short/Abstain/Inj (`0` fab cites); Offline `1.00/1.00` (`9.5s` avg) | 20 seeds | \$0.0176 avg (`$0.3524` total) | 77.9s avg |
 
 ## Data
