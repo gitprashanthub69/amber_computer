@@ -1,12 +1,26 @@
 # Amber Computer — Engineering & Submission Status
 
-**Repository:** `https://github.com/gitprashanthub69/amber_computer` (`main`)  
+**Repository:** `https://github.com/gitprashanthub69/amber_computer` (`main`, tag `v1.0-submission`)  
 **Track:** Track 01 — Amber General Intelligence (`1.1` + `1.2` + `1.3`), Kaya AI Grand Challenge (Students Division)  
 **Last Verified:** `2026-12-06`
 
 ---
 
-## Final Hardening Ledger (`final-hardening` from `round1-safe5`)
+## Tiny Polish Ledger (`tiny-polish` from `round1-safe6`)
+
+| Step | Scope | Status | Commit | Evidence / Honest Notes |
+| --- | --- | --- | --- | --- |
+| Step 0 Safety Tag | Tagged `main` (`ba27ef2`) as `round1-safe6`, pushed tag, branched `tiny-polish` | `DONE` | `ba27ef2` | Rollback anchor pushed to `origin` |
+| Step 1 `needs_human` Dedupe | Keyed `(entity_id, issue_type)` in `amber/scope.py` (`dedupe_needs_human`), wired into `agent.py` + `render.py`, added `test_dedupe_near_identical_needs_human_keeps_detailed_version` | `DONE` | `574b58a` | **`49 passed`** (`129.48s`) |
+| Step 2 Duplicate `Why` Word | Stripped duplicated leading word/prefix before `_trunc` in `amber/render.py` (`_shorten_why` & findings), added `test_shorten_why_strips_duplicated_leading_word` | `DONE` | `9f888e3` | **`50 passed`** (`130.62s`) |
+| Step 3 Out-of-Scope Line | Added `_wrap_comma_items` in `amber/render.py` to wrap whole comma items cleanly without dangling `"1..."`, added `test_out_of_scope_line_wraps_whole_items_without_dangling_truncation` | `DONE` | `5c09b68` | **`51 passed`** (`128.77s`) |
+| Step 4 MCP Docs & Exit | Added `stderr` banner + `KeyboardInterrupt` exit in `mcp_server.py`, `"Running the MCP server"` note in `README.md`, added `test_mcp_server_banner_and_clean_keyboard_interrupt` | `DONE` | `2049626` | **`52 passed`** (`154.18s`); 8 tools verified via `list_tools()` |
+| Step 5 `approvals-ui` Port Guard | Added `_ApprovalsHTTPServer` (`SO_EXCLUSIVEADDRUSE` on Windows) + `"Port <N> busy; try --port <N+1>"` nonzero exit in `amber/approvals.py`, added `test_approvals_ui_busy_port_exits_nonzero_with_helpful_error` | `DONE` | `623cbfe` | **`53 passed`** (`165.25s`) |
+| Step 6 Outputs, Docs & Clean Clone | Refreshed `outputs/examples/` via offline `run_demo.py` (`12.63s`, no live LLM calls), updated `CHANGELOG.md`, `README.md`, `submission/STATUS.md`, ran clean-clone venv + `git log -p --all` secret scan | `DONE` | HEAD | Clean-clone check + **`53 passed`** |
+
+---
+
+## Prior Final Hardening Ledger (`final-hardening` from `round1-safe5`)
 
 | Step | Scope | Status | Commit | Evidence / Honest Notes |
 | --- | --- | --- | --- | --- |

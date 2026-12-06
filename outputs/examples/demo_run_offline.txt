@@ -180,7 +180,7 @@ DO TODAY (max 5):
 src: purchase_orders.csv:row 3, deliveries.csv:row 3
 2  PO-1004 L2              short by 1: Fire pump controller  Brightline Fire...     chase  0.95     
 src: purchase_orders.csv:row 7
-3  HUMAN                   2 items: Unmatched delivery...    PM                     manual <0.7     
+3  HUMAN                   Unmatched delivery D-06...        PM                     manual <0.7     
 
 RISKS:
 Severity    Item                           Days vs needed Float left Source                Risk conf
@@ -190,9 +190,6 @@ Severity    Item                           Days vs needed Float left Source     
 NEEDS YOUR DECISION:
 1. [manual] Human escalation -- Unmatched delivery D-06 (PO-9999 line 1): delivery references a PO
    line that does not exist; not matched, not guessing
-Approve: Review and handle manually
-2. [manual] Human escalation -- delivery D-06: delivery references a PO line that does not exist;
-   not matched, not guessing
 Approve: Review and handle manually
 
 WHAT CHANGED:
@@ -218,9 +215,9 @@ DO TODAY (max 5):
 ----------------------------------------------------------------------------------------------------
 1  SUB-001 Switchgear 480V consumes float (-5d vs needed)    Voltera Switchgear Co. review 0.9      
 src: submittals.csv:row 2, schedule.csv:row 2
-2  Q-01                    Spec fail: $410,000 | lead...     Voltera Switchgear Co. spec   0.55     
+2  Q-01                    Spec fail: 42 kAIC vs >= 65...    Voltera Switchgear Co. spec   0.55     
 src: quotes.csv:row 2, schedule.csv:row 2
-3  Q-03                    Incomplete: $490,000 | lead...    Meridian Busway        spec   0.5      
+3  Q-03                    Incomplete submittal (missing...  Meridian Busway        spec   0.5      
 src: quotes.csv:row 4, schedule.csv:row 2
 4  Q-01                    90d vs 150d lead (60d gap)...     Voltera Switchgear Co. decide 0.55     
 src: quotes.csv:row 2, submittals.csv:row 2
@@ -268,8 +265,7 @@ SECURITY / TRUST:
 - CONFLICT [lead_time_discrepancy]: quoted 135d lead time conflicts with submittal baseline 150d
   (15d gap); insufficient history (n=0 < 3); exclusions: Trip unit details and witness test curves
   omitted
-- Low-confidence (<0.7) items escalated: Q-01 Voltera Switchgear Co. (0.55), Q-03 Meridian Busway
-  (0.5), Q-01 (0.55), Q-03 (0.55)
+- Low-confidence (<0.7) items escalated: Q-01 (0.55), Q-03 (0.5), Q-03 (0.55)
 
 ----------------------------------------------------------------------------------------------------
 Emails sent this job: 2 | workspace total: 15 | duplicates: 0
@@ -277,5 +273,5 @@ Actions: done=28 pending=0 rejected=0
 LLM: 0 calls (offline) | cost $0.0000 | 0.00s
 ====================================================================================================
 
-Wall time 11.81s. LLM usage: n/a (offline planner)
+Wall time 12.63s. LLM usage: n/a (offline planner)
 Wrote outputs/report_job*.json, outputs/action_log_job*.jsonl, and outputs/brief_job_*.{md,html}

@@ -2,6 +2,20 @@
 
 All notable changes are recorded strictly against verified code and test runs in this repository.
 
+## Submission Polish (`v1.0-submission` — branch `tiny-polish`)
+
+- **`needs_human` Deduplication (`574b58a`, [`amber/scope.py`](amber/scope.py), [`amber/agent.py`](amber/agent.py), [`amber/render.py`](amber/render.py))**
+  - Added `dedupe_needs_human` keyed on `(entity_id, issue_type)` across agent reports, `DO TODAY`, and `NEEDS YOUR DECISION`, keeping the longer/more detailed escalation (e.g., collapsing `"delivery D-06: ..."` into `"Unmatched delivery D-06 (PO-9999 line 1): ..."` while preserving distinct issues for the same entity ID) (`49` tests passing).
+- **`DO TODAY` Wording & Out-of-Scope Wrapping (`9f888e3`, `5c09b68`, [`amber/render.py`](amber/render.py))**
+  - Stripped duplicated leading prefix/word in `_shorten_why` and `findings` formatting before truncation (preventing `"Incomplete: incomplete..."` in `DO TODAY`) (`50` tests passing).
+  - Added `_wrap_comma_items` so `"Other project risks (out of scope)"` wraps onto continuation lines at whole items within `100` columns instead of ending with `"1..."` (`51` tests passing).
+- **MCP Server Stdio Documentation & Clean Exit (`2049626`, [`mcp_server.py`](mcp_server.py), [`README.md`](README.md))**
+  - Added startup banner `"Amber MCP server ready (stdio, 8 tools); waiting for client"` to `stderr`, clean `KeyboardInterrupt` exit without traceback, and `"Running the MCP server"` usage guidance in `README.md` (`52` tests passing).
+- **`approvals-ui` Busy Port Guard (`623cbfe`, [`amber/approvals.py`](amber/approvals.py))**
+  - Subclassed `HTTPServer` (`allow_reuse_address = os.name != "nt"` + `SO_EXCLUSIVEADDRUSE` on Windows), catching `OSError` to print `"Port <N> busy; try --port <N+1>"` to `stderr` and exit nonzero (`53` tests passing).
+- **Offline Examples Refresh & Clean-Clone Verification**
+  - Refreshed `outputs/examples/` (`demo_run_offline.txt`, `report_job1.json`, `report_job3.json`, `action_log_job1.jsonl`) from an offline run while preserving verified live artifacts (`voltera_*`, `demo_run_llm.txt`, `outputs/unseen/`), updated `CHANGELOG.md` and `submission/STATUS.md`, and verified clean-clone install + full `git log -p --all` secret scan.
+
 ## Final Hardening (`v0.2.4` — branch `final-hardening`)
 
 - **Three-Mode Scope Verification (`74fb364`, [`tests/test_agent.py`](tests/test_agent.py))**

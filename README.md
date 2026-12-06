@@ -60,7 +60,7 @@ Add **one** API key in `.env` for live `--planner llm` mode (`.env` is git-ignor
 
 ## How to Run
 
-- **Full test suite (48 tests, offline + mocked LLM + foreign spreadsheets + xlarge 1,000-row scale + JSON schema + live MCP stdio)**:
+- **Full test suite (53 tests, offline + mocked LLM + foreign spreadsheets + xlarge 1,000-row scale + JSON schema + live MCP stdio)**:
   ```bat
   .venv\Scripts\python.exe -m pytest -q tests
   ```

@@ -53,7 +53,7 @@
   {
    "item": "Q-01 Voltera Switchgear Co.",
    "status": "non_compliant",
-   "detail": "$410,000 | lead range [90, 120, 165]d | spec=non_compliant | sched=consumes_float (-5d slack)",
+   "detail": "Short-circuit withstand rating: quoted '42 kAIC' vs required '>= 65 kAIC'; Enclosure rating: quoted 'NEMA 1 indoor' vs required 'NEMA 3R outdoor'",
    "confidence": 0.55,
    "sources": [
     "quotes.csv:row 2",
@@ -64,7 +64,9 @@
     "specs.csv:row 5",
     "specs.csv:row 6",
     "submittals.csv:row 2"
-   ]
+   ],
+   "quote_id": "Q-01",
+   "vendor": "Voltera Switchgear Co."
   },
   {
    "item": "Q-02 Ironpeak Power",
@@ -85,7 +87,7 @@
   {
    "item": "Q-03 Meridian Busway",
    "status": "incomplete",
-   "detail": "$490,000 | lead range [135, 142, 165]d | spec=incomplete | sched=consumes_float (-5d slack)",
+   "detail": "Incomplete submittal (missing Breaker trip unit, Factory witness test & curves)",
    "confidence": 0.5,
    "sources": [
     "quotes.csv:row 4",
@@ -96,7 +98,9 @@
     "specs.csv:row 5",
     "specs.csv:row 6",
     "submittals.csv:row 2"
-   ]
+   ],
+   "quote_id": "Q-03",
+   "vendor": "Meridian Busway"
   }
  ],
  "schedule_risks": [
