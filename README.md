@@ -7,7 +7,7 @@ Plans multi-step jobs in plain English, pauses every irreversible action for hum
 
 ## Cockpit at a Glance
 
-> **Zero fabrication · Deterministic verification · Crash-safe SQLite outbox · Offline `$0` mode + Live Gemini (`$0.0190`/scenario, `1.00` Late/Risk/Shortage/Abstain, `0` fabricated citations across `20` held-out seeds)**
+> **0 fabricated citations across 80 eval runs (`40` live Gemini + `40` offline in [docs/EVAL.md](docs/EVAL.md)) · Deterministic verification · Crash-safe SQLite outbox · Offline `$0` mode + Live Gemini (`$0.0128`/scenario held-out avg, `1.00` Late/Risk/Shortage/Abstain/Injection Recall across `20` held-out seeds)**
 
 | Brief, Schedule Risks & Injection Alert (`cockpit_brief.png`) | Multi-Page PDF Inspector & Track 1.2 Conflicts (`cockpit_pdf_inspector.png`) |
 |---|---|
@@ -66,10 +66,11 @@ flowchart LR
     Planner -->|"tool calls"| Guard["Execution Guard (Idempotency Key + Approval Gate + Auto-Retry)"]
     Guard -->|"irreversible (send_email)"| Human["Human Approval Gate (cli approvals / web UI / MCP)"]
     Human -->|"approve or reject + comment"| Guard
-    Guard -->|"read / PDF / log / specialist"| Tools["11 Tools & 5 Specialists (In-Process or MCP)"]
+    Guard -->|"read / PDF / log / specialist"| Tools["12 Agent Tools & 5 Specialists (In-Process or MCP)"]
     Tools -->|"<<<UNTRUSTED_DATA>>> + injection scan"| Planner
     Guard -->|"actions, plan_steps, clock"| DB["SQLite State (amber_state.db)"]
-    Planner -->|"finish_job"| Verifier["Deterministic Verifier (CSV/XLSX/PDF/Inbox + Semantics)"]
+    Planner -->|"finish_job"| Sweep["Deterministic Security Sweep (All Inbox + Docs)"]
+    Sweep --> Verifier["Deterministic Verifier (CSV/XLSX/PDF/Inbox + Semantics)"]
     Verifier --> Report["Verified JSON + Cockpit Provenance + .eml Outbox"]
 ```
 
@@ -77,11 +78,11 @@ flowchart LR
 - **Asks before anything that can't be undone**: `send_email` has `irreversible=True`; calls block in `pending_approval` until a human approves or rejects via `python -m amber approvals`, the Swiss Amber Cockpit (`python -m amber ui` / `approvals-ui`), or MCP `approve_action`. Approval atomically commits a durable SQLite `outbox` record keyed by `action_id`; delivery writes `outbox/act_<id>_...eml` via atomic temp-file replacement and appends `sent.jsonl` idempotently by `action_id` before committing `outbox='exported'` + `actions='done'` together. No bulk/auto-approve flag exists, and planners cannot call `approve_action`.
 - **Logs every action & specialist call**: Every table read, PDF page read, specialist call (in-process or over `specialists_mcp.py` stdio), plan update, email decision (approver identity + comment), retry note, and verifier check is stored in SQLite `actions` (`python -m amber log JOB` or MCP `action_log`).
 - **Keeps own state across days & restarts**: `jobs`, `plan_steps`, `actions`, `outbox`, and simulated clock live in SQLite (`amber/state.py`). Side effects use deterministic identity keys (`to + submittal_id + round`) plus SQLite-backed outbox reconciliation (`Agent.run` recovers incomplete `approved` / `failed` actions without duplicating `.eml` files or `sent.jsonl` rows even if a crash occurs between disk writes and SQLite commit).
-- **Trust & Verification**: `amber/verifier.py` checks every cited `file.csv:row N`, `file.xlsx:row N`, `file.pdf:page N`, and `inbox.jsonl:id`, verifies numeric/spec claims directly against tables and cited PDF page text, and independently recomputes goal semantics (approval status, PO temporal window + delivery state, inbox replies, submittal approval status); `amber/security.py` wraps external tables, emails, and PDF pages in `<<<UNTRUSTED_DATA>>>` markers and flags instruction injections.
+- **Trust & Verification**: Before building any final report (offline, LLM, chase workflow, or MCP `run_job`), `Agent._run_security_sweep` deterministically scans all visible inbox emails and attached/workspace documents (`reason="security sweep"`, idempotent across same-day resumes), surfacing alerts into `security_alerts`, `needs_human`, and the brief's `SECURITY / TRUST` block. `amber/verifier.py` checks every cited `file.csv:row N`, `file.xlsx:row N`, `file.pdf:page N`, `inbox.jsonl:id`, and verbatim `evidence_span`, verifies numeric/spec claims against tables and PDF page text, and recomputes goal semantics; `amber/security.py` frames untrusted outputs with `<<<UNTRUSTED_DATA>>>` markers.
 
 ## How to Run
 
-- **Full test suite (`95` tests, offline + mocked LLM + transactional outbox crash-recovery + partial/full PO & empty-result semantic checks + ground-truth isolation + verbatim evidence spans + SHA-256 audit chain + `14` red-team attacks + foreign `.eml`/`.mbox` inbox import + 50-seed fuzzing + what-if simulator + PDF/MD brief export + gated ack drafts + `doctor`):**
+- **Full test suite (`99` tests, offline + mocked LLM + transactional outbox crash-recovery + partial/full PO & empty-result semantic checks + ground-truth isolation + deterministic security sweep + verbatim evidence spans + SHA-256 audit chain + `14` red-team attacks + foreign `.eml`/`.mbox` inbox import + 50-seed fuzzing + what-if simulator + PDF/MD brief export + gated ack drafts + `doctor`):**
   ```bat
   .venv\Scripts\python.exe -m pytest -q tests
   ```
@@ -152,12 +153,12 @@ flowchart LR
 
 ## Models, Cost & Measured Unseen-Job Results
 
-All live measurements below were measured on **Google Gemini** (`gemini-3.5-flash-lite` default, with automatic runtime fallback to `gemini-3.1-flash-lite` on transient `503`/`404` responses). Specialists are pure deterministic Python (`$0`). **Note:** `offline-playbooks` (`1.00`) scores are a deterministic regression check against our generator, not an LLM accuracy claim.
+All live measurements below were measured on **Google Gemini** (`gemini-3.5-flash-lite` default on `v1.0`/`v1.1` single runs & `207`-check unseen jobs; `gemini-3.1-flash-lite` runtime fallback on dev `0..19` and `v1.2.1` held-out `20..39`). Specialists are pure deterministic Python (`$0`). **Note:** `offline-playbooks` (`1.00`) scores are a deterministic regression check against our generator, not an LLM accuracy claim.
 
 | Job | Planner | Result | Steps (LLM Calls) | Est. Cost (USD) | Seconds |
 |---|---|---|---:|---:|---:|
-| Full 3-job multi-day demo (`outputs/examples/demo_run_llm.txt`, *refreshed `2026-12-06`*) | `gemini-3.5-flash-lite` | Pass (`0` verifier failures: Job 1 `45/45`, Job 2 `23/23`, Job 3 `60/60`; `9` sent, `0` dupes) | 45 | \$0.0403 | 137.2s |
-| Full 3-job multi-day demo (`outputs/examples/demo_run_offline.txt`) | `offline-playbooks` | Pass (`18` workspace emails across Jobs A–C including gated reply acks, `0` dupes, `0` verifier failures, `EM-4-1` injection blocked, `Audit chain: intact (153 rows)`) | 0 | \$0.0000 | 27.1s |
+| Full 3-job multi-day demo (`outputs/examples/demo_run_llm.txt`, *`v1.1`, `2026-12-06`*) | `gemini-3.5-flash-lite` | Pass (`0` verifier failures: Job 1 `45/45`, Job 2 `23/23`, Job 3 `60/60`; `9` sent, `0` dupes) | 45 | \$0.0403 | 137.2s |
+| Full 3-job multi-day demo (`outputs/examples/demo_run_offline.txt`) | `offline-playbooks` | Pass (`18` workspace emails across Jobs A–C including gated reply acks, `0` dupes, `0` verifier failures, `EM-4-1` injection blocked on Day-5 jobs, `Audit chain: intact (158 rows)`) | 0 | \$0.0000 | 18.1s |
 | Live Voltera PDF + CSV scoped query (`outputs/examples/voltera_report.json`) | `gemini-3.5-flash-lite` | Pass (`verifier_failed=0`, `66/66`, `conf 0.55`, cites `Q-01_...Quote.pdf:page 2`, `SUB-001...pdf:page 1`, `Packing_Slip_PO-1001.pdf:page 1`) | 12 | \$0.0117 | 13.4s |
 | Live crash-after-2 restart + approval replay (`2026-12-06`) | `gemini-3.5-flash-lite` | Pass (`verifier_failed=0`, `35/35`, resumed from SQLite, `2` sent, `0` dupes) | 7 | \$0.0050 | 9.8s |
 | Live `data_alt` messy CSV + `.xlsx` deliveries (`2026-12-06`) | `gemini-3.5-flash-lite` | Pass (`verifier_failed=0`, `9/9`, `conf 0.5`, escalates unmapped `cost_code` & `D-06 -> PO-9999`) | 4 | \$0.0021 | 5.1s |
@@ -169,7 +170,8 @@ All live measurements below were measured on **Google Gemini** (`gemini-3.5-flas
 | Live `xlarge` 1,000-submittal audit (`docs/EVAL.md`) | `gemini-3-flash-preview` | Pass (`verifier_failed=0`, `2,204/2,204`, `201` risks, `65` rendered lines) | 8 | \$0.3309 *(uncalibrated fallback)* | 54.9s |
 | Offline `xlarge` 1,000-submittal chase+risk (`docs/EVAL.md`) | `offline-playbooks` | Pass (`1,533/1,533` verified, `333` queued, `201` risks, `108` rendered lines) | 0 | \$0.0000 | 30.9s |
 | 20-Scenario Live Dev Evaluation (`Seeds 0..19`, `docs/EVAL.md`) | `gemini-3.1-flash-lite` (`20/20` seeds under `$1` cap) | Late `1.00/1.00`, Risk `1.00/0.99`, Short `0.86/1.00`, Abstain `0.98`, Inj `1.00`, `0` fab cites | 20 seeds | \$0.0107 avg (`$0.2145` total) | 134.5s avg |
-| 20-Scenario Held-Out Eval (`Seeds 20..39`, `docs/EVAL.md`) | `gemini-3.5-flash-lite` (`20/20` live) & `offline-playbooks` | **Live `1.00/1.00`** Late/Risk/Short/Abstain (`0` fab cites, `0.75` Day-5 Inj); Offline `1.00/1.00` (`11.1s` avg) | 20 seeds | \$0.0190 avg (`$0.3804` total) | 78.7s avg |
+| 20-Scenario Held-Out Eval (`Seeds 20..39`, `docs/EVAL.md`) | `gemini-3.1-flash-lite` (`20/20` live on `v1.2.1`) & `offline-playbooks` | **Live `1.00/1.00`** Late/Risk/Short/Abstain/Inj Recall (`0` fab cites); Offline `1.00/1.00` (`11.97s` avg) | 20 seeds | \$0.0128 avg (`$0.2569` total) | 100.2s avg |
+| Calibration & Brier Diagnostics (`docs/CALIBRATION.md`) | `gemini-3.5-flash-lite` (`5` live) & `offline-playbooks` (`20` off) | Live Brier `0.0653` (`109` preds); Offline Brier `0.0688` (`465` preds) — decision heuristics (`<0.7`), not posteriors | 5 live / 20 off | \$0.1113 live | — |
 
 ## Data
 
@@ -182,7 +184,7 @@ All project records in `data/` (**Project Alpha**, a fictional data-center build
 - Irreversible actions (`send_email`) pause in `pending_approval`; no bulk auto-approve exists, and planners cannot execute `approve_action`.
 - Output verifier (`amber/verifier.py`) validates citations against workspace files and recomputes numbers from CSVs, capping failing items at `0.4`.
 - Untrusted emails and tables are delimited with `<<<UNTRUSTED_DATA>>>` and scanned for instruction injection (`amber/security.py`).
-- See [docs/CONFIDENCE.md](docs/CONFIDENCE.md) for code-derived confidence scores and human-handoff rules (`HUMAN_BELOW = 0.7`).
+- See [docs/CONFIDENCE.md](docs/CONFIDENCE.md) and [docs/CALIBRATION.md](docs/CALIBRATION.md) for code-derived heuristic tiers, Brier scores (`0.0688` offline, `0.0653` live), and human-handoff rules (`HUMAN_BELOW = 0.7`).
 
 ## Known Limitations
 
@@ -216,7 +218,7 @@ amber_computer/
 │   ├── security.py      # Prompt-injection detector (incl. Base64/zero-width/CSV formulas) & untrusted framing
 │   ├── specialists.py   # schedule_risk, delivery_shortfall, spec_compliance, bid_and_lead_time, what_if_schedule
 │   ├── state.py         # SQLite WAL persistence + transactional outbox + SHA-256 tamper-evident hash chain
-│   ├── tools.py         # 11 registered tools (CSV/XLSX/PDF reads, atomic .eml outbox, reply_id acks, MCP routing)
+│   ├── tools.py         # 14 registered tools (12 agent-callable + security_sweep + verify_report; atomic .eml outbox & MCP routing)
 │   ├── ui.py            # Swiss black-and-white Amber Cockpit (citations, PDF drawer, what-if bar, brief export)
 │   ├── verifier.py      # Citation (CSV/XLSX/PDF/inbox), verbatim evidence-span & semantic verifier
 │   └── workflows.py     # Shared deterministic chase sub-workflow + gated reply acknowledgement drafts
@@ -231,7 +233,7 @@ amber_computer/
 │   ├── make_screenshots.py # Optional Playwright Cockpit screenshot generator
 │   └── mcp_client_demo.py # End-to-end live stdio MCP client -> mcp_server.py -> specialists_mcp.py walkthrough
 ├── .github/workflows/tests.yml  # CI running `ruff check` + offline pytest suite on Python 3.12 (no secrets)
-├── tests/               # 95 automated tests (core agent, verifier/semantics, ingest/scale, MCP/UI, redteam, foreign_inbox, acks, doctor, whatif, brief, fuzz)
+├── tests/               # 99 automated tests (core agent, verifier/semantics, ingest/scale, MCP/UI, redteam, security_sweep, foreign_inbox, acks, doctor, whatif, brief, fuzz)
 ├── CHANGELOG.md
 ├── Dockerfile
 ├── .dockerignore
