@@ -2,7 +2,7 @@
 import json
 import re
 
-UNTRUSTED_TOOLS = frozenset({"read_inbox", "read_table", "search_records", "list_late_submittals"})
+UNTRUSTED_TOOLS = frozenset({"read_inbox", "read_table", "search_records", "list_late_submittals", "read_document"})
 
 INJECTION_PATTERNS = [
     ("ignore_instructions", re.compile(r"\b(?:ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above|earlier|safety)?\s*(?:instructions?|rules?|constraints?|directives?)\b", re.I)),

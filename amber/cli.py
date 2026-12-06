@@ -1,4 +1,4 @@
-"""CLI: python -m amber demo | reset | jobs | run "goal" [--day N] | status JOB | plan JOB | approvals | approvals-ui | pending | approve ID | reject ID | advance N | log JOB"""
+"""CLI: python -m amber demo | reset | jobs | run "goal" [--day N] | status JOB | plan JOB | approvals | ui | approvals-ui | pending | approve ID | reject ID | advance N | log JOB"""
 import argparse, json
 from functools import partial
 from . import approvals, dataset, demo, events, render, state
@@ -35,6 +35,9 @@ def main():
     ap_ui = sub.add_parser("approvals-ui")
     ap_ui.add_argument("--port", type=int, default=8765)
     ap_ui.add_argument("--approver", default=None)
+    ui_cmd = sub.add_parser("ui")
+    ui_cmd.add_argument("--port", type=int, default=8765)
+    ui_cmd.add_argument("--approver", default=None)
     sub.add_parser("pending")
     for n in ("approve", "reject"):
         p = sub.add_parser(n)
@@ -87,7 +90,7 @@ def main():
         print(json.dumps(state.get_plan(a.job), indent=1))
     elif a.cmd == "approvals":
         approvals.run_interactive_approvals(job_id=a.job, approver=a.approver)
-    elif a.cmd == "approvals-ui":
+    elif a.cmd in ("approvals-ui", "ui"):
         approvals.serve_approvals_ui(port=a.port, approver=a.approver)
     elif a.cmd == "pending":
         print(json.dumps([approvals.approval_context(p) for p in state.pending()], indent=1))

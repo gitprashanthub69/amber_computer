@@ -1,8 +1,10 @@
 """Tool registry. `irreversible` tools need human approval. `side_effects` tools are de-duplicated."""
-import csv, json, os, datetime as dt
+import csv, datetime as dt, json, os, re
 from dataclasses import dataclass
+from email.message import EmailMessage
+from email.utils import format_datetime
 from typing import Callable
-from . import config, ingest, state, security, replies
+from . import config, documents, ingest, state, security, replies
 from .dataset import read_table, write_table
 from .specialists import SPECIALISTS
 
@@ -104,6 +106,23 @@ def list_late(min_days_late=7):
     return {"data": {"as_of": today.isoformat(), "items": items}, "sources": [i["source"] for i in items]}
 
 
+@register("list_documents", "List readable PDF and text documents in the project workspace (quotes, submittal packages, packing slips).")
+def list_documents():
+    docs = documents.discover_documents(config.work())
+    return {"data": {"count": len(docs), "documents": docs}, "sources": []}
+
+
+@register("read_document", "Read a project PDF or text document page-by-page (1-based page number) with extracted technical ratings, exclusions, and <file.pdf:page N> citations.",
+          {"filename": {"type": "string", "description": "Document filename or relative path from list_documents"},
+           "page": {"type": "integer", "description": "Optional 1-based page number (0 returns pages matching query or pages 1..10)"},
+           "query": {"type": "string", "description": "Optional keyword filter to return only matching pages"}},
+          ["filename"])
+def read_document_tool(filename, page=0, query=""):
+    res = documents.read_document(filename, page=int(page or 0), query=str(query or ""), work_dir=config.work())
+    srcs = list(res.get("sources") or [])
+    return {"data": res, "sources": srcs}
+
+
 @register("read_inbox", "Read the project mailbox (vendor replies received so far).")
 def read_inbox():
     path = os.path.join(config.work(), "inbox.jsonl")
@@ -149,6 +168,34 @@ def draft_email(to, subject, body):
     return {"data": {"drafted": True}, "sources": []}
 
 
+def _write_outbox_eml(to: str, subject: str, body: str, submittal_id: str = "", chase_round: int = 1) -> str:
+    """Write an inspectable RFC-2822 .eml file under workspace/outbox/ for each approved send."""
+    wd = config.work()
+    outbox = os.path.join(wd, "outbox")
+    os.makedirs(outbox, exist_ok=True)
+    existing = sorted(f for f in os.listdir(outbox) if f.lower().endswith(".eml"))
+    seq = len(existing) + 1
+    raw_tag = submittal_id or re.sub(r"[^A-Za-z0-9]+", "_", subject).strip("_")[:28] or "msg"
+    fname = f"{seq:04d}_{raw_tag}_r{int(chase_round or 1)}.eml"
+    fpath = os.path.join(outbox, fname)
+
+    msg = EmailMessage()
+    msg["From"] = "amber-procurement@project-alpha.example"
+    msg["To"] = to
+    msg["Subject"] = subject
+    sim_dt = dt.datetime.combine(config.date_of(state.day()), dt.time(9, 0), tzinfo=dt.timezone.utc)
+    msg["Date"] = format_datetime(sim_dt)
+    msg["X-Amber-Sim-Day"] = str(state.day())
+    if submittal_id:
+        msg["X-Amber-Submittal-ID"] = str(submittal_id)
+    msg["X-Amber-Chase-Round"] = str(int(chase_round or 1))
+    msg.set_content(body, subtype="plain", charset="utf-8")
+
+    with open(fpath, "wb") as f:
+        f.write(bytes(msg))
+    return f"outbox/{fname}"
+
+
 @register("send_email", "SEND an email to a vendor. Irreversible: needs human approval first.",
           {"to": {"type": "string"}, "subject": {"type": "string"}, "body": {"type": "string"},
            "submittal_id": {"type": "string"}, "round": {"type": "integer", "description": "chase round number"}},
@@ -160,8 +207,10 @@ def send_email(to, subject, body, submittal_id="", round=1):
     if left > 0:  # injected outage from the simulator
         state.set_meta("fail:send_email", left - 1)
         raise TransientToolError("mail gateway timeout")
-    _append("sent.jsonl", {"day": state.day(), "to": to, "subject": subject, "body": body, "submittal_id": submittal_id})
-    return {"data": {"sent": True, "to": to}, "sources": []}
+    eml_rel = _write_outbox_eml(to, subject, body, submittal_id=submittal_id, chase_round=round)
+    _append("sent.jsonl", {"day": state.day(), "to": to, "subject": subject, "body": body,
+                           "submittal_id": submittal_id, "eml_file": eml_rel})
+    return {"data": {"sent": True, "to": to, "eml_file": eml_rel}, "sources": []}
 
 
 def _update_csv_rows_in_place(csv_path: str, sid: str, new_status: str, new_eta: str, new_notes: str) -> bool:
@@ -253,6 +302,36 @@ def update_plan_tool(step_key, title, status, notes="", scope=None):
     raise RuntimeError("update_plan must be executed via Agent.execute so job_id is bound")
 
 
+def _run_async_coro(coro):
+    import asyncio, concurrent.futures
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(lambda: asyncio.run(coro)).result()
+
+
+def _call_specialist_over_mcp(name: str, args: dict) -> dict:
+    """Invoke a specialist tool via specialists_mcp.py over real MCP JSON-RPC stdio."""
+    import sys
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    script_path = os.path.join(config.ROOT, "specialists_mcp.py")
+    env = {**os.environ, "AMBER_WORK": config.work()}
+
+    async def _invoke():
+        params = StdioServerParameters(command=sys.executable, args=[script_path], env=env)
+        async with stdio_client(params) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                res = await session.call_tool(name, dict(args or {}))
+                return json.loads(res.content[0].text)
+
+    return _run_async_coro(_invoke())
+
+
 @register("call_specialist", "Call a deterministic specialist agent (use schedule_risk with input={} for ALL open submittals, or scope with submittal_ids/package_id; slack_days = float remaining, negative means late). Available: " + "; ".join(
     f"{k}(takes {v['takes']}, returns {v['returns']})" for k, v in SPECIALISTS.items()),
           {"name": {"type": "string", "enum": list(SPECIALISTS)},
@@ -267,7 +346,14 @@ def update_plan_tool(step_key, title, status, notes="", scope=None):
                      }}},
           ["name", "input"])
 def call_specialist(name, input):
-    out = SPECIALISTS[name]["fn"](input)
+    if name not in SPECIALISTS:
+        raise ValueError(f"unknown specialist {name!r}")
+    use_mcp = os.environ.get("AMBER_SPECIALISTS_MCP", "").strip().lower() in ("1", "true", "yes")
+    if use_mcp:
+        out = _call_specialist_over_mcp(name, input or {})
+        out["transport"] = "mcp-stdio"
+    else:
+        out = SPECIALISTS[name]["fn"](input)
     srcs = [s for it in out.get("items", []) + out.get("unmatched_deliveries", []) for s in it.get("sources", [])]
     return {"data": out, "sources": sorted(set(srcs))}
 

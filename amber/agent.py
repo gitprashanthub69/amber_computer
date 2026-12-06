@@ -108,8 +108,8 @@ class Agent:
                 parts.append(f"  - {s['step_key']} [{s['status']}]: {s['title']}{note}")
         rows = state.list_actions(job_id)
         if rows:
-            kept = [a for a in rows if a["tool"] not in ("read_inbox", "read_table", "search_records", "verify_report")]
-            tail_reads = [a for a in rows[-8:] if a["tool"] in ("read_inbox", "read_table", "search_records")]
+            kept = [a for a in rows if a["tool"] not in ("read_inbox", "read_table", "search_records", "verify_report", "read_document", "list_documents")]
+            tail_reads = [a for a in rows[-8:] if a["tool"] in ("read_inbox", "read_table", "search_records", "read_document", "list_documents")]
             shown = sorted({a["id"]: a for a in (kept[-30:] + tail_reads)}.values(), key=lambda x: x["id"])
             parts.append(f"Saved actions ({len(rows)} total; showing {len(shown)} key/recent):")
             for a in shown:
@@ -126,6 +126,8 @@ class Agent:
                     elif a["tool"] == "read_inbox" and isinstance(res.get("emails"), list):
                         ems = [(e.get("id"), e.get("submittal_id")) for e in res["emails"]]
                         line += f" [emails: {ems}]"
+                    elif a["tool"] == "read_document" and isinstance(res.get("returned_pages"), list):
+                        line += f" [doc={res.get('filename')} pages={res.get('returned_pages')}]"
                     elif a["tool"] == "call_specialist" and isinstance(res.get("items"), list):
                         line += f" [items: {len(res['items'])}]"
                     elif a["tool"] == "chase_late_submittals" and isinstance(res, dict):
@@ -389,7 +391,7 @@ class Agent:
                 llm_human.append(sx)
         needs_human = []
 
-        # Surface prompt-injection alerts detected in read_inbox calls even if a planner omitted them.
+        # Surface prompt-injection alerts detected in read_inbox / read_document calls even if a planner omitted them.
         security_alerts = []
         for a in actions:
             if a["tool"] == "read_inbox" and isinstance(a.get("result"), dict):
@@ -400,6 +402,14 @@ class Agent:
                     if scoped and not scope_mod.item_in_scope(msg, job_scope, idx):
                         oos_escalations += 1
                     elif not any(f"possible prompt injection in {al['email_id']}" in h for h in needs_human):
+                        needs_human.append(msg)
+            elif a["tool"] == "read_document" and isinstance(a.get("result"), dict):
+                for al in a["result"].get("injection_alerts") or []:
+                    if al not in security_alerts:
+                        security_alerts.append(al)
+                    src_tag = al.get("source") or al.get("document", "")
+                    msg = f"possible prompt injection in {src_tag}: matched {', '.join(al.get('matches', []))}"
+                    if not any(f"possible prompt injection in {src_tag}" in h for h in needs_human):
                         needs_human.append(msg)
 
         for iw in ingest.get_human_warnings(config.work()):

@@ -1,6 +1,6 @@
 ====================================================================================================
-AMBER BRIEF | Job #1: Find everything across submittals, quotes, and purchase orders for Voltera...
-Day 5 (2026-12-06) | Planner: llm/gemini-3.1-flash-lite | Conf: 0.55 | VERIFIED 40/40
+AMBER BRIEF | Job #1: Inspect workspace vendor PDF quotes and project tables for Voltera...
+Day 5 (2026-12-06) | Planner: llm/gemini-3.5-flash-lite | Conf: 0.55 | VERIFIED 66/66
 ----------------------------------------------------------------------------------------------------
 VERDICT: Voltera Switchgear Co.: 1 schedule risk, 1 spec non-compliance (Q-01), 2 conflicts, 1 PO
          shortage.
@@ -23,13 +23,12 @@ RISKS:
 Severity    Item                           Days vs needed Float left Source                Risk conf
 ----------------------------------------------------------------------------------------------------
 RED delays  SUB-001 Switchgear 480V        -6d            -1d        submittals.csv:row 2  0.65     
-Other project risks (out of scope): 8 out-of-scope item(s): 1 shortage(s), 5 conflict(s), 1...
+Other project risks (out of scope): 12 out-of-scope item(s): 3 schedule risk(s), 1 shortage(s),
+  5 conflict(s), 1 finding(s), 2 escalation(s)
 
 NEEDS YOUR DECISION:
-1. [manual] Human escalation -- SUB-001: No firm vendor ETA provided; assumed 7 days leads to -6
-   slack_days. Needs urgent vendor follow-up.
-Approve: Review and handle manually
-2. [manual] Human escalation -- Follow up on 2 missing units of Metering CT 800:5 under PO-1001.
+1. [manual] Human escalation -- No vendor date yet for SUB-001: risk figures assume a 7-day return
+   (confidence 0.65), confirm before acting
 Approve: Review and handle manually
 
 WHAT CHANGED:
@@ -37,7 +36,7 @@ WHAT CHANGED:
 
 SECURITY / TRUST:
 - Injections blocked: 0
-- Verifier: VERIFIED 40/40
+- Verifier: VERIFIED 66/66
 - CONFLICT [lead_time_discrepancy]: quoted 90d lead time conflicts with submittal baseline 150d (60d
   gap); insufficient history (n=2 < 3); exclusions: Excluded NEMA 3R weatherproof enclosure; quoted
   42 kAIC instead of 65 kAIC
@@ -47,6 +46,6 @@ SECURITY / TRUST:
 
 ----------------------------------------------------------------------------------------------------
 Emails sent this job: 0 | workspace total: 0 | duplicates: 0
-Actions: done=7 pending=0 rejected=0
-LLM: 6 calls | tokens 36335/969 | cost $0.0040 | 35.86s
+Actions: done=13 pending=0 rejected=0
+LLM: 12 calls | tokens 108933/2012 | cost $0.0117 | 13.42s
 ====================================================================================================

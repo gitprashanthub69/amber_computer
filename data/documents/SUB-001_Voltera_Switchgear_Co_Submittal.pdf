@@ -1,0 +1,65 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R 8 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Length 700 >>
+stream
+BT
+/F2 11 Tf 1 0 0 1 54 750 Tm (SUB-001 Engineering Submittal Package  |  Page 1 of 2) Tj
+/F2 10 Tf 1 0 0 1 54 728 Tm (ENGINEERING SUBMITTAL COVER SHEET -- SUB-001) Tj
+/F1 9.5 Tf 1 0 0 1 54 714 Tm (Equipment Package: Switchgear 480V | CSI Spec Section: 26 13 00) Tj
+/F1 9.5 Tf 1 0 0 1 54 700 Tm (Supplier: Voltera Switchgear Co. \(submittals@volteraswitc.example\)) Tj
+/F1 9.5 Tf 1 0 0 1 54 686 Tm (Contract Due Date: 2026-11-16 | Current Status: Pending | Schedule Activity: ACT-010) Tj
+/F2 10 Tf 1 0 0 1 54 662 Tm (REVIEW PARAMETERS) Tj
+/F1 9.5 Tf 1 0 0 1 54 648 Tm (Engineer Review Window: 14 calendar days) Tj
+/F1 9.5 Tf 1 0 0 1 54 634 Tm (Baseline Fabrication Lead Time: 150 calendar days) Tj
+ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 5 0 R >>
+endobj
+7 0 obj
+<< /Length 624 >>
+stream
+BT
+/F2 11 Tf 1 0 0 1 54 750 Tm (SUB-001 Engineering Submittal Package  |  Page 2 of 2) Tj
+/F2 10 Tf 1 0 0 1 54 728 Tm (SUBMITTAL CUT-SHEET REQUIREMENTS -- SUB-001 \(26 13 00\)) Tj
+/F1 9.5 Tf 1 0 0 1 54 714 Tm (Applicable Project Specification Reference: PKG-SG480 Section 26 13 00) Tj
+/F1 9.5 Tf 1 0 0 1 54 700 Tm (- Mandatory Minimum Short-Circuit Withstand: >= 65 kAIC) Tj
+/F1 9.5 Tf 1 0 0 1 54 686 Tm (- Mandatory Enclosure Type: NEMA 3R outdoor) Tj
+/F1 9.5 Tf 1 0 0 1 54 672 Tm (- Mandatory Main Bus: 4000 A copper) Tj
+/F1 9.5 Tf 1 0 0 1 54 658 Tm (- Mandatory Factory Witness Test & Time-Current Curves: Included) Tj
+ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 7 0 R >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000127 00000 n 
+0000000197 00000 n 
+0000000272 00000 n 
+0000001023 00000 n 
+0000001159 00000 n 
+0000001834 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R >>
+startxref
+1970
+%%EOF

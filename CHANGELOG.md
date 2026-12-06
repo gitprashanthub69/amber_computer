@@ -2,6 +2,23 @@
 
 All notable changes are recorded against verified code and test runs in this repository.
 
+## v1.1.0 — 2026-12-06
+
+### Added
+- **Swiss Black-and-White Amber Cockpit UI (`amber/ui.py`, `python -m amber ui` / `approvals-ui`)**: Replaced the basic form page with a 3-column interactive operational dashboard supporting live/offline job execution, mid-job kill/resume testing, simulated Day `0 -> 3 -> 5` stepping, interactive clickable citation & PDF page provenance inspection (`/api/source`), single-action human approval gating (`/api/decide`), `.eml` outbox inspection (`/api/outbox`), and SQLite audit log tabs while preserving backward-compatible `GET /` and `POST /decide` endpoints.
+- **Deterministic PDF Parsing & Citation Verification (`amber/documents.py`, `tools.py`, `specialists.py`, `verifier.py`, `dataset.py`)**: Added `pypdf`-backed multi-page PDF discovery/reading (`list_documents`, `read_document`), technical rating & exclusion extraction (`kAIC`, `NEMA`, lead days, prices, witness tests), `UNTRUSTED_DATA` prompt-injection framing for PDFs, `spec_compliance` PDF fallback when CSV columns are blank, `<file>.pdf:page N` bounds & numeric claim verification in `verifier.py`, and synthetic quote/submittal/packing-slip PDFs under `data/documents/`.
+- **RFC-2822 `.eml` Outbox Export (`amber/tools.py`)**: Approved `send_email` executions now export inspectable `.eml` files under `workspace/outbox/` alongside `sent.jsonl`, creating zero orphaned `.eml` files across simulated mail gateway outages and restarts.
+- **Track 1.2 + 1.3 Specialist MCP Server & Walkthrough (`specialists_mcp.py`, `scripts/mcp_client_demo.py`)**: Extracted the 4 specialists + `historical_lead_time` into a standalone 5-tool FastMCP stdio server, added `AMBER_SPECIALISTS_MCP=1` stdio routing inside `call_specialist`, and added an interactive multi-day MCP client walkthrough script.
+
+### Measured
+- **Automated suite (`python -m pytest -q tests`):** **`59 passed`** (`0` failed).
+- **Live Gemini (`gemini-3.5-flash-lite`):**
+  - Cross-document Voltera query (`PDF + CSV`, Day 5): `66/66` verifier checks (`0` failed, `12` calls, `$0.0117`, `13.4s`), explicitly citing `Q-01_Voltera_Switchgear_Co_Quote.pdf:page 2`, `SUB-001_Voltera_Switchgear_Co_Submittal.pdf:page 1`, and `Packing_Slip_PO-1001.pdf:page 1`.
+  - Live crash-after-2 restart & partial approval replay: `35/35` verified, `0` duplicates (`7` calls, `$0.0050`, `9.8s`).
+  - Live `data_alt` messy CSV + `.xlsx` deliveries: `9/9` verified (`4` calls, `$0.0021`, `5.1s`).
+  - Refreshed 3-job multi-day live demo (`outputs/examples/demo_run_llm.txt`): Job 1 `45/45`, Job 2 `23/23`, Job 3 `60/60` (`45` calls, `$0.0403`, `137.2s`, `9` sent, `0` duplicates).
+  - Live stdio MCP walkthrough (`scripts/mcp_client_demo.py --planner llm` with `AMBER_SPECIALISTS_MCP=1`): `35/35` verified, approved via MCP, resumed Day 3 diff cleanly.
+
 ## v1.0.0 — 2026-12-06
 
 ### Added

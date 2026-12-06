@@ -12,7 +12,7 @@ import random
 import re
 import shutil
 import sys
-from . import config, ingest
+from . import config, documents, ingest
 
 TABLE_HEADERS = {
     "submittals": [
@@ -405,6 +405,7 @@ def _build_fixed(dest: str):
     _write(dest, "specs.csv", TABLE_HEADERS["specs"], SPECS)
     _write(dest, "quotes.csv", TABLE_HEADERS["quotes"], quote_rows)
     _write(dest, "history.csv", TABLE_HEADERS["history"], hist_rows)
+    documents.generate_project_documents(dest, sub_rows=sub_rows, quote_rows=quote_rows, po_rows=po_rows)
     with open(os.path.join(dest, "scenario.json"), "w", encoding="utf-8") as f:
         json.dump(SCENARIO, f, indent=1)
     with open(os.path.join(dest, "inbox.jsonl"), "w", encoding="utf-8"):
@@ -537,6 +538,7 @@ def _build_parametric(dest: str, rng: random.Random, n_subs: int, size_label: st
     _write(dest, "specs.csv", TABLE_HEADERS["specs"], SPECS)
     _write(dest, "quotes.csv", TABLE_HEADERS["quotes"], quote_rows)
     _write(dest, "history.csv", TABLE_HEADERS["history"], hist_rows)
+    documents.generate_project_documents(dest, sub_rows=sub_rows, quote_rows=quote_rows, po_rows=po_rows)
     with open(os.path.join(dest, "scenario.json"), "w", encoding="utf-8") as f:
         json.dump({"size": size_label, "events": events}, f, indent=1)
     with open(os.path.join(dest, "inbox.jsonl"), "w", encoding="utf-8"):
@@ -584,8 +586,16 @@ def seed_from_dir(data_dir: str, dest: str | None = None) -> str:
         if fn == "ground_truth.json":
             continue
         src = os.path.join(data_dir, fn)
-        if os.path.isfile(src) and (fn.endswith((".csv", ".xlsx", ".jsonl")) or fn == "scenario.json"):
+        if os.path.isfile(src) and (fn.endswith((".csv", ".xlsx", ".jsonl", ".pdf", ".txt", ".md")) or fn == "scenario.json"):
             shutil.copyfile(src, os.path.join(target, fn))
+    docs_src = os.path.join(data_dir, "documents")
+    if os.path.isdir(docs_src):
+        docs_dst = os.path.join(target, "documents")
+        os.makedirs(docs_dst, exist_ok=True)
+        for fn in os.listdir(docs_src):
+            src = os.path.join(docs_src, fn)
+            if os.path.isfile(src) and fn.lower().endswith((".pdf", ".txt", ".md")):
+                shutil.copyfile(src, os.path.join(docs_dst, fn))
     if not os.path.exists(os.path.join(target, "inbox.jsonl")):
         with open(os.path.join(target, "inbox.jsonl"), "w", encoding="utf-8"):
             pass

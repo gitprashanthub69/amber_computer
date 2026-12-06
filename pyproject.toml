@@ -15,6 +15,7 @@ dependencies = [
     "openai>=1.50",
     "python-dotenv>=1.0",
     "mcp>=1.2,<2",
+    "pypdf>=4.0",
     "pytest>=8",
 ]
 
@@ -22,7 +23,7 @@ dependencies = [
 amber = "amber.cli:main"
 
 [tool.setuptools]
-py-modules = ["mcp_server"]
+py-modules = ["mcp_server", "specialists_mcp"]
 
 [tool.setuptools.packages.find]
 include = ["amber*"]

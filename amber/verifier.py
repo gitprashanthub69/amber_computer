@@ -3,13 +3,15 @@ import csv
 import json
 import os
 import re
-from . import config, ingest, state, specialists
+from . import config, documents, ingest, state, specialists
 from .dataset import read_table
 
 VERIFIER_VERSION = "1"
 ROW_RE = re.compile(r"^([A-Za-z0-9_.-]+\.(?:csv|xlsx)):rows?\s+(\d+(?:\s*,\s*(?:row\s+)?\d+)*)$")
 ROWS_RE = re.compile(r"^([A-Za-z0-9_.-]+\.(?:csv|xlsx)):rows?\s+(\d+)-(\d+)$")
+PDF_RE = re.compile(r"^([A-Za-z0-9_./-]+\.pdf):pages?\s+(\d+(?:\s*-\s*\d+|\s*,\s*(?:page\s+)?\d+)*)$", re.I)
 INBOX_RE = re.compile(r"^inbox\.jsonl:([A-Za-z0-9_-]+)$")
+NEMA_TEXT_RE = re.compile(r"\bNEMA\s+([A-Z0-9]+)\b", re.I)
 SUB_ID_RE = re.compile(r"\b(SUB-\d+)\b")
 PO_ID_RE = re.compile(r"\b(PO-\d+)\b")
 QUOTE_ID_RE = re.compile(r"\b(Q-\d+)\b")
@@ -92,6 +94,30 @@ def verify_citation(cite: str, work_dir: str | None = None, _cache: dict | None 
             return False, f"cited inbox email not found: {eid}"
         return True, "ok"
 
+    m_pdf = PDF_RE.match(c)
+    if m_pdf:
+        fname = m_pdf.group(1)
+        spec = m_pdf.group(2)
+        if "-" in spec:
+            parts = [int(x) for x in re.findall(r"\d+", spec)]
+            if len(parts) != 2 or parts[1] < parts[0]:
+                return False, f"invalid PDF page range: {c!r}"
+            pages = list(range(parts[0], parts[1] + 1))
+        else:
+            pages = [int(x) for x in re.findall(r"\d+", spec)]
+        pdf_cache = _cache.setdefault("pdf_pages", {}) if _cache is not None else None
+        for pnum in pages:
+            key = (fname, pnum)
+            if pdf_cache is not None and key in pdf_cache:
+                ok_p, txt_or_err = pdf_cache[key]
+            else:
+                ok_p, txt_or_err, _ = documents.get_pdf_page_text(fname, pnum, wd)
+                if pdf_cache is not None:
+                    pdf_cache[key] = (ok_p, txt_or_err)
+            if not ok_p:
+                return False, txt_or_err
+        return True, "ok"
+
     return False, f"unrecognized citation format: {c!r}"
 
 
@@ -123,7 +149,40 @@ def _as_int(val):
         return None
 
 
-def _check_numbers(item: dict, category: str, base: dict) -> list[str]:
+def _expand_pdf_pages(cite: str) -> tuple[str, list[int]] | None:
+    m = PDF_RE.match(cite.strip())
+    if not m:
+        return None
+    fname, spec = m.group(1), m.group(2)
+    nums = [int(x) for x in re.findall(r"\d+", spec)]
+    if "-" in spec and len(nums) == 2 and nums[1] >= nums[0]:
+        return fname, list(range(nums[0], nums[1] + 1))
+    return fname, nums
+
+
+def _collect_cited_pdf_text(sources: list, work_dir: str, _cache: dict | None = None) -> str:
+    """Return combined extracted text for valid PDF page citations on an item."""
+    chunks = []
+    pdf_cache = _cache.setdefault("pdf_pages", {}) if _cache is not None else None
+    for s in sources or []:
+        parsed = _expand_pdf_pages(str(s)) if isinstance(s, str) else None
+        if not parsed:
+            continue
+        fname, pages = parsed
+        for pnum in pages:
+            key = (fname, pnum)
+            if pdf_cache is not None and key in pdf_cache:
+                ok_p, txt = pdf_cache[key]
+            else:
+                ok_p, txt, _ = documents.get_pdf_page_text(fname, pnum, work_dir)
+                if pdf_cache is not None:
+                    pdf_cache[key] = (ok_p, txt)
+            if ok_p:
+                chunks.append(txt)
+    return "\n".join(chunks)
+
+
+def _check_numbers(item: dict, category: str, base: dict, work_dir: str | None = None, _cache: dict | None = None) -> list[str]:
     errs = []
     text = f"{item.get('item', '')} {item.get('detail', '')} {item.get('why', '')}"
 
@@ -192,6 +251,23 @@ def _check_numbers(item: dict, category: str, base: dict) -> list[str]:
         m_ld = QUOTED_LEAD_RE.search(text)
         if m_ld and int(m_ld.group(1)) != int(q["quoted_lead_days"]):
             errs.append(f"{qid}: quoted lead {m_ld.group(1)}d != {q['quoted_lead_days']}d")
+
+    # 4. Cited PDF page claim check (verifies kAIC, NEMA, quoted lead against cited page text)
+    pdf_txt = _collect_cited_pdf_text(item.get("sources") or [], work_dir, _cache) if work_dir else ""
+    if pdf_txt:
+        norm_pdf = re.sub(r"\s+", " ", pdf_txt).lower()
+        for m_ka in QUOTED_KAIC_RE.finditer(text):
+            val = m_ka.group(1)
+            if not re.search(rf"\b{re.escape(val)}\s*kaic\b", norm_pdf):
+                errs.append(f"cited PDF page(s) do not contain quoted {val} kAIC")
+        for m_nm in NEMA_TEXT_RE.finditer(text):
+            nval = m_nm.group(1).lower()
+            if not re.search(rf"\bnema\s+{re.escape(nval)}\b", norm_pdf):
+                errs.append(f"cited PDF page(s) do not contain NEMA {m_nm.group(1)}")
+        for m_ld in QUOTED_LEAD_RE.finditer(text):
+            dval = m_ld.group(1)
+            if not re.search(rf"\b{re.escape(dval)}\s*(?:calendar\s+|business\s+)?days?\b", norm_pdf):
+                errs.append(f"cited PDF page(s) do not contain {dval} days lead time")
 
     return errs
 
@@ -328,7 +404,7 @@ def verify_report(report: dict, work_dir: str | None = None) -> dict:
                     else:
                         valid_sources.append(cite)
 
-            item_errs.extend(_check_numbers(it, cat, base))
+            item_errs.extend(_check_numbers(it, cat, base, work_dir=wd, _cache=cite_cache))
 
             if item_errs:
                 cur_c = float(conf) if isinstance(conf, (int, float)) and not isinstance(conf, bool) else 0.4

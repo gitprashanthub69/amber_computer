@@ -273,5 +273,5 @@ Actions: done=28 pending=0 rejected=0
 LLM: 0 calls (offline) | cost $0.0000 | 0.00s
 ====================================================================================================
 
-Wall time 12.63s. LLM usage: n/a (offline planner)
+Wall time 11.89s. LLM usage: n/a (offline planner)
 Wrote outputs/report_job*.json, outputs/action_log_job*.jsonl, and outputs/brief_job_*.{md,html}

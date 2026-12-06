@@ -1,11 +1,9 @@
 """Interactive CLI approval screen and lightweight stdlib local approval web UI.
 No bulk or auto-approval is ever permitted; every irreversible action requires an explicit human decision."""
 import getpass
-import html
 import os
 import socket
 import sys
-import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from . import config, state, specialists
 from .agent import Agent
@@ -123,64 +121,9 @@ def run_interactive_approvals(job_id: int | None = None, approver: str | None = 
 
 
 def make_approval_handler(approver: str | None = None):
-    """Build a stdlib BaseHTTPRequestHandler class for local single-action human approvals."""
-    who = approver or default_approver()
-
-    class ApprovalHandler(BaseHTTPRequestHandler):
-        def log_message(self, format, *args):
-            return
-
-        def do_GET(self):
-            state.init()
-            cards = []
-            for p in state.pending():
-                c = approval_context(p)
-                srcs = html.escape(", ".join(c["sources"]) or "(none)")
-                cards.append(
-                    f"<div class='card'>"
-                    f"<h3>Action #{c['action_id']} (Job #{c['job_id']}) &mdash; {html.escape(c['tool'])}</h3>"
-                    f"<p><b>To:</b> {html.escape(c['recipient'])}<br>"
-                    f"<b>Subject:</b> {html.escape(c['subject'])}<br>"
-                    f"<b>Reason:</b> {html.escape(c['reason'])}<br>"
-                    + (f"<b>Late:</b> {html.escape(c['lateness_status'])} | " if c.get("lateness_status") else "")
-                    + f"<b>Risk conf:</b> {c['confidence']} | <b>Sources:</b> {srcs}</p>"
-                    f"<pre>{html.escape(c['body'])}</pre>"
-                    f"<form method='post' action='/decide'>"
-                    f"<input type='hidden' name='action_id' value='{c['action_id']}'>"
-                    f"<input type='text' name='comment' placeholder='Optional approval/rejection comment' style='width:60%;padding:6px'>"
-                    f" <button type='submit' name='decision' value='approve' style='background:#059669;color:#fff;padding:6px 12px;border:0'>Approve &amp; Send</button>"
-                    f" <button type='submit' name='decision' value='reject' style='background:#dc2626;color:#fff;padding:6px 12px;border:0'>Reject</button>"
-                    f"</form></div>"
-                )
-            body_html = "".join(cards) if cards else "<p>No pending approvals.</p>"
-            page = (
-                "<!doctype html><html><head><meta charset='utf-8'><title>Amber Approvals</title>"
-                "<style>body{font-family:system-ui,sans-serif;max-width:900px;margin:24px auto;background:#f8fafc;color:#0f172a}"
-                ".card{background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:16px;margin-bottom:16px}"
-                "pre{background:#f1f5f9;padding:10px;border-radius:6px;white-space:pre-wrap}</style></head>"
-                f"<body><h1>Amber Computer &mdash; Human Approval Gate</h1><p>Reviewer: <b>{html.escape(who)}</b></p>{body_html}</body></html>"
-            ).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(page)))
-            self.end_headers()
-            self.wfile.write(page)
-
-        def do_POST(self):
-            state.init()
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(length).decode("utf-8")
-            form = urllib.parse.parse_qs(raw)
-            aid = int(form.get("action_id", ["0"])[0])
-            decision = form.get("decision", [""])[0]
-            comment = form.get("comment", [""])[0].strip()
-            if aid and decision in ("approve", "reject"):
-                Agent().decide(aid, decision == "approve", who=who, comment=comment or f"{decision} via web-ui")
-            self.send_response(303)
-            self.send_header("Location", "/")
-            self.end_headers()
-
-    return ApprovalHandler
+    """Build a stdlib BaseHTTPRequestHandler serving the Swiss Amber Cockpit and human approval gate."""
+    from . import ui
+    return ui.make_cockpit_handler(approver=approver)
 
 
 class _ApprovalsHTTPServer(HTTPServer):

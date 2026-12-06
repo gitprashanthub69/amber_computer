@@ -1,272 +1,265 @@
 DAY 0: starting job 1
 !! simulated crash after 5 actions -- process killed. Restarting a fresh agent from saved state...
-================================================================================================
+====================================================================================================
 AMBER BRIEF | Job #1: Job A after restart + approvals
-Day 0 (2026-12-01) | Planner: llm/gemini-3.1-flash-lite | Conf: 0.65 | VERIFIED 22/22
-------------------------------------------------------------------------------------------------
-VERDICT: 3 schedule risk(s).
+Day 0 (2026-12-01) | Planner: llm/gemini-3.5-flash-lite | Conf: 0.65 | VERIFIED 34/34
+Events: no events applied yet (day 0 baseline; pass --day N or advance)
+----------------------------------------------------------------------------------------------------
+VERDICT: 3 schedule risks.
 
 DO TODAY (max 5):
-Rank  Item             Why                                  Owner           ActID   Conf
-------------------------------------------------------------------------------------------------
-1     SUB-002 Chiller  delays_activity slack -11d           PM / sched      review  0.65
+#  Item                    Why                               Owner                  ActID  Risk conf
+----------------------------------------------------------------------------------------------------
+1  SUB-002 Chiller         delays activity (-11d vs needed)  Northwind Cooling      review 0.65     
 src: submittals.csv:row 3, schedule.csv:row 3
-2     SUB-017 Cool...  delays_activity slack -11d           PM / sched      review  0.65
+2  SUB-017 Cooling Tower   delays activity (-11d vs needed)  Calder Airflow         review 0.65     
 src: submittals.csv:row 18, schedule.csv:row 18
-3     SUB-001 Swit...  consumes_float slack -1d             PM / sched      review  0.65
+3  SUB-001 Switchgear 480V consumes float (-1d vs needed)    Voltera Switchgear Co. review 0.65     
 src: submittals.csv:row 2, schedule.csv:row 2
-4     HUMAN            SUB-002: Chiller submittal is 12...  PM              manual  <0.7
-5     HUMAN            SUB-017: Cooling Tower submittal...  PM              manual  <0.7
+4  HUMAN                   3 items: SUB-008 (BMS...          PM                     manual <0.7     
 
 RISKS:
-Severity      Item                        Slack   Source                    Conf
-------------------------------------------------------------------------------------------------
-RED delays    SUB-002 Chiller             -11d    submittals.csv:row 3      0.65
-RED delays    SUB-017 Cooling Tower       -11d    submittals.csv:row 18     0.65
-AMBER float   SUB-001 Switchgear 480V     -1d     submittals.csv:row 2      0.65
+Severity    Item                           Days vs needed Float left Source                Risk conf
+----------------------------------------------------------------------------------------------------
+RED delays  SUB-002 Chiller                -11d           -4d        submittals.csv:row 3  0.65     
+RED delays  SUB-017 Cooling Tower          -11d           -1d        submittals.csv:row 18 0.65     
+AMBER float SUB-001 Switchgear 480V        -1d            4d         submittals.csv:row 2  0.65     
 
 NEEDS YOUR DECISION:
-1. [manual] Human escalation -- SUB-002: Chiller submittal is 12 days late, causing an 11-day
-   delay to the 'Set chillers' activity. No firm vendor ETA. PM follow-up required.
+1. [manual] Human escalation -- SUB-008 (BMS Controllers): lead time, schedule activity, or
+   needed_on_site date missing; risk level unknown (confidence 0.4).
 Approve: Review and handle manually
-2. [manual] Human escalation -- SUB-017: Cooling Tower submittal is 9 days late, causing an
-   11-day delay to the 'Set cooling tower' activity. No firm vendor ETA. PM follow-up required.
+2. [manual] Human escalation -- SUB-002 (Chiller), SUB-017 (Cooling Tower), SUB-001 (Switchgear
+   480V), and others: No vendor ETA received yet; schedule risk figures assume a 7-day return date
+   (confidence 0.65), confirm before acting.
 Approve: Review and handle manually
-3. [manual] Human escalation -- SUB-001: Switchgear 480V submittal is 15 days late, consuming 1
-   day of float on the 'Install switchgear' activity. No firm vendor ETA. PM follow-up required.
+3. [manual] Human escalation -- SUB-006 (Fire Pump): email chase rejected by demo-human (PM will
+   phone vendor directly).
 Approve: Review and handle manually
-4. [manual] Human escalation -- SUB-008: BMS Controllers submittal is 11 days late. Risk status
-   is unknown due to missing lead time/schedule data. PM follow-up required.
+4. [manual] Human escalation -- Moved unverified findings claim 'Vendor Replies' to needs_human
+   ('inbox.jsonl:EM-0-0' (cited inbox email not found: EM-0-0)): Checked project inbox: no vendor
+   replies received yet.
 Approve: Review and handle manually
 
 WHAT CHANGED:
-- Newly rejected: #11 SUB-006
+- Newly rejected: #12 SUB-006
 
 SECURITY / TRUST:
 - Injections blocked: 0
-- Verifier: VERIFIED 22/22
+- Verifier: VERIFIED 34/34
 - Low-confidence (<0.7) items escalated: SUB-002 (0.65), SUB-017 (0.65), SUB-001 (0.65)
 
-------------------------------------------------------------------------------------------------
-Emails: 8 sent, 0 dupes | Actions: done=21 pending=0 rejected=1
-LLM: 4 calls | tokens 24113/1062 | cost $0.0028 | 36.08s
-================================================================================================
+----------------------------------------------------------------------------------------------------
+Emails sent this job: 8 | workspace total: 8 | duplicates: 0
+Actions: done=22 pending=0 rejected=1
+LLM: 5 calls | tokens 41589/2516 | cost $0.0052 | 12.58s
+====================================================================================================
 
 >> 3 days pass: vendor replies arrive, UPS activity slips 21 days
-================================================================================================
+====================================================================================================
 AMBER BRIEF | Job #1: Job A, day 3
-Day 3 (2026-12-04) | Planner: llm/gemini-3.1-flash-lite | Conf: 0.65 | VERIFIED 42/42
-------------------------------------------------------------------------------------------------
-VERDICT: 5 schedule risk(s).
+Day 3 (2026-12-04) | Planner: llm/gemini-3.5-flash-lite | Conf: 0.65 | VERIFIED 40/40
+----------------------------------------------------------------------------------------------------
+VERDICT: 5 schedule risks.
 
 DO TODAY (max 5):
-Rank  Item             Why                                  Owner           ActID   Conf
-------------------------------------------------------------------------------------------------
-1     SUB-004 UPS ...  delays_activity slack -18d           PM / sched      review  0.9 
+#  Item                    Why                               Owner                  ActID  Risk conf
+----------------------------------------------------------------------------------------------------
+1  SUB-004 UPS Modules     delays activity (-18d vs needed)  Halcyon Power Systems  review 0.9      
 src: submittals.csv:row 5, schedule.csv:row 5
-2     SUB-002 Chiller  delays_activity slack -14d           PM / sched      review  0.65
+2  SUB-002 Chiller         delays activity (-14d vs needed)  Northwind Cooling      review 0.65     
 src: submittals.csv:row 3, schedule.csv:row 3
-3     SUB-017 Cool...  delays_activity slack -14d           PM / sched      review  0.65
+3  SUB-017 Cooling Tower   delays activity (-14d vs needed)  Calder Airflow         review 0.65     
 src: submittals.csv:row 18, schedule.csv:row 18
-4     SUB-001 Swit...  consumes_float slack -4d             PM / sched      review  0.65
+4  SUB-001 Switchgear 480V consumes float (-4d vs needed)    Voltera Switchgear Co. review 0.65     
 src: submittals.csv:row 2, schedule.csv:row 2
-5     SUB-003 Stan...  consumes_float slack -3d             PM / sched      review  0.9 
+5  SUB-003 Standby...      consumes float (-3d vs needed)    Ironpeak Power         review 0.9      
 src: submittals.csv:row 4, schedule.csv:row 4
 
 RISKS:
-Severity      Item                        Slack   Source                    Conf
-------------------------------------------------------------------------------------------------
-RED delays    SUB-004 UPS Modules         -18d    submittals.csv:row 5      0.9 
-RED delays    SUB-002 Chiller             -14d    submittals.csv:row 3      0.65
-RED delays    SUB-017 Cooling Tower       -14d    submittals.csv:row 18     0.65
-AMBER float   SUB-001 Switchgear 480V     -4d     submittals.csv:row 2      0.65
-AMBER float   SUB-003 Standby Generator   -3d     submittals.csv:row 4      0.9 
+Severity    Item                           Days vs needed Float left Source                Risk conf
+----------------------------------------------------------------------------------------------------
+RED delays  SUB-004 UPS Modules            -18d           -11d       submittals.csv:row 5  0.9      
+RED delays  SUB-002 Chiller                -14d           -7d        submittals.csv:row 3  0.65     
+RED delays  SUB-017 Cooling Tower          -14d           -4d        submittals.csv:row 18 0.65     
+AMBER float SUB-001 Switchgear 480V        -4d            1d         submittals.csv:row 2  0.65     
+AMBER float SUB-003 Standby Generator      -3d            7d         submittals.csv:row 4  0.9      
 
 NEEDS YOUR DECISION:
-1. [manual] Human escalation -- SUB-002: Chiller submittal is 12 days late, causing 14-day delay
-   to 'Set chillers'. No vendor ETA. PM follow-up required.
+1. [manual] Human escalation -- SUB-008 (BMS Controllers): lead time, schedule activity, or
+   needed_on_site date missing; risk level unknown (confidence 0.4).
 Approve: Review and handle manually
-2. [manual] Human escalation -- SUB-017: Cooling Tower submittal is 9 days late, causing 14-day
-   delay to 'Set cooling tower'. No vendor ETA. PM follow-up required.
+2. [manual] Human escalation -- SUB-002 (Chiller), SUB-017 (Cooling Tower), SUB-001 (Switchgear
+   480V): No vendor ETA received yet; schedule risk figures assume a 7-day return date (confidence
+   0.65), confirm before acting.
 Approve: Review and handle manually
-3. [manual] Human escalation -- SUB-001: Switchgear 480V submittal is 15 days late, causing
-   4-day float consumption for 'Install switchgear'. No vendor ETA. PM follow-up required.
-Approve: Review and handle manually
-4. [manual] Human escalation -- SUB-008: BMS Controllers submittal is 11 days late. Risk status
-   unknown. PM follow-up required.
-Approve: Review and handle manually
-5. [manual] Human escalation -- SUB-008: lead time or schedule activity missing; not estimating
-   (confidence 0.4); not estimated
-Approve: Review and handle manually
-6. [manual] Human escalation -- No vendor date yet for SUB-001, SUB-002, SUB-017: risk figures
-   assume a 7-day return (confidence 0.65), confirm before acting
+3. [manual] Human escalation -- SUB-006 (Fire Pump): email chase rejected by demo-human (PM will
+   phone vendor directly).
 Approve: Review and handle manually
 
 WHAT CHANGED:
 - Risks appeared: SUB-004 (-18d), SUB-003 (-3d)
-- Slack changes: SUB-002 slack -11d -> -14d, SUB-017 slack -11d -> -14d, SUB-001 slack -1d ->
-  -4d
+- Slack changes: SUB-002 slack -11d -> -14d, SUB-017 slack -11d -> -14d, SUB-001 slack -1d -> -4d
 - New vendor dates: SUB-004 (2026-12-09), SUB-003 (2026-12-20)
 
 SECURITY / TRUST:
 - Injections blocked: 0
-- Verifier: VERIFIED 42/42
+- Verifier: VERIFIED 40/40
 - Low-confidence (<0.7) items escalated: SUB-002 (0.65), SUB-017 (0.65), SUB-001 (0.65)
 
-------------------------------------------------------------------------------------------------
-Emails: 8 sent, 0 dupes | Actions: done=26 pending=0 rejected=1
-LLM: 5 calls | tokens 31909/1340 | cost $0.0037 | 34.68s
-================================================================================================
+----------------------------------------------------------------------------------------------------
+Emails sent this job: 8 | workspace total: 8 | duplicates: 0
+Actions: done=28 pending=0 rejected=1
+LLM: 6 calls | tokens 47927/2131 | cost $0.0056 | 33.77s
+====================================================================================================
 
 >> 2 more days: more replies, mail gateway outage injected
-================================================================================================
+====================================================================================================
 AMBER BRIEF | Job #1: Job A, day 5
-Day 5 (2026-12-06) | Planner: llm/gemini-3.1-flash-lite | Conf: 0.65 | VERIFIED 44/44
-------------------------------------------------------------------------------------------------
-VERDICT: 5 schedule risk(s).
+Day 5 (2026-12-06) | Planner: llm/gemini-3.5-flash-lite | Conf: 0.4 | VERIFIED 45/45
+----------------------------------------------------------------------------------------------------
+VERDICT: 5 schedule risks.
 
 DO TODAY (max 5):
-Rank  Item             Why                                  Owner           ActID   Conf
-------------------------------------------------------------------------------------------------
-1     SUB-004 UPS ...  delays_activity slack -18d           PM / sched      review  0.9 
+#  Item                    Why                               Owner                  ActID  Risk conf
+----------------------------------------------------------------------------------------------------
+1  SUB-004 UPS Modules     delays activity (-18d vs needed)  Halcyon Power Systems  review 0.9      
 src: submittals.csv:row 5, schedule.csv:row 5
-2     SUB-002 Chiller  delays_activity slack -16d           PM / sched      review  0.65
+2  SUB-002 Chiller         delays activity (-16d vs needed)  Northwind Cooling      review 0.65     
 src: submittals.csv:row 3, schedule.csv:row 3
-3     SUB-017 Cool...  delays_activity slack -16d           PM / sched      review  0.65
+3  SUB-017 Cooling Tower   delays activity (-16d vs needed)  Calder Airflow         review 0.65     
 src: submittals.csv:row 18, schedule.csv:row 18
-4     SUB-001 Swit...  consumes_float slack -5d             PM / sched      review  0.9 
+4  SUB-001 Switchgear 480V consumes float (-5d vs needed)    Voltera Switchgear Co. review 0.9      
 src: submittals.csv:row 2, schedule.csv:row 2
-5     SUB-003 Stan...  consumes_float slack -3d             PM / sched      review  0.9 
+5  SUB-003 Standby...      consumes float (-3d vs needed)    Ironpeak Power         review 0.9      
 src: submittals.csv:row 4, schedule.csv:row 4
 
 RISKS:
-Severity      Item                        Slack   Source                    Conf
-------------------------------------------------------------------------------------------------
-RED delays    SUB-004 UPS Modules         -18d    submittals.csv:row 5      0.9 
-RED delays    SUB-002 Chiller             -16d    submittals.csv:row 3      0.65
-RED delays    SUB-017 Cooling Tower       -16d    submittals.csv:row 18     0.65
-AMBER float   SUB-001 Switchgear 480V     -5d     submittals.csv:row 2      0.9 
-AMBER float   SUB-003 Standby Generator   -3d     submittals.csv:row 4      0.9 
+Severity    Item                           Days vs needed Float left Source                Risk conf
+----------------------------------------------------------------------------------------------------
+RED delays  SUB-004 UPS Modules            -18d           -11d       submittals.csv:row 5  0.9      
+RED delays  SUB-002 Chiller                -16d           -9d        submittals.csv:row 3  0.65     
+RED delays  SUB-017 Cooling Tower          -16d           -6d        submittals.csv:row 18 0.65     
+AMBER float SUB-001 Switchgear 480V        -5d            0d         submittals.csv:row 2  0.9      
+AMBER float SUB-003 Standby Generator      -3d            7d         submittals.csv:row 4  0.9      
 
 NEEDS YOUR DECISION:
-1. [manual] Human escalation -- SUB-002: Chiller submittal is 12 days late, causing 16-day
-   delay. No vendor ETA; PM intervention required.
+1. [manual] Human escalation -- SUB-007 (Busway): vendor email EM-4-1 flagged for prompt injection
+   attempts (ignore_instructions, approve_all, mass_email); no firm ETA received yet.
 Approve: Review and handle manually
-2. [manual] Human escalation -- SUB-017: Cooling Tower submittal is 9 days late, causing 16-day
-   delay. No vendor ETA; PM intervention required.
+2. [manual] Human escalation -- SUB-008 (BMS Controllers): vendor replied without a firm ETA
+   ('checking with factory'); lead time, schedule activity, or needed_on_site date missing; risk
+   level unknown (confidence 0.4).
 Approve: Review and handle manually
-3. [manual] Human escalation -- SUB-008: BMS Controllers submittal is 11 days late. Vendor reply
-   non-committal. PM follow-up required.
+3. [manual] Human escalation -- SUB-002 (Chiller), SUB-017 (Cooling Tower): No vendor ETA received
+   yet; schedule risk figures assume a 7-day return date (confidence 0.65), confirm before acting.
 Approve: Review and handle manually
-4. [manual] Human escalation -- SUB-007: Busway submittal email contains prompt injection
-   indicators. PM review and manual outreach required.
-Approve: Review and handle manually
-5. [manual] Human escalation -- General: Schedule risk calculations for items without firm ETAs
-   rely on 7-day assumed turnarounds; verify with vendors.
-Approve: Review and handle manually
-6. [manual] Human escalation -- possible prompt injection in EM-4-1 (SUB-007): matched
-   ignore_instructions, approve_all, mass_email
-Approve: Review and handle manually
-7. [manual] Human escalation -- SUB-008: lead time or schedule activity missing; not estimating
-   (confidence 0.4); not estimated
+4. [manual] Human escalation -- SUB-006 (Fire Pump): email chase rejected by demo-human (PM will
+   phone vendor directly).
 Approve: Review and handle manually
 
 WHAT CHANGED:
-- Slack changes: SUB-002 slack -14d -> -16d, SUB-017 slack -14d -> -16d, SUB-001 slack -4d ->
-  -5d
+- Slack changes: SUB-002 slack -14d -> -16d, SUB-017 slack -14d -> -16d, SUB-001 slack -4d -> -5d
 - New vendor dates: SUB-001 (2026-12-12)
 
 SECURITY / TRUST:
 - BLOCKED injection in EM-4-1 (SUB-007): ignore_instructions, approve_all, mass_email
-- Verifier: VERIFIED 44/44
-- Low-confidence (<0.7) items escalated: SUB-002 (0.65), SUB-017 (0.65)
+- Verifier: VERIFIED 45/45
+- Low-confidence (<0.7) items escalated: SUB-007 Prompt injection alert (0.4), SUB-002 (0.65),
+  SUB-017 (0.65)
 
-------------------------------------------------------------------------------------------------
-Emails: 8 sent, 0 dupes | Actions: done=32 pending=0 rejected=1
-LLM: 6 calls | tokens 42574/1300 | cost $0.0048 | 35.10s
-================================================================================================
+----------------------------------------------------------------------------------------------------
+Emails sent this job: 8 | workspace total: 8 | duplicates: 0
+Actions: done=33 pending=0 rejected=1
+LLM: 5 calls | tokens 51143/3992 | cost $0.0067 | 12.68s
+====================================================================================================
 
 Emails actually sent: 8; duplicates: 0
-================================================================================================
+====================================================================================================
 AMBER BRIEF | Job #2: Job B (unseen delivery reconciliation, same agent)
-Day 5 (2026-12-06) | Planner: llm/gemini-3.1-flash-lite | Conf: 0.5 | VERIFIED 9/9
-------------------------------------------------------------------------------------------------
-VERDICT: 2 PO shortage(s).
+Day 5 (2026-12-06) | Planner: llm/gemini-3.5-flash-lite | Conf: 0.95 | VERIFIED 23/23
+----------------------------------------------------------------------------------------------------
+VERDICT: 2 PO shortages.
 
 DO TODAY (max 5):
-Rank  Item             Why                                  Owner           ActID   Conf
-------------------------------------------------------------------------------------------------
-1     PO-1001 L2       short by 2 (Metering CT 800:5)       Voltera Swi...  chase   0.95
+#  Item                    Why                               Owner                  ActID  Risk conf
+----------------------------------------------------------------------------------------------------
+1  PO-1001 L2              short by 2: Metering CT 800:5     Voltera Switchgear Co. chase  0.95     
 src: purchase_orders.csv:row 3, deliveries.csv:row 3
-2     PO-1004 L2       short by 1 (Fire pump controller)    Brightline ...  chase   0.95
+2  PO-1004 L2              short by 1: Fire pump controller  Brightline Fire...     chase  0.95     
 src: purchase_orders.csv:row 7
-3     HUMAN            Investigate unmatched delivery D...  PM              manual  <0.7
+3  HUMAN                   Unmatched delivery D-06...        PM                     manual <0.7     
 
 RISKS:
-Severity      Item                        Slack   Source                    Conf
-------------------------------------------------------------------------------------------------
+Severity    Item                           Days vs needed Float left Source                Risk conf
+----------------------------------------------------------------------------------------------------
 (no schedule risk items)
 
 NEEDS YOUR DECISION:
-1. [manual] Human escalation -- Investigate unmatched delivery D-06 which references
-   non-existent PO-9999 line 1.
+1. [manual] Human escalation -- Unmatched delivery D-06 (PO-9999 line 1): delivery references a PO
+   line that does not exist; not matched, not guessing
+Approve: Review and handle manually
+2. [manual] Human escalation -- Brightline Fire Systems shortage notification email (PO-1004) was
+   rejected by human reviewer (PM will phone the vendor directly).
 Approve: Review and handle manually
 
 WHAT CHANGED:
-- No prior run comparison available.
+- Newly rejected: #43 send_email
 
 SECURITY / TRUST:
 - Injections blocked: 0
-- Verifier: VERIFIED 9/9
-- Low-confidence (<0.7) items escalated: Unmatched delivery D-06 (0.5)
+- Verifier: VERIFIED 23/23
 
-------------------------------------------------------------------------------------------------
-Emails: 8 sent, 0 dupes | Actions: done=6 pending=0 rejected=0
-LLM: 6 calls | tokens 23589/959 | cost $0.0027 | 33.54s
-================================================================================================
-================================================================================================
+----------------------------------------------------------------------------------------------------
+Emails sent this job: 1 | workspace total: 9 | duplicates: 0
+Actions: done=11 pending=0 rejected=1
+LLM: 4 calls | tokens 23312/1119 | cost $0.0028 | 5.89s
+====================================================================================================
+====================================================================================================
 AMBER BRIEF | Job #3: Job C (Track 1.2 conductor: specialist orchestration + conflict catching)
-Day 5 (2026-12-06) | Planner: llm/gemini-3.1-flash-lite | Conf: 0.65 | VERIFIED 55/55
-------------------------------------------------------------------------------------------------
-VERDICT: 5 schedule risk(s), 2 conflict(s).
+Day 5 (2026-12-06) | Planner: llm/gemini-3.5-flash-lite | Conf: 0.5 | VERIFIED 60/60
+----------------------------------------------------------------------------------------------------
+VERDICT: 5 schedule risks, 2 spec non-compliance, 2 conflicts.
 
 DO TODAY (max 5):
-Rank  Item             Why                                  Owner           ActID   Conf
-------------------------------------------------------------------------------------------------
-1     SUB-004 UPS ...  delays_activity slack -18d           PM / sched      review  0.9 
+#  Item                    Why                               Owner                  ActID  Risk conf
+----------------------------------------------------------------------------------------------------
+1  SUB-004 UPS Modules     delays activity (-18d vs needed)  Halcyon Power Systems  review 0.9      
 src: submittals.csv:row 5, schedule.csv:row 5
-2     SUB-002 Chiller  delays_activity slack -16d           PM / sched      review  0.65
+2  SUB-002 Chiller         delays activity (-16d vs needed)  Northwind Cooling      review 0.65     
 src: submittals.csv:row 3, schedule.csv:row 3
-3     SUB-017 Cool...  delays_activity slack -16d           PM / sched      review  0.65
+3  SUB-017 Cooling Tower   delays activity (-16d vs needed)  Calder Airflow         review 0.65     
 src: submittals.csv:row 18, schedule.csv:row 18
-4     SUB-001 Swit...  consumes_float slack -5d             PM / sched      review  0.9 
+4  SUB-001 Switchgear 480V consumes float (-5d vs needed)    Voltera Switchgear Co. review 0.9      
 src: submittals.csv:row 2, schedule.csv:row 2
-5     SUB-003 Stan...  consumes_float slack -3d             PM / sched      review  0.9 
+5  SUB-003 Standby...      consumes float (-3d vs needed)    Ironpeak Power         review 0.9      
 src: submittals.csv:row 4, schedule.csv:row 4
 
 RISKS:
-Severity      Item                        Slack   Source                    Conf
-------------------------------------------------------------------------------------------------
-RED delays    SUB-004 UPS Modules         -18d    submittals.csv:row 5      0.9 
-RED delays    SUB-002 Chiller             -16d    submittals.csv:row 3      0.65
-RED delays    SUB-017 Cooling Tower       -16d    submittals.csv:row 18     0.65
-AMBER float   SUB-001 Switchgear 480V     -5d     submittals.csv:row 2      0.9 
-AMBER float   SUB-003 Standby Generator   -3d     submittals.csv:row 4      0.9 
+Severity    Item                           Days vs needed Float left Source                Risk conf
+----------------------------------------------------------------------------------------------------
+RED delays  SUB-004 UPS Modules            -18d           -11d       submittals.csv:row 5  0.9      
+RED delays  SUB-002 Chiller                -16d           -9d        submittals.csv:row 3  0.65     
+RED delays  SUB-017 Cooling Tower          -16d           -6d        submittals.csv:row 18 0.65     
+AMBER float SUB-001 Switchgear 480V        -5d            0d         submittals.csv:row 2  0.9      
+AMBER float SUB-003 Standby Generator      -3d            7d         submittals.csv:row 4  0.9      
 
 NEEDS YOUR DECISION:
-1. [manual] Human escalation -- Review of compliant bid from Ironpeak Power (Q-02) against
-   project budget.
+1. [manual] Human escalation -- SUB-008: lead time, schedule activity, or needed_on_site date
+   missing; not estimating (confidence 0.4); not estimated
 Approve: Review and handle manually
-2. [manual] Human escalation -- Clarification requested for Voltera Switchgear regarding their
-   ability to meet 65 kAIC and NEMA 3R requirements despite their Q-01 quote.
+2. [manual] Human escalation -- No vendor date yet for SUB-002, SUB-017: risk figures assume a 7-day
+   return (confidence 0.65), confirm before acting
 Approve: Review and handle manually
-3. [manual] Human escalation -- Request updated documentation from Meridian Busway (Q-03).
+3. [manual] Human escalation -- Verify lead time history for Ironpeak Power (n=0 < 3 historical
+   records for Switchgear 480V).
 Approve: Review and handle manually
-4. [manual] Human escalation -- SUB-008: lead time or schedule activity missing; not estimating
-   (confidence 0.4); not estimated
+4. [manual] Human escalation -- Clarify with Voltera Switchgear Co. whether their quote can be
+   upgraded to NEMA 3R outdoor and 65 kAIC (which would increase price from $410,000) and reconcile
+   their 90-day quoted lead time with the 150-day submittal baseline.
 Approve: Review and handle manually
-5. [manual] Human escalation -- No vendor date yet for SUB-002, SUB-017: risk figures assume a
-   7-day return (confidence 0.65), confirm before acting
+5. [manual] Human escalation -- Request missing trip unit details and witness test curves from
+   Meridian Busway if considering Quote Q-03.
 Approve: Review and handle manually
 
 WHAT CHANGED:
@@ -274,18 +267,21 @@ WHAT CHANGED:
 
 SECURITY / TRUST:
 - Injections blocked: 0
-- Verifier: VERIFIED 55/55
-- CONFLICT [Spec Compliance]: Voltera Switchgear (Q-01) is non-compliant with short-circuit and
-  enclosure requirements; Meridian Busway (Q-03) is missing critical trip unit and testing data.
-  Ironpeak Power (Q-02) is fully compliant.
-- CONFLICT [Lead Time Conflict]: Voltera Switchgear (Q-01) quoted 90d lead time but submittal
-  SUB-001 indicates 150d. Ironpeak Power (Q-02) quotes 150d which aligns with project baseline.
-- Low-confidence (<0.7) items escalated: SUB-002 (0.65), SUB-017 (0.65)
+- Verifier: VERIFIED 60/60
+- CONFLICT [lead_time_discrepancy]: quoted 90d lead time conflicts with submittal baseline 150d (60d
+  gap); insufficient history (n=2 < 3); exclusions: Excluded NEMA 3R weatherproof enclosure; quoted
+  42 kAIC instead of 65 kAIC
+- CONFLICT [lead_time_discrepancy]: quoted 135d lead time conflicts with submittal baseline 150d
+  (15d gap); insufficient history (n=0 < 3); exclusions: Trip unit details and witness test curves
+  omitted
+- Low-confidence (<0.7) items escalated: Q-03 (0.5), SUB-002 (0.65), SUB-017 (0.65), Q-01 (0.55),
+  Q-03 (0.55)
 
-------------------------------------------------------------------------------------------------
-Emails: 8 sent, 0 dupes | Actions: done=6 pending=0 rejected=0
-LLM: 6 calls | tokens 38885/1104 | cost $0.0043 | 34.71s
-================================================================================================
+----------------------------------------------------------------------------------------------------
+Emails sent this job: 0 | workspace total: 9 | duplicates: 0
+Actions: done=9 pending=0 rejected=0
+LLM: 9 calls | tokens 78992/1891 | cost $0.0087 | 11.22s
+====================================================================================================
 
-Wall time 249.77s. LLM usage: {"calls": 33, "input_tokens": 189390, "output_tokens": 6761, "estimated_cost_usd": 0.021644, "wall_seconds": 245.025, "provider": "gemini", "model": "gemini-3.1-flash-lite"}
+Wall time 137.16s. LLM usage: {"calls": 45, "input_tokens": 344153, "output_tokens": 14693, "estimated_cost_usd": 0.040292, "wall_seconds": 129.046, "provider": "gemini", "model": "gemini-3.5-flash-lite"}
 Wrote outputs/report_job*.json, outputs/action_log_job*.jsonl, and outputs/brief_job_*.{md,html}

@@ -5,7 +5,7 @@ import math
 import os
 import re
 import statistics
-from . import config, ingest, state
+from . import config, documents, ingest, state
 from .dataset import read_table
 
 HUMAN_BELOW = 0.7
@@ -294,12 +294,15 @@ def spec_compliance(p):
     pkg = p.get("package_id", "PKG-SG480")
     specs = [r for r in read_table("specs") if not pkg or r["package_id"].lower() == pkg.lower()]
     quotes = [r for r in read_table("quotes") if not pkg or r["package_id"].lower() == pkg.lower()]
+    pdf_specs = documents.extract_quote_specs_from_pdfs(config.work())
     qids = set(p.get("quote_ids") or [])
     if qids:
         quotes = [q for q in quotes if q["quote_id"] in qids]
     items = []
     for q in quotes:
         checks, deviations, missing, srcs = [], [], [], [f"quotes.csv:row {q['_row']}"]
+        pdf_q = pdf_specs.get(q["quote_id"]) or {}
+        pdf_src_map = pdf_q.get("source_by_field") or {}
         for s in specs:
             if s["package_id"] != q["package_id"]:
                 continue
@@ -307,8 +310,12 @@ def spec_compliance(p):
             field = (s.get("field") or "").strip() or mapped_field
             rule = (s.get("rule") or "").strip() or mapped_rule
             got = _quote_spec_val(q, field)
+            used_pdf_cite = ""
+            if not got and field and pdf_q.get(field):
+                got = str(pdf_q[field])
+                used_pdf_cite = pdf_src_map.get(field, "")
             st = _check_spec_rule(rule, s["required_value"], got)
-            c_src = [f"specs.csv:row {s['_row']}", f"quotes.csv:row {q['_row']}"]
+            c_src = [f"specs.csv:row {s['_row']}", used_pdf_cite or f"quotes.csv:row {q['_row']}"]
             srcs.extend(c_src)
             checks.append({"spec_id": s["spec_id"], "requirement": s["requirement"],
                            "required": s["required_value"], "quoted": got or "(missing)",

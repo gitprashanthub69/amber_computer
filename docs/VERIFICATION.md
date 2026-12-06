@@ -2,13 +2,13 @@
 
 ## Latest Clean-Clone Verification
 
-Verified from a fresh clone in an isolated virtual environment (`2026-12-06`):
+Verified in an isolated virtual environment (`2026-12-06`):
 
 - **Environment setup:** `pip install -r requirements.txt` and `pip install -e .`
-- **Automated test suite (`python -m pytest -q tests`):** **`55 passed`** (`0` failed, `0` skipped, `0` warnings; packaged `mcp_server` verified importable from clean `pytest -q tests` and `python -m pytest -q tests`)
-- **Offline multi-day demo (`python run_demo.py --planner offline`):** exit `0` (`10.06s`), `Emails actually sent: 12; duplicates: 0` (`15` workspace emails across Jobs A–C, `0` duplicates)
-- **Package demo entrypoint (`python -m amber demo`):** exit `0` (`10.05s`), `Emails actually sent: 12; duplicates: 0`
-- **MCP server tools (`mcp_server.mcp.list_tools()`):** **`8` tools** verified (`run_job`, `list_jobs`, `job_plan`, `pending_approvals`, `approve_action`, `job_status`, `action_log`, `advance_simulated_days`)
+- **Automated test suite (`python -m pytest -q tests`):** **`59 passed`** (`0` failed, `0` skipped; packaged `mcp_server` and `specialists_mcp` verified importable)
+- **Offline multi-day demo (`python run_demo.py --planner offline`):** exit `0`, `Emails actually sent: 12; duplicates: 0` (`15` workspace emails across Jobs A–C, `0` duplicates, RFC-2822 `.eml` outbox exported)
+- **MCP servers (`mcp_server.py` & `specialists_mcp.py`):** **`8` orchestrator tools** + **`5` specialist tools** verified over live JSON-RPC stdio (`tests/test_agent.py` and `scripts/mcp_client_demo.py`)
+- **Amber Web Cockpit (`python -m amber ui --port 8765`):** Verified via automated HTTP API tests (`/api/state`, `/api/run` crash & resume, `/api/decide`, `/api/advance`, `/api/source` CSV/PDF/inbox provenance & traversal guard, `/api/outbox`) AND live browser visual verification (`1440x900` Swiss 3-column layout, PDF Page 2 inspector, `d0` audit trail)
 - **Git history secret & env scan (`git log -p --all`, `git ls-files .env`):** **`0` leaked secrets** across commit history; `.env` untracked and `.env.example` free of real keys
 
 ---
@@ -16,21 +16,24 @@ Verified from a fresh clone in an isolated virtual environment (`2026-12-06`):
 ## Live vs. Mocked Coverage
 
 ### Verified Live on Google Gemini
+- **Refreshed 3-Job Multi-Day Demo (`outputs/examples/demo_run_llm.txt`, `gemini-3.5-flash-lite`):** `45` calls (`$0.0403`, `137.2s`), `0` verifier failures (Job 1 `45/45`, Job 2 `23/23`, Job 3 `60/60`), `9` workspace emails sent, `0` duplicates, `EM-4-1` injection blocked.
+- **Voltera Cross-Document Audit (`PDF + CSV`, `outputs/examples/voltera_report.json`):** `12` calls (`$0.0117`, `13.4s`), `66/66` verified checks (`0` failed), citing `Q-01_Voltera_Switchgear_Co_Quote.pdf:page 2`, `SUB-001_Voltera_Switchgear_Co_Submittal.pdf:page 1`, and `Packing_Slip_PO-1001.pdf:page 1`.
+- **Live Crash-After-2 Restart & `data_alt` Generalization (`gemini-3.5-flash-lite`):** Live crash/restart resumed cleanly (`35/35` verified, `0` dupes, `$0.0050`, `9.8s`); live `data_alt` messy CSV + `.xlsx` run passed (`9/9` verified, `$0.0021`, `5.1s`).
+- **Live Stdio MCP Walkthrough (`scripts/mcp_client_demo.py --planner llm` + `AMBER_SPECIALISTS_MCP=1`):** Orchestrator (`mcp_server.py`) called specialists over real MCP stdio (`specialists_mcp.py`), paused behind the approval gate (`35/35` verified), approved via MCP, and resumed Day 3 diff (`22` logged actions).
 - **20-Scenario Dev Evaluation (`Seeds 0..19`, `gemini-3.1-flash-lite`):** Late `1.00 / 1.00`, Schedule Risk `1.00 / 0.99`, PO Shortage `0.86 / 1.00`, Abstain `0.98`, Injection Recall `1.00`, `0` fabricated citations (`$0.2145` total; details in [EVAL.md](EVAL.md)).
 - **20-Scenario Held-Out Evaluation (`Seeds 20..39`, `gemini-3.5-flash-lite`):** **`1.00 / 1.00`** across Late, Schedule Risk, PO Shortage, Abstain Rate, and Injection Recall, **`0` fabricated citations**, with zero post-evaluation tuning (`$0.3524` total; details in [EVAL.md](EVAL.md)).
 - **`xlarge` 1,000-Submittal Benchmark (`gemini-3-flash-preview`):** `54.89s` across `8` API calls (`2,204 / 2,204` verifier checks passed, `201` risks, `65` rendered lines).
 - **Scoped Consistency & Unseen Queries:** `3/3` identical core results on Voltera Switchgear queries (`gemini-3.1-flash-lite`, `$0.0144` total; [CONSISTENCY.md](CONSISTENCY.md)), and `4/4` unseen general jobs (`gemini-3.5-flash-lite`, `$0.0169` total; [outputs/unseen/summary.json](../outputs/unseen/summary.json)) passed `207/207` verifier checks (`0` failed, Job 3 queued `4` `send_email` actions into `pending_approvals`).
-- **Gemini Free-Tier Quota Limit:** In the 5-run live multi-day 3-job demo consistency check ([CONSISTENCY.md](CONSISTENCY.md)), Run 1 completed cleanly (`$0.0309`, `41` calls, `8` sent, `0` duplicates, `0` verifier failures), while Runs 2–5 were blocked by the earlier key's Free Tier `500` requests-per-day limit (`429 RESOURCE_EXHAUSTED`). After switching to a new API key, held-out `Seeds 20..39` completed `20/20` live.
+- **Gemini Free-Tier Quota Limit:** In the earlier 5-run live multi-day 3-job demo consistency check ([CONSISTENCY.md](CONSISTENCY.md)), Run 1 completed cleanly while Runs 2–5 hit the earlier key's Free Tier `500` requests-per-day limit (`429 RESOURCE_EXHAUSTED`). After switching API keys, held-out `Seeds 20..39` completed `20/20` live.
 
 ### Verified via Mocked Adapters & Automated Tests Only
 - **Other LLM Providers:** Anthropic Claude, OpenAI, and local Ollama adapters in `amber/planner.py` share the `LLMPlanner` loop and are tested with scripted mock responses in `tests/test_agent.py`, not against live paid Anthropic/OpenAI keys or a local Ollama server.
-- **Approval Web UI (`approvals-ui`):** Verified via automated local HTTP `GET` / `POST` round-trips and busy-port CLI exit tests in `tests/test_agent.py`.
 
 ---
 
 ## Known Limits
 
-- **Synthetic Datasets:** Records in `data/`, `data_alt/`, and `tests/foreign_data/` are synthetic project fixtures using fictional `.example` vendor addresses.
-- **Simulated Outbox:** `send_email` records approved messages to `workspace/sent.jsonl` rather than live SMTP/IMAP or Microsoft Graph mailboxes.
+- **Synthetic Datasets & PDFs:** Records in `data/`, `data/documents/`, `data_alt/`, and `tests/foreign_data/` are synthetic project fixtures using fictional `.example` vendor addresses.
+- **Text-Searchable PDFs Only:** `amber/documents.py` uses `pypdf` for deterministic page-by-page extraction of searchable PDFs; scanned image-only drawing sheets and camera packing-slip photos require vision/OCR ([ROADMAP.md](ROADMAP.md)).
+- **Simulated Outbox:** `send_email` records approved messages to `workspace/sent.jsonl` and exports RFC-2822 `.eml` files in `workspace/outbox/` rather than live SMTP/IMAP or Microsoft Graph mailboxes.
 - **Offline Fallback:** `OfflinePlanner` covers 3 deterministic playbooks for keyless demos and CI; open-ended natural-language jobs require `--planner llm`.
-- **Planned Integrations:** Live mail/Procore connectors and Track 3 drawing/PDF extractors remain documented as future work in [ROADMAP.md](ROADMAP.md).
