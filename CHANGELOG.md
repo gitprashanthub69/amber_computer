@@ -16,7 +16,7 @@ All notable changes are recorded strictly against verified code and test runs in
 - **`xlarge` 1,000-Submittal Scale & Bottleneck Fixes (`39007fd`, [`docs/EVAL.md`](docs/EVAL.md))**
   - Added `size="xlarge"` (`1,000` submittals) in [`amber/dataset.py`](amber/dataset.py), eliminated `>200s` per-pending-row `approval_context()` O(N^2) loop in [`amber/render.py`](amber/render.py), cached `history` reads and pre-indexed deliveries in [`amber/specialists.py`](amber/specialists.py), cached citation bounds per `verify_report` in [`amber/verifier.py`](amber/verifier.py), configured SQLite WAL + explicit close in [`amber/state.py`](amber/state.py), and capped rendered `RISKS`/`NEEDS YOUR DECISION` tables at 15 rows with count summaries (`30.93s` offline `1,533/1,533` verified; `54.89s` live `gemini-3-flash-preview` `2,204/2,204` verified).
 - **Held-Out Evaluation Support (`3561c92`, `5cadb03`, [`scripts/eval.py`](scripts/eval.py), [`docs/EVAL.md`](docs/EVAL.md))**
-  - Added `--seed-start`, `--seed-count`, and `--append-held-out` to `scripts/eval.py` and evaluated held-out `Seeds 20..39` offline (`20/20`: `1.00/1.00` across all metrics, `0` fabricated citations, `$0.00`, `20.11s` avg; live `20..39` blocked at `0/20` due to Gemini Free Tier `500` RPD limit).
+  - Added `--seed-start`, `--seed-count`, and `--append-held-out` to `scripts/eval.py` and ran both offline (`20/20`: `1.00/1.00`, `$0.00`, `9.49s` avg) and live Gemini (`gemini-3.5-flash-lite`, `20/20`: **`1.00/1.00` across Late/Risk/Shortage P/R, Abstain `1.00`, Injection Recall `1.00`, `0` fabricated citations, `$0.3524` total, `77.93s` avg**) on held-out `Seeds 20..39` with zero post-eval code tuning.
 
 ## Coverage Check, Hygiene & Consistency Polish (`v0.2.3` — branch `final-polish`)
 

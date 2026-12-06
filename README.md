@@ -137,7 +137,7 @@ All live measurements below were measured on **2026-12-05** on **Google Gemini**
 | Offline `xlarge` 1,000-submittal chase+risk (`docs/EVAL.md`) | `offline-playbooks` | Pass (`1,533/1,533` verified, `333` queued, `201` risks, `108` rendered lines) | 0 | \$0.0000 | 30.9s |
 | Live 3-job demo 5x consistency (`docs/CONSISTENCY.md`) | `gemini-3.1-flash-lite` | Partial (`1/5` completed: `0` verifier fails, `8` sent, `0` dupes; Runs 2–5 blocked by Gemini `500` RPD `429`) | 41 (Run 1) | \$0.0309 | 284.8s |
 | 20-Scenario Live Eval Dev Sweep (`Seeds 0..19`, `docs/EVAL.md`) | `gemini-3.1-flash-lite` (`20/20` seeds under `$1` cap) | Late `1.00/1.00`, Risk `1.00/0.99`, Short `0.86/1.00`, Abstain `0.98`, Inj `1.00`, `0` fab cites | 20 seeds | \$0.0107 avg (`$0.2145` total) | 134.5s avg |
-| 20-Scenario Held-Out Eval (`Seeds 20..39`, `docs/EVAL.md`) | `offline-playbooks` *(regression)* | `1.00/1.00` across all metrics (`0` fab cites; live `20..39` blocked at `0/20` by Gemini `500` RPD `429`) | 20 seeds | \$0.0000 | 20.1s avg |
+| 20-Scenario Held-Out Eval (`Seeds 20..39`, `docs/EVAL.md`) | `gemini-3.5-flash-lite` (`20/20` live) & `offline-playbooks` | **Live `1.00/1.00`** across Late/Risk/Short/Abstain/Inj (`0` fab cites); Offline `1.00/1.00` (`9.5s` avg) | 20 seeds | \$0.0176 avg (`$0.3524` total) | 77.9s avg |
 
 ## Data
 
