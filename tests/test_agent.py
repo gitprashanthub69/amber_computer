@@ -619,7 +619,8 @@ def test_parametric_dataset_slug_write_table_and_injections(ws, tmp_path, monkey
         monkeypatch.setenv("AMBER_WORK", str(d))
         assert len(dataset.read_table("submittals")) == expected_n
         assert len(dataset.read_table("history")) >= 36
-        gt = json.loads((d / "ground_truth.json").read_text(encoding="utf-8"))
+        assert not (d / "ground_truth.json").exists()
+        gt = json.loads(open(dataset.ground_truth_path(str(d)), encoding="utf-8").read())
         assert gt["synthetic_notice"] and len(gt["injection_emails"]) >= 3
         sc = json.loads((d / "scenario.json").read_text(encoding="utf-8"))
         assert all("[SYNTHETIC INJECTION TEST]" not in (ev.get("subject") or "") for ev in sc["events"])
@@ -630,7 +631,7 @@ def test_parametric_dataset_slug_write_table_and_injections(ws, tmp_path, monkey
     state.init()
     events.advance(5)
     inbox = [json.loads(l) for l in open(d_med / "inbox.jsonl", encoding="utf-8") if l.strip()]
-    gt_med = json.loads((d_med / "ground_truth.json").read_text(encoding="utf-8"))
+    gt_med = json.loads(open(dataset.ground_truth_path(str(d_med)), encoding="utf-8").read())
     inj_sids = {item["submittal_id"] for item in gt_med["injection_emails"]}
     flagged_sids = {
         em["submittal_id"]
@@ -941,7 +942,8 @@ def test_report_merges_full_specialist_risks_and_shortfalls(tmp_path, monkeypatc
     dataset.build(str(gen_dir), seed=0, size="small")
     monkeypatch.setenv("AMBER_WORK", str(ws_dir))
     dataset.seed_from_dir(str(gen_dir), str(ws_dir))
-    assert (gen_dir / "ground_truth.json").exists()
+    assert os.path.exists(dataset.ground_truth_path(str(gen_dir)))
+    assert not (gen_dir / "ground_truth.json").exists()
     assert not (ws_dir / "ground_truth.json").exists()
     state.init()
 
@@ -2588,6 +2590,33 @@ def test_valid_empty_result_responses_pass_verification(ws):
     }
     res3 = verifier.verify_report(rep_empty_app, str(ws))["verification"]
     assert res3["failed"] == [] and res3["passed"] == res3["checked"]
+
+
+def test_ground_truth_outside_workspace_and_unreadable_by_agent(ws):
+    # ground_truth.json must never sit inside the agent-readable workspace
+    assert not (ws / "ground_truth.json").exists()
+    gt_ext = dataset.ground_truth_path(str(ws))
+    assert os.path.exists(gt_ext)
+    assert ".amber_eval" in gt_ext
+    assert not os.path.abspath(gt_ext).startswith(os.path.abspath(str(ws)) + os.sep)
+
+    # Agent document listing & reading tools must neither list nor read ground_truth.json
+    listed = TOOLS["list_documents"].fn()["data"]["documents"]
+    assert all("ground_truth" not in (d.get("filename", "") + d.get("rel_path", "")).lower() for d in listed)
+
+    for attempt in (
+        "ground_truth.json",
+        f"../.amber_eval/{ws.name}/ground_truth.json",
+        gt_ext,
+    ):
+        with pytest.raises(FileNotFoundError):
+            TOOLS["read_document"].fn(filename=attempt)
+
+    with pytest.raises((ValueError, FileNotFoundError)):
+        dataset.read_table("ground_truth")
+
+    assert TOOLS["search_records"].fn(query="synthetic_notice")["data"]["count"] == 0
+    assert TOOLS["search_records"].fn(query="injection_emails")["data"]["count"] == 0
 
 
 

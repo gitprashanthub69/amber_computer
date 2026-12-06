@@ -9,6 +9,7 @@ dist/
 .DS_Store
 *.log
 workspace/
+.amber_eval/
 .env
 ground_truth.json
 outputs/*.json

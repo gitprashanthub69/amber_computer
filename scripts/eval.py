@@ -36,7 +36,7 @@ def evaluate_scenario(seed: int, size: str, messy: bool, planner: str = "offline
     prev_work = os.environ.get("AMBER_WORK")
     try:
         dataset.build(gen_dir, seed=seed, size=size, messy=messy)
-        with open(os.path.join(gen_dir, "ground_truth.json"), encoding="utf-8") as f:
+        with open(dataset.ground_truth_path(gen_dir), encoding="utf-8") as f:
             gt = json.load(f)
 
         # Explicitly seed workspace without ground_truth.json
@@ -140,6 +140,7 @@ def evaluate_scenario(seed: int, size: str, messy: bool, planner: str = "offline
             os.environ["AMBER_WORK"] = prev_work
         shutil.rmtree(gen_dir, ignore_errors=True)
         shutil.rmtree(work_dir, ignore_errors=True)
+        shutil.rmtree(os.path.dirname(dataset.ground_truth_path(gen_dir)), ignore_errors=True)
 
 
 def run_suite(live_sample: int = 0, max_cost_usd: float = 0.03, load_offline: str = "", save_offline: str = "",
@@ -267,7 +268,7 @@ def write_eval_md(out_path: str, offline_rows: list[dict], live_rows: list[dict]
         "- **Observed Live Weak Spots (`Shortage P = 0.86`, `seed=5 Risk R = 0.75 / Abstain = 0.67`):** Even when `delivery_shortfall` detects every true shortage (`Shortage R = 1.00`), the LLM occasionally appends extra unflagged or duplicate PO entries (`Shortage P < 1.00` on 6/20 seeds); and on `1/20` seeds (`seed=5`), the LLM scoped `schedule_risk` to `late_ids` instead of empty `{}`, skipping 1 upcoming open risk and `SUB-008`.",
         "- **Live Suite Budget Cap:** Each live sweep enforces `--max-cost-usd 1.00`, halting immediately before starting a new scenario if cumulative estimated spend reaches `$1.00`.",
         "- **Reply-Date Variance (Day 1–5):** `amber/replies.py` parses ISO dates cleanly and escalates ambiguous natural phrases (`week of the 14th`, `next Friday`, `2 weeks after approval`), partial quantities (`8 of 12 now, rest later`), OOO messages, and wrong-sender replies for human confirmation.",
-        "- **Zero Ground-Truth Leakage:** `ground_truth.json` is excluded from `dataset.seed_from_dir()` and never read by `agent.py`, `planner.py`, `specialists.py`, `tools.py`, `workflows.py`, or `verifier.py`.",
+        "- **Zero Ground-Truth Leakage:** `ground_truth.json` is written outside the workspace (`../.amber_eval/`), excluded from `dataset.seed_from_dir()`, and never read by `agent.py`, `planner.py`, `specialists.py`, `tools.py`, `workflows.py`, or `verifier.py`.",
     ]
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w", encoding="utf-8") as f:

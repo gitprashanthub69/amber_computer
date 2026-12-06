@@ -359,6 +359,23 @@ def _messify_dir(dest: str, seed: int = 0):
                 w.writerow(out_rows[0])
 
 
+def ground_truth_path(dest: str | None = None) -> str:
+    """Return external path for hidden ground_truth.json outside dest (sibling .amber_eval/)."""
+    return config.ground_truth_path(dest)
+
+
+def _write_ground_truth(dest: str, gt: dict) -> str:
+    """Write hidden ground_truth.json outside the agent workspace and strip any stale copy inside dest."""
+    stale = os.path.join(dest, "ground_truth.json")
+    if os.path.exists(stale):
+        os.remove(stale)
+    gt_path = ground_truth_path(dest)
+    os.makedirs(os.path.dirname(gt_path), exist_ok=True)
+    with open(gt_path, "w", encoding="utf-8") as f:
+        json.dump(gt, f, indent=1)
+    return gt_path
+
+
 def build(dest: str, seed: int | None = None, size: str = "fixed", messy: bool = False):
     """Generate synthetic Project Alpha CSVs, scenario.json, history.csv, and hidden ground_truth.json.
 
@@ -411,8 +428,7 @@ def _build_fixed(dest: str):
     with open(os.path.join(dest, "inbox.jsonl"), "w", encoding="utf-8"):
         pass
     gt = _compute_ground_truth(sub_rows, sched_rows, po_rows, del_rows, SCENARIO["events"])
-    with open(os.path.join(dest, "ground_truth.json"), "w", encoding="utf-8") as f:
-        json.dump(gt, f, indent=1)
+    _write_ground_truth(dest, gt)
 
 
 def _build_parametric(dest: str, rng: random.Random, n_subs: int, size_label: str):
@@ -544,8 +560,7 @@ def _build_parametric(dest: str, rng: random.Random, n_subs: int, size_label: st
     with open(os.path.join(dest, "inbox.jsonl"), "w", encoding="utf-8"):
         pass
     gt = _compute_ground_truth(sub_rows, sched_rows, po_rows, del_rows, events, extra_edges=edges)
-    with open(os.path.join(dest, "ground_truth.json"), "w", encoding="utf-8") as f:
-        json.dump(gt, f, indent=1)
+    _write_ground_truth(dest, gt)
 
 
 def read_table(name: str) -> list[dict]:

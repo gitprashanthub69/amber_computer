@@ -83,6 +83,15 @@ def db_path() -> str:
     return os.path.join(work(), "amber_state.db")
 
 
+def ground_truth_path(dest: str | None = None) -> str:
+    """Return external path for ground_truth.json outside the agent-readable workspace."""
+    abs_dest = os.path.abspath(dest or work())
+    name = os.path.basename(abs_dest) or "default"
+    base = os.environ.get("AMBER_EVAL_DIR")
+    eval_root = os.path.abspath(base) if base else os.path.join(os.path.dirname(abs_dest), ".amber_eval")
+    return os.path.join(eval_root, name, "ground_truth.json")
+
+
 def date_of(day: int) -> dt.date:
     """Convert simulated day offset to calendar date."""
     return START + dt.timedelta(days=day)
