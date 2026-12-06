@@ -324,11 +324,17 @@ def deliver_outbox_action(act: dict) -> dict:
 
 @register("send_email", "SEND an email to a vendor. Irreversible: needs human approval first.",
           {"to": {"type": "string"}, "subject": {"type": "string"}, "body": {"type": "string"},
-           "submittal_id": {"type": "string"}, "round": {"type": "integer", "description": "chase round number"}},
+           "submittal_id": {"type": "string"}, "round": {"type": "integer", "description": "chase round number"},
+           "reply_id": {"type": "string", "description": "optional vendor reply email id acknowledged"}},
           ["to", "subject", "body"], irreversible=True, side_effects=True,
-          identity=lambda a: {"to": a.get("to"), "submittal_id": a.get("submittal_id", ""), "round": a.get("round", 1),
-                              **({} if a.get("submittal_id") else {"subject": a.get("subject")})})
-def send_email(to, subject, body, submittal_id="", round=1):
+          identity=lambda a: {
+              "to": a.get("to"),
+              "submittal_id": a.get("submittal_id", ""),
+              "round": a.get("round", 1),
+              **({"reply_id": a["reply_id"]} if a.get("reply_id") else {}),
+              **({} if a.get("submittal_id") else {"subject": a.get("subject")}),
+          })
+def send_email(to, subject, body, submittal_id="", round=1, reply_id=""):
     # Direct standalone path (outside Agent._run); deterministic hash key prevents duplicate .eml writes.
     idem = state.idem_key("send_email", {"to": to, "submittal_id": submittal_id, "round": round, "subject": subject})
     if not _sent_contains(idem=idem, to=to, subject=subject):

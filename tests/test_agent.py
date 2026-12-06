@@ -834,8 +834,9 @@ def test_escalation_ladder_cooldown_history_p50_p80_and_working_days(ws):
     events.advance(1)  # Day 1 inbox gets EM-1-0 (SUB-004)
     ag = Agent(OfflinePlanner)
     rep = ag.run(ag.start_job(GOAL))
-    sub_ids_chased = {(p.get("args") or {}).get("submittal_id") for p in rep["pending_approvals"]}
+    sub_ids_chased = {(p.get("args") or {}).get("submittal_id") for p in rep["pending_approvals"] if not (p.get("args") or {}).get("reply_id")}
     assert "SUB-004" not in sub_ids_chased  # already replied with ETA
+    assert any((p.get("args") or {}).get("submittal_id") == "SUB-004" and (p.get("args") or {}).get("reply_id") == "EM-1-0" for p in rep["pending_approvals"])
     brief = render.render_brief(rep)
     assert "draft:" in brief and "src:" in brief
     assert all(len(ln) <= 100 for ln in brief.splitlines())
@@ -1033,10 +1034,12 @@ def test_chase_late_submittals_tool_live_loop_matches_offline_and_preserves_gate
     events.advance(5)
     rep5 = ag.run(job)
     assert any(al["email_id"] == "EM-4-1" for al in rep5["security_alerts"])
-    r2_pending = {p["args"]["submittal_id"]: p["args"] for p in rep5["pending_approvals"]}
+    r2_pending = {p["args"]["submittal_id"]: p["args"] for p in rep5["pending_approvals"] if not p["args"].get("reply_id")}
+    r2_acks = {p["args"]["submittal_id"]: p["args"] for p in rep5["pending_approvals"] if p["args"].get("reply_id")}
     assert "SUB-004" not in r2_pending and "SUB-003" not in r2_pending and "SUB-001" not in r2_pending
     assert "SUB-007" not in r2_pending and "SUB-008" not in r2_pending  # injection / no-date reply skips chase & escalates
     assert "SUB-009" in r2_pending and "SUB-002" in r2_pending and "Second Notice" in r2_pending["SUB-002"]["subject"]
+    assert {"SUB-004", "SUB-003", "SUB-001"}.issubset(r2_acks) and "SUB-007" not in r2_acks and "SUB-008" not in r2_acks
 
 
 def test_vendor_scoped_job_filters_other_vendors_and_summarizes_out_of_scope(ws):

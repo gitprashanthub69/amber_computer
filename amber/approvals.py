@@ -17,8 +17,12 @@ def approval_context(action: dict) -> dict:
     sources = list(action.get("sources") or [])
     conf = None
     sid = args.get("submittal_id", "")
+    rid = str(args.get("reply_id") or "").strip()
     to = args.get("to", "")
     lateness_status = None
+
+    if rid:
+        sources.insert(0, f"inbox.jsonl:{rid}")
 
     if sid and os.path.exists(os.path.join(work_dir, "submittals.csv")):
         for r in read_table("submittals"):
@@ -67,6 +71,7 @@ def approval_context(action: dict) -> dict:
         "action_id": action["id"],
         "job_id": action["job_id"],
         "tool": action["tool"],
+        "reply_id": rid,
         "recipient": to,
         "subject": args.get("subject", ""),
         "body": args.get("body", ""),

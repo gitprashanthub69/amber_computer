@@ -202,3 +202,79 @@ def summarize_chase_outcomes(todo: list[dict], sent_results: list[dict], rnd: in
         "pending": pending,
         "escalations": escalations,
     }
+
+
+
+def build_ack_message(sub_row: dict, reply_info: dict) -> tuple[str, str]:
+    """Draft a polite vendor reply acknowledgement without weakening or skipping the approval gate."""
+    sid = str(sub_row.get("submittal_id") or reply_info.get("submittal_id") or "").strip()
+    pkg = str(sub_row.get("package") or "submittal package").strip()
+    vendor = str(sub_row.get("vendor") or "Vendor Team").strip()
+    eta = str(reply_info.get("eta") or sub_row.get("eta") or "").strip()
+    eid = str(reply_info.get("email_id") or "").strip()
+    ref = f" ({eid})" if eid else ""
+    subject = f"Re: Submittal {sid} -- Acknowledgement of ETA {eta}{ref}"
+    body = (
+        f"Hello {vendor} team,\n\n"
+        f"Thank you for your reply regarding {sid} ({pkg}). "
+        f"We have logged your confirmed ETA of {eta} in the project submittal log.\n\n"
+        f"Please let us know immediately if fabrication or review milestones indicate any slip to {eta}.\n\n"
+        f"Regards,\nProject Engineering"
+    )
+    return subject, body
+
+
+def plan_reply_acknowledgements(
+    replies_logged: list[dict],
+    subs_by_id: dict[str, dict],
+    existing_actions: list[dict] | None = None,
+) -> list[dict]:
+    """Return one gated ack send_email spec per latest firm ETA reply not yet drafted, acked, or rejected."""
+    handled_reply_ids: set[str] = set()
+    for act in existing_actions or []:
+        if act.get("tool") != "send_email":
+            continue
+        if act.get("status") not in ("pending_approval", "approved", "done", "rejected"):
+            continue
+        rid = str((act.get("args") or {}).get("reply_id") or "").strip()
+        if rid:
+            handled_reply_ids.add(rid)
+
+    latest_by_sid: dict[str, dict] = {}
+    for rep in replies_logged or []:
+        if not isinstance(rep, dict):
+            continue
+        sid = str(rep.get("submittal_id") or "").strip()
+        eid = str(rep.get("email_id") or "").strip()
+        eta = str(rep.get("eta") or "").strip()
+        if not sid or not eid or not eta:
+            continue
+        latest_by_sid[sid] = rep
+
+    specs: list[dict] = []
+    for sid, rep in latest_by_sid.items():
+        eid = str(rep.get("email_id") or "").strip()
+        eta = str(rep.get("eta") or "").strip()
+        if eid in handled_reply_ids:
+            continue
+        sub_row = subs_by_id.get(sid) or {}
+        to = str(sub_row.get("vendor_email") or "").strip()
+        if not to:
+            continue
+        subj, body = build_ack_message(sub_row, rep)
+        srcs = list(rep.get("sources") or [f"inbox.jsonl:{eid}"])
+        if sub_row.get("_row"):
+            s_src = f"submittals.csv:row {sub_row['_row']}"
+            if s_src not in srcs:
+                srcs.append(s_src)
+        specs.append({
+            "submittal_id": sid,
+            "reply_id": eid,
+            "eta": eta,
+            "to": to,
+            "subject": subj,
+            "body": body,
+            "reason": f"Ack reply {eid} ({sid} ETA {eta})",
+            "sources": srcs,
+        })
+    return specs

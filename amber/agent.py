@@ -814,6 +814,26 @@ class Agent:
                 u["reason"],
             )
 
+        subs_by_id = {
+            r["submittal_id"]: r
+            for r in read_table("submittals")
+            if r.get("submittal_id")
+        }
+        for ak in workflows.plan_reply_acknowledgements(
+            inbox_info["replies_logged"], subs_by_id, state.list_actions(job_id),
+        ):
+            _exec_child(
+                "send_email",
+                {
+                    "to": ak["to"],
+                    "subject": ak["subject"],
+                    "body": ak["body"],
+                    "submittal_id": ak["submittal_id"],
+                    "reply_id": ak["reply_id"],
+                },
+                ak["reason"],
+            )
+
         late_res = _exec_child(
             "list_late_submittals",
             {"min_days_late": min_days},
@@ -928,14 +948,38 @@ class Agent:
 
     def run_until_settled(self, job_id, approver=None, rounds=4):
         """run -> ask human about pending approvals -> run again (resumes; nothing repeats)."""
+        entry_job = state.get_job(job_id) or {}
+        entry_prev = entry_job.get("report")
+        entry_snap_raw = state.get_meta(f"last_run:{job_id}")
+        entry_snap = json.loads(entry_snap_raw) if entry_snap_raw else {}
+        ran_decisions = False
         rep = self.run(job_id)
         for _ in range(rounds):
             if not rep["pending_approvals"] or not approver:
                 break
+            ran_decisions = True
             for p in rep["pending_approvals"]:
                 ok, comment = approver(p)
                 self.decide(p["action_id"], ok, who="demo-human", comment=comment)
             rep = self.run(job_id)
+        if (
+            ran_decisions
+            and isinstance(entry_prev, dict)
+            and entry_prev.get("as_of_day") != rep.get("as_of_day")
+        ):
+            all_actions = state.list_actions(job_id)
+            rep["changes_since_last_run"] = diff.compute_report_diff(
+                entry_prev,
+                rep,
+                all_actions,
+                prev_max_action_id=int(entry_snap.get("max_action_id", 0)),
+                prev_etas=entry_snap.get("etas"),
+            )
+            state.update_job(
+                job_id,
+                status="waiting_approval" if rep.get("pending_approvals") else "done",
+                report=rep,
+            )
         return rep
 
 

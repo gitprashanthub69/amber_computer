@@ -532,6 +532,24 @@ def chase_submittals(day):
     ]
     if upd:
         yield upd
+    from .dataset import read_table as _read_table
+    subs_by_id = {r["submittal_id"]: r for r in _read_table("submittals") if r.get("submittal_id")}
+    ack_sends = [
+        call(
+            "send_email",
+            {
+                "to": ak["to"],
+                "subject": ak["subject"],
+                "body": ak["body"],
+                "submittal_id": ak["submittal_id"],
+                "reply_id": ak["reply_id"],
+            },
+            ak["reason"],
+        )
+        for ak in workflows.plan_reply_acknowledgements(replies, subs_by_id)
+    ]
+    if ack_sends:
+        yield ack_sends
     yield [
         call("update_plan", {"step_key": "read_replies", "title": "Check vendor inbox & log replies", "status": "done",
                              "notes": f"{len(replies)} ETA(s) logged"}, "inbox processed"),

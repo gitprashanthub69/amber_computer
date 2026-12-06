@@ -1013,9 +1013,10 @@ def render_approval_card(ctx: dict) -> str:
     """Format a pending irreversible action card in clean ASCII up to 100 cols per line."""
     sep = "-" * MAX_LINE
     srcs = ascii_clean(", ".join(ctx.get("sources") or []) or "(none)")
+    tool_lbl = f"{ctx['tool']} (ack {ctx['reply_id']})" if ctx.get("reply_id") else ctx["tool"]
     lines = [
         sep,
-        _trunc(f"Action #{ctx['action_id']} (Job #{ctx['job_id']}) | Tool: {ctx['tool']}", MAX_LINE),
+        _trunc(f"Action #{ctx['action_id']} (Job #{ctx['job_id']}) | Tool: {tool_lbl}", MAX_LINE),
         _trunc(f"Recipient : {ctx.get('recipient', '')}", MAX_LINE),
         _trunc(f"Subject   : {ctx.get('subject', '')}", MAX_LINE),
         *_wrap_lines(ctx.get("reason", ""), prefix="Reason    : ", subsequent="            "),
