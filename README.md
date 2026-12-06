@@ -232,6 +232,18 @@ amber_computer/
 └── LICENSE              # MIT License
 ```
 
+## Docker
+
+Build and run the self-contained offline demo container (no API keys required):
+
+```bash
+docker build -t amber-computer .
+docker run --rm amber-computer
+docker run --rm amber-computer python -m amber doctor
+```
+
+Port `8765` is exposed for the Amber Cockpit UI (`python -m amber ui`). Note: Docker image build/run was not executed locally on this Windows host because the Docker CLI/daemon is unavailable here.
+
 ## License
 
 Released under the [MIT License](LICENSE).

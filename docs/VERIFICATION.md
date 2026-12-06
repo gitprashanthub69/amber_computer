@@ -28,6 +28,7 @@ Verified in an isolated virtual environment (`2026-12-06`):
 
 ### Verified via Mocked Adapters & Automated Tests Only
 - **Other LLM Providers:** Anthropic Claude, OpenAI, and local Ollama adapters in `amber/planner.py` share the `LLMPlanner` loop and are tested with scripted mock responses in `tests/test_agent.py`, not against live paid Anthropic/OpenAI keys or a local Ollama server.
+- **Docker Container Packaging:** Added multi-layer `Dockerfile` and `.dockerignore`; **not built locally: Docker daemon unavailable** on the verification Windows host.
 
 ---
 

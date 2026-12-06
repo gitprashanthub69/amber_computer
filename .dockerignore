@@ -1,0 +1,13 @@
+.venv/
+venv/
+.git/
+.pytest_cache/
+__pycache__/
+*.pyc
+*.pyo
+workspace/
+.amber_eval/
+outputs/
+.env
+debug.log
+amber_computer.egg-info/
