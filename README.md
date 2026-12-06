@@ -6,7 +6,7 @@
 
 - **Track & Division:** Kaya AI Grand Challenge · Track 01 (Amber General Intelligence) · Students Division
 - **Demo video:** TBD *(add your recorded `<= 5:00` video link here)*
-- **Pitch Deck (master):** [docs/Amber_Computer_Pitch.pptx](docs/Amber_Computer_Pitch.pptx) (identical root copy: [Amber_Computer_Pitch.pptx](Amber_Computer_Pitch.pptx))
+- **Pitch Deck:** [docs/Amber_Computer_Pitch.pptx](docs/Amber_Computer_Pitch.pptx)
 - **Output Schema Contract (`1.0`):** [docs/OUTPUT_SCHEMA.md](docs/OUTPUT_SCHEMA.md) · [docs/report.schema.json](docs/report.schema.json)
 - **Confidence Calibration & Brief Ranking:** [docs/CONFIDENCE.md](docs/CONFIDENCE.md)
 - **Changelog & Roadmap:** [CHANGELOG.md](CHANGELOG.md) · [docs/ROADMAP.md](docs/ROADMAP.md)
@@ -197,7 +197,6 @@ amber_computer/
 ├── scripts/
 │   └── eval.py          # Dev (0..19) & held-out (20..39) precision/recall evaluation harness
 ├── tests/               # 48 automated tests + tests/foreign_data/ hand-written foreign registers
-├── Amber_Computer_Pitch.pptx  # Identical root copy of docs/Amber_Computer_Pitch.pptx (edit docs/ master first)
 ├── CHANGELOG.md
 ├── mcp_server.py        # FastMCP stdio server exposing 8 structured JSON tools
 ├── pyproject.toml       # Editable package & console script (`amber`) metadata
