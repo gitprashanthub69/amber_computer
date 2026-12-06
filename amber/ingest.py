@@ -706,6 +706,9 @@ def get_human_warnings(work_dir: str | None = None) -> list[str]:
         return []
     alerts = []
     for table, info in sorted(data.items()):
+        for hmsg in info.get("human_warnings") or []:
+            if hmsg not in alerts:
+                alerts.append(hmsg)
         for col in info.get("unmapped_columns") or []:
             alerts.append(f"Ingestion: unmapped column {col!r} in {table}; verify manually")
         for ad in info.get("ambiguous_dates") or []:

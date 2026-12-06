@@ -96,6 +96,7 @@ def parse_reply(
     sender: str = "",
     expected_vendor_email: str = "",
     source: str = "",
+    auto_reply: bool = False,
 ) -> dict:
     """Parse messy vendor replies into structured ETA, quantity, ambiguity, ignore signals, and evidence spans."""
     anchor = _anchor_date(email_date, email_day)
@@ -103,10 +104,10 @@ def parse_reply(
     txt = str(body or "")
     combined = f"{subj}\n{txt}"
 
-    # 1. Ignore out-of-office auto-replies completely (do not trust embedded return dates)
+    # 1. Ignore out-of-office / auto-replies completely (do not trust embedded return dates)
     m_ooo = OOO_RE.search(combined)
-    if m_ooo:
-        sp = _make_span(source, _line_matching(combined, match=m_ooo), "ignore_reason")
+    if auto_reply or m_ooo:
+        sp = _make_span(source, _line_matching(combined, match=m_ooo) if m_ooo else _line_matching(combined), "ignore_reason")
         return {
             "kind": "out_of_office",
             "ignored": True,

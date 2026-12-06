@@ -175,6 +175,7 @@ def read_inbox():
             sender=e.get("from", ""),
             expected_vendor_email=expected_emails.get(e.get("submittal_id", ""), ""),
             source=f"inbox.jsonl:{e['id']}",
+            auto_reply=bool(e.get("auto_reply")),
         )
         safe_emails.append(item)
     return {

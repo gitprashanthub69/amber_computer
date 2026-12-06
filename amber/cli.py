@@ -1,7 +1,7 @@
-"""CLI: python -m amber demo | reset | jobs | run "goal" [--day N] | status JOB | plan JOB | approvals | ui | approvals-ui | pending | approve ID | reject ID | advance N | log JOB"""
+"""CLI: python -m amber demo | reset | jobs | run "goal" [--day N] [--inbox-dir PATH] | import-inbox PATH | status JOB | plan JOB | approvals | ui | approvals-ui | pending | approve ID | reject ID | advance N | log JOB | verify-log [--job N]"""
 import argparse, json
 from functools import partial
-from . import approvals, dataset, demo, events, render, state
+from . import approvals, dataset, demo, events, inbox_import, render, state
 from .agent import Agent, export_log, make_planner
 
 
@@ -25,6 +25,7 @@ def main():
     r.add_argument("--planner", default="auto", choices=["auto", "offline", "llm"])
     r.add_argument("--crash-after", type=int, default=None)
     r.add_argument("--data-dir", default=None)
+    r.add_argument("--inbox-dir", default=None, help="Optional directory or .eml/.mbox file to import before running")
     r.add_argument("--day", type=int, default=None, help="Advance simulation to day N before running")
     r.add_argument("--json", action="store_true", help="Print raw JSON report instead of brief")
     sub.add_parser("plan").add_argument("job", type=int)
@@ -49,6 +50,11 @@ def main():
     vl = sub.add_parser("verify-log", help="Verify tamper-evident SHA-256 hash chain in SQLite actions")
     vl.add_argument("--job", type=int, default=None)
     vl.add_argument("--json", action="store_true")
+    imp = sub.add_parser("import-inbox", help="Import .eml / .mbox files into workspace inbox and documents")
+    imp.add_argument("path")
+    imp.add_argument("--day", type=int, default=None)
+    imp.add_argument("--replace", action="store_true")
+    imp.add_argument("--json", action="store_true")
     a = ap.parse_args()
     if a.cmd == "demo":
         demo.run_demo(planner=a.planner, data_dir=a.data_dir, messy=a.messy, out_dir=a.out_dir)
@@ -62,6 +68,8 @@ def main():
     elif a.cmd == "run":
         if a.data_dir and not a.job:
             dataset.reset_workspace(data_dir=a.data_dir); state.init()
+        if a.inbox_dir:
+            inbox_import.import_inbox(a.inbox_dir)
         if a.day is not None:
             cur_day = state.day()
             if a.day < cur_day:
@@ -117,6 +125,13 @@ def main():
                 print(res["status_label"])
         if not res["ok"]:
             raise SystemExit(1)
+    elif a.cmd == "import-inbox":
+        res = inbox_import.import_inbox(a.path, day=a.day, replace=a.replace)
+        if a.json:
+            print(json.dumps(res, indent=1))
+        else:
+            print(f"Imported {res['imported']} email(s) (skipped dupes={res['skipped_duplicates']}, "
+                  f"PDFs={len(res['extracted_pdfs'])}, warnings={len(res['warnings'])})")
 
 
 if __name__ == "__main__":
