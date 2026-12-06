@@ -3,6 +3,8 @@ No bulk or auto-approval is ever permitted; every irreversible action requires a
 import getpass
 import html
 import os
+import socket
+import sys
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from . import config, state, specialists
@@ -181,9 +183,22 @@ def make_approval_handler(approver: str | None = None):
     return ApprovalHandler
 
 
+class _ApprovalsHTTPServer(HTTPServer):
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def serve_approvals_ui(host: str = "127.0.0.1", port: int = 8765, approver: str | None = None):
     """Run lightweight local stdlib approval web server."""
-    srv = HTTPServer((host, port), make_approval_handler(approver))
+    try:
+        srv = _ApprovalsHTTPServer((host, port), make_approval_handler(approver))
+    except OSError as exc:
+        print(f"Port {port} busy; try --port {port + 1}", file=sys.stderr)
+        raise SystemExit(1) from exc
     print(f"Amber approval UI running at http://{host}:{port} (Ctrl+C to stop)")
     try:
         srv.serve_forever()

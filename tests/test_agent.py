@@ -1804,6 +1804,33 @@ def test_mcp_server_banner_and_clean_keyboard_interrupt(ws, capsys, monkeypatch)
     assert "Amber MCP server ready (stdio, 8 tools); waiting for client" in err
 
 
+def test_approvals_ui_busy_port_exits_nonzero_with_helpful_error(ws):
+    import subprocess
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    blocker = HTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    busy_port = blocker.server_port
+    try:
+        p = subprocess.run(
+            [sys.executable, "-m", "amber.cli", "approvals-ui", "--port", str(busy_port)],
+            cwd=root,
+            env={**os.environ, "AMBER_WORK": str(ws)},
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    finally:
+        blocker.server_close()
+
+    assert p.returncode != 0
+    combined = p.stdout + p.stderr
+    assert f"Port {busy_port} busy; try --port {busy_port + 1}" in combined
+    assert "Traceback" not in combined
+
+
+
 
 
 
