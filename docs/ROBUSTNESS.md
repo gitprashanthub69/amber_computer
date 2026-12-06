@@ -41,3 +41,21 @@ To test Amber against spreadsheets that do **not** originate from `amber/dataset
 2. **Mixed slash date ambiguity (`12/01/2026` in file mixing `20/11/2026` and `11/19/2026`):** Logged and flagged (`Ingestion: ambiguous slash date '12/01/2026' in submittals row 10 (mixed DD/MM and MM/DD formats); confirm month/day order`).
 3. **Incompatible UOM (`PO-9003 line 1`: `4 box` vs `GRN-504` `4 ea`):** Refuses to invent a box-to-each multiplier; skips shortage arithmetic and emits `uom_mismatch` (`confidence: 0.45`, `needs_human: true`).
 4. **Missing float without Early/Late dates (`EL-ATS-06` / `S-106`):** Computes exact `slack_days = -7` vs `ROS Date`, refuses to assume `float_days = 0`, marks `level: "float_unknown"` (`confidence: 0.45`), and asks PM to supply baseline float.
+
+---
+
+## 50-Seed Property / Fuzz Mutator Suite (`tests/test_fuzz_robustness.py`)
+
+- **Date:** `2026-12-06`
+- **Command:** `python -m pytest -q tests/test_fuzz_robustness.py`
+- **Result:** **`50 / 50` seeded scenarios passed** (`25` randomized multi-file CSV suites + `25` randomized multi-sheet `.xlsx` workbooks; `0` crashes, `0` verifier failures, `0` fabricated citations).
+
+### Mutator Transformations Applied Per Seed (`seed = 0..49`)
+- Shuffled column ordering across `submittals`, `schedule`, `purchase_orders`, and `deliveries`.
+- Randomized header synonyms (`Sub No.`, `Description`, `Supplier`, `Date Req'd`, `Status (A/B/C/D)`, `ROS Date`, `Qty`, `Qty Rec'd`, `Rec Date`, etc.) and optional unmapped `Ball-In-Court-Notes` columns.
+- Mixed date encodings (`YYYY-MM-DD`, `DD/MM/YYYY`, `MM/DD/YYYY`, `DD-Mon-YY`, `Mon DD, YYYY`, Excel serial numbers, and `"TBD"`).
+- Random blank spacer rows, exact duplicate rows, section-divider markers (`--- SECTION DIVIDER ... ---`), trailing `TOTAL` rows, vendor name typos/case/suffix mutations, and missing `lead_time_days` / `float_days` / incompatible `BOX` vs `EA` UOM rows (`seed % 3 == 0`).
+
+### Additional Generic Bugs Discovered & Fixed During Fuzzing
+1. **`Qty` Header Synonym & Shuffled-Column Section Dividers (`amber/ingest.py`):** Seed `0` surfaced an unmapped `"Qty"` header on `purchase_orders` (`qty_ordered` left blank) plus unskipped `--- SECTION DIVIDER ---` markers after column shuffling. Added `TABLE_HEADER_SYNONYMS` entries for `Qty`, `Qty Rec'd`, `Rec Date`, `Ticket ID`, `Ln`, and generalized `_SUMMARY_ROW_RE` + sparse-row divider checks regardless of column position.
+2. **Non-Numeric Quantity Crash Guard (`amber/specialists.py`):** Guarded `qty_ordered` and `qty_received` parsing in `delivery_shortfall` with `_safe_int()`, routing blank/non-numeric quantities into structured `invalid_quantity` anomalies (`confidence: 0.45`, `needs_human: True`) instead of raising `ValueError`.

@@ -96,9 +96,23 @@ TABLE_HEADER_SYNONYMS = {
         "ls": "late_start",
         "activity_description": "activity",
     },
+    "purchase_orders": {
+        "qty": "qty_ordered",
+        "ln": "line",
+        "line_num": "line",
+    },
+    "deliveries": {
+        "qty": "qty_received",
+        "qty_rec_d": "qty_received",
+        "qty_recd": "qty_received",
+        "rec_date": "date",
+        "ticket_id": "delivery_id",
+        "remarks": "note",
+        "ln": "line",
+    },
 }
 
-_SUMMARY_ROW_RE = re.compile(r"^(?:total|subtotal|grand\s+total|notes?|legend|summary|\*+)\b[:\s-]*", re.I)
+_SUMMARY_ROW_RE = re.compile(r"^(?:total|subtotal|grand\s+total|notes?|legend|summary|[-=*_]{2,}|\*+)", re.I)
 
 CANONICAL_VENDORS = [
     "Voltera Switchgear Co.",
@@ -572,10 +586,11 @@ def load_table(name: str, work_dir: str | None = None, llm_mapper=None) -> list[
             if canon_col:
                 rec[canon_col] = val
 
-        # Filter trailing notes/totals rows cleanly without treating them as entities
+        # Filter divider/notes/totals rows cleanly (even when columns are shuffled)
         pk_val = rec.get(pk_field, "") if pk_field else ""
         first_txt = next((str(v or "").strip() for v in raw_vals if str(v or "").strip()), "")
-        if (pk_val and _SUMMARY_ROW_RE.match(pk_val)) or (not pk_val and _SUMMARY_ROW_RE.match(first_txt)):
+        non_empty_cnt = sum(1 for v in raw_vals if str(v or "").strip())
+        if (pk_val and _SUMMARY_ROW_RE.match(pk_val)) or (not pk_val and _SUMMARY_ROW_RE.match(first_txt)) or (_SUMMARY_ROW_RE.match(first_txt) and non_empty_cnt <= 2):
             skipped_notes += 1
             continue
 

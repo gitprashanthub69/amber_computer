@@ -168,6 +168,13 @@ def schedule_risk(p):
     }
 
 
+def _safe_int(val) -> int | None:
+    s = str(val if val is not None else "").strip()
+    if re.match(r"^-?\d+$", s):
+        return int(s)
+    return None
+
+
 def delivery_shortfall(p):
     """Reconcile site deliveries against purchase orders without guessing orphan references or unit conversions."""
     today = state.day()
@@ -187,12 +194,21 @@ def delivery_shortfall(p):
     for r in pos:
         key = (r["po_id"], str(r["line"]))
         po_uom = (r.get("uom") or "").strip().lower()
+        q_ord = _safe_int(r.get("qty_ordered"))
+        if q_ord is None:
+            anomalies.append({
+                "type": "invalid_quantity", "po_id": r["po_id"], "line": str(r["line"]),
+                "confidence": 0.45, "needs_human": True,
+                "why": f"missing or invalid qty_ordered ({r.get('qty_ordered')!r}) on {r['po_id']} line {r['line']}",
+                "sources": [f"{po_file}:row {r['_row']}"],
+            })
+            continue
         if key not in grouped:
-            grouped[key] = {"rows": [r], "ordered": int(r["qty_ordered"]), "uom": po_uom,
+            grouped[key] = {"rows": [r], "ordered": q_ord, "uom": po_uom,
                             "needed": r["needed_on_site"], "po_date": r.get("po_date", "")}
         else:
             grouped[key]["rows"].append(r)
-            grouped[key]["ordered"] += int(r["qty_ordered"])
+            grouped[key]["ordered"] += q_ord
             anomalies.append({
                 "type": "duplicate_po_line", "po_id": r["po_id"], "line": str(r["line"]),
                 "confidence": 0.55, "needs_human": True,
@@ -218,7 +234,17 @@ def delivery_shortfall(p):
                 "sources": srcs,
             })
             continue
-        rec = sum(int(d["qty_received"]) for d in got)
+        bad_rec = [d for d in got if _safe_int(d.get("qty_received")) is None]
+        if bad_rec:
+            d0 = bad_rec[0]
+            anomalies.append({
+                "type": "invalid_quantity", "po_id": r["po_id"], "line": str(r["line"]),
+                "delivery_id": d0.get("delivery_id", ""), "confidence": 0.45, "needs_human": True,
+                "why": f"missing or invalid qty_received ({d0.get('qty_received')!r}) on {d0.get('delivery_id', '')} ({r['po_id']} line {r['line']})",
+                "sources": srcs,
+            })
+            continue
+        rec = sum(_safe_int(d["qty_received"]) or 0 for d in got)
         short = info["ordered"] - rec
         due = bool(info["needed"]) and config.day_of(info["needed"]) <= today
         if short > 0 and (got or due):
@@ -250,7 +276,7 @@ def delivery_shortfall(p):
                 })
 
     orphans = [{"delivery_id": d["delivery_id"], "po_id": d["po_id"], "line": str(d["line"]),
-                "qty_received": int(d["qty_received"]), "confidence": 0.5, "needs_human": True,
+                "qty_received": _safe_int(d.get("qty_received")), "confidence": 0.5, "needs_human": True,
                 "why": "delivery references a PO line that does not exist; not matched, not guessing",
                 "sources": [f"{del_file}:row {d['_row']}"]}
                for d in dels if (d["po_id"], str(d["line"])) not in known]
