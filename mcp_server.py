@@ -1,6 +1,7 @@
 """Amber Computer as an MCP server (stdio). Other agents (e.g. Amber) can hand it jobs.
 Run: python mcp_server.py   |   Claude Desktop/Code: add as a stdio server with command `python mcp_server.py`."""
 import os
+import sys
 from functools import partial
 from mcp.server.fastmcp import FastMCP
 from amber import dataset, state, events, diff, render
@@ -101,5 +102,14 @@ def advance_simulated_days(days: int) -> dict:
     return {"as_of_day": events.advance(days)}
 
 
+def main():
+    """Start Amber FastMCP stdio server and exit cleanly on KeyboardInterrupt."""
+    print("Amber MCP server ready (stdio, 8 tools); waiting for client", file=sys.stderr, flush=True)
+    try:
+        mcp.run()
+    except KeyboardInterrupt:
+        pass
+
+
 if __name__ == "__main__":
-    mcp.run()
+    main()

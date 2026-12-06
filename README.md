@@ -108,6 +108,11 @@ Add **one** API key in `.env` for live `--planner llm` mode (`.env` is git-ignor
   ```bat
   .venv\Scripts\python.exe mcp_server.py
   ```
+
+  **Running the MCP server:** `mcp_server.py` is a `stdio` server that prints `"Amber MCP server ready (stdio, 8 tools); waiting for client"` to `stderr` and waits silently for an MCP client on `stdin`/`stdout`. **Do not type into the terminal** after starting it; press `Ctrl+C` to stop cleanly. To inspect the registered tools without a client, run the `list_tools` one-liner or configure an MCP host (Claude Desktop, Cursor, etc.):
+  ```bat
+  .venv\Scripts\python.exe -c "import asyncio, mcp_server; tools = asyncio.run(mcp_server.mcp.list_tools()); [print(t.name, '-', t.description.splitlines()[0]) for t in tools]"
+  ```
   Example MCP client config (Claude Desktop / MCP host):
   ```json
   {

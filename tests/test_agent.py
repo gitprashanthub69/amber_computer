@@ -1775,6 +1775,36 @@ def test_out_of_scope_line_wraps_whole_items_without_dangling_truncation(ws):
         assert token in joined
 
 
+def test_mcp_server_banner_and_clean_keyboard_interrupt(ws, capsys, monkeypatch):
+    import subprocess
+    import mcp_server
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    p = subprocess.run(
+        [sys.executable, os.path.join(root, "mcp_server.py")],
+        cwd=root,
+        env={**os.environ, "AMBER_WORK": str(ws)},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    assert p.returncode == 0
+    assert "Amber MCP server ready (stdio, 8 tools); waiting for client" in p.stderr
+    assert p.stdout == ""
+    assert "Traceback" not in p.stderr
+
+    def _raise_kb():
+        raise KeyboardInterrupt()
+
+    monkeypatch.setattr(mcp_server.mcp, "run", _raise_kb)
+    mcp_server.main()
+    err = capsys.readouterr().err
+    assert "Amber MCP server ready (stdio, 8 tools); waiting for client" in err
+
+
+
 
 
 
