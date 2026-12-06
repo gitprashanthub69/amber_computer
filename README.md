@@ -5,6 +5,16 @@
 General-purpose, restart-safe construction procurement agent built for **Track 1 (Amber General Intelligence)** of the Kaya AI Grand Challenge.
 Plans multi-step jobs in plain English, pauses every irreversible action for human approval, defends against prompt injection, verifies every citation against source files, and resumes cleanly across crashes and days.
 
+## Cockpit at a Glance
+
+> **Zero fabrication · Deterministic verification · Crash-safe SQLite outbox · Offline `$0` mode + Live Gemini (`$0.0190`/scenario, `1.00` Late/Risk/Shortage/Abstain, `0` fabricated citations across `20` held-out seeds)**
+
+| Brief, Schedule Risks & Injection Alert (`cockpit_brief.png`) | Multi-Page PDF Inspector & Track 1.2 Conflicts (`cockpit_pdf_inspector.png`) |
+|---|---|
+| ![Amber Cockpit Brief and CSV Provenance](docs/img/cockpit_brief.png) | ![Amber Cockpit Voltera Q-01 PDF Page 2 Inspector](docs/img/cockpit_pdf_inspector.png) |
+
+Regenerate both hero screenshots locally (requires optional `playwright` + Chromium; skipped cleanly in minimal CI): `python scripts/make_screenshots.py`.
+
 ## Submission
 
 - **Track & Division:** Kaya AI Grand Challenge · Track 01 (Amber General Intelligence) · Students Division
@@ -71,7 +81,7 @@ flowchart LR
 
 ## How to Run
 
-- **Full test suite (`64` tests, offline + mocked LLM + transactional outbox crash-recovery + partial/full PO & empty-result semantic checks + PDF parsing/verification + `.eml` outbox + Cockpit HTTP API + specialist MCP + foreign spreadsheets + xlarge `1,000`-row scale):**
+- **Full test suite (`65` tests, offline + mocked LLM + transactional outbox crash-recovery + partial/full PO & empty-result semantic checks + ground-truth workspace isolation + PDF parsing/verification + `.eml` outbox + Cockpit HTTP API + specialist MCP + foreign spreadsheets + xlarge `1,000`-row scale):**
   ```bat
   .venv\Scripts\python.exe -m pytest -q tests
   ```
@@ -153,7 +163,7 @@ All live measurements below were measured on **Google Gemini** (`gemini-3.5-flas
 | Live `xlarge` 1,000-submittal audit (`docs/EVAL.md`) | `gemini-3-flash-preview` | Pass (`verifier_failed=0`, `2,204/2,204`, `201` risks, `65` rendered lines) | 8 | \$0.3309 *(uncalibrated fallback)* | 54.9s |
 | Offline `xlarge` 1,000-submittal chase+risk (`docs/EVAL.md`) | `offline-playbooks` | Pass (`1,533/1,533` verified, `333` queued, `201` risks, `108` rendered lines) | 0 | \$0.0000 | 30.9s |
 | 20-Scenario Live Dev Evaluation (`Seeds 0..19`, `docs/EVAL.md`) | `gemini-3.1-flash-lite` (`20/20` seeds under `$1` cap) | Late `1.00/1.00`, Risk `1.00/0.99`, Short `0.86/1.00`, Abstain `0.98`, Inj `1.00`, `0` fab cites | 20 seeds | \$0.0107 avg (`$0.2145` total) | 134.5s avg |
-| 20-Scenario Held-Out Eval (`Seeds 20..39`, `docs/EVAL.md`) | `gemini-3.5-flash-lite` (`20/20` live) & `offline-playbooks` | **Live `1.00/1.00`** across Late/Risk/Short/Abstain/Inj (`0` fab cites); Offline `1.00/1.00` (`9.5s` avg) | 20 seeds | \$0.0176 avg (`$0.3524` total) | 77.9s avg |
+| 20-Scenario Held-Out Eval (`Seeds 20..39`, `docs/EVAL.md`) | `gemini-3.5-flash-lite` (`20/20` live) & `offline-playbooks` | **Live `1.00/1.00`** Late/Risk/Short/Abstain (`0` fab cites, `0.75` Day-5 Inj); Offline `1.00/1.00` (`11.1s` avg) | 20 seeds | \$0.0190 avg (`$0.3804` total) | 78.7s avg |
 
 ## Data
 
