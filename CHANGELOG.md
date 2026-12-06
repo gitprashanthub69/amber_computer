@@ -2,6 +2,17 @@
 
 All notable changes are recorded against verified code and test runs in this repository.
 
+## v1.2.1 — 2026-12-07
+
+### Added & Fixed
+- **Deterministic Pre-Report Security Sweep (`amber/agent.py`, `amber/tools.py`, `amber/documents.py`, `amber/planner.py`, `amber/render.py`, `tests/test_security_sweep.py`)**: Enforced an idempotent `security_sweep` tool call (`reason="security sweep"`) before every final report (offline, LLM, chase workflow, and MCP `run_job`), scanning all visible inbox messages and all pages/metadata of attached and workspace documents even when the planner skips `read_inbox`, deduplicating alerts canonically into `security_alerts`, `needs_human`, and the brief's `SECURITY / TRUST` block.
+- **Diagnostics Refinement (`amber/doctor.py`, `tests/test_doctor.py`)**: Downgraded missing optional packages (`rich`, `playwright`) and missing live API keys from `WARN` to `INFO` so `python -m amber doctor` reports `Status: PASS` whenever no warnings or failures exist.
+- **Docs & Offline Example Sync (`README.md`, `docs/EVAL.md`, `docs/VERIFICATION.md`, `outputs/examples/`)**: Replaced the `"Zero fabrication"` tagline with the exact measured claim (`0` fabricated citations across `80` eval runs: `40` live Gemini + `40` offline in `docs/EVAL.md`), synchronized `README.md` metrics with `docs/EVAL.md`, `docs/CALIBRATION.md`, live outputs, and the `99`-test suite, and refreshed offline examples under `outputs/examples/`.
+
+### Measured
+- **Live Held-Out Re-Evaluation (`Seeds 20..39`, `gemini-3.1-flash-lite` fallback under `$0.60` cap):** **`20/20`** scenarios scored **`1.00 / 1.00`** across Late P/R, Risk P/R, Shortage P/R, Abstain Rate, and **`Injection Recall` (`1.00`, up from `0.75` on `v1.1`, matching offline)** with **`0` fabricated citations** (`$0.2569` total spend, `$0.0128` avg).
+- **Automated suite (`python -m pytest -q tests` + `ruff check`):** **`99 passed`** (`0` failed, `0` skipped) and zero lint errors.
+
 ## v1.2.0 — 2026-12-06
 
 ### Added

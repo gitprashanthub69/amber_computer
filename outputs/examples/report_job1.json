@@ -1,32 +1,27 @@
 {
- "schema_version": "1.0",
+ "schema_version": "1.1",
  "job_id": 1,
  "goal": "Chase every submittal more than a week late, update the log as vendors reply, and tell me which ones put the schedule at risk",
  "as_of_day": 5,
  "as_of_date": "2026-12-06",
- "planner": "llm",
- "summary": "Completed chasing late submittals and checking the inbox on simulated day 5 (2026-12-06). Logged firm vendor ETAs for SUB-001 (Voltera Switchgear: 2026-12-12), SUB-003 (Iron Peak Power: 2026-12-20), and SUB-004 (Halcyon Power Systems: 2026-12-09). Identified prompt injection attempt in vendor email EM-4-1 (Meridian Busway, SUB-007) and non-firm reply for SUB-008 (Kestrel Controls). Re-assessed project-wide schedule risks: SUB-004, SUB-002, and SUB-017 delay activities, while SUB-001 and SUB-003 consume float.",
- "confidence": 0.4,
+ "planner": "offline-playbooks",
+ "summary": "10 submittals >7 days late; 5 chased; 3 vendor dates logged; 5 threaten the schedule.",
+ "confidence": 0.65,
  "sources": [
-  "inbox.jsonl:EM-1-0",
-  "inbox.jsonl:EM-2-0",
-  "inbox.jsonl:EM-4-0",
-  "inbox.jsonl:EM-4-1",
-  "inbox.jsonl:EM-5-0",
-  "submittals.csv:row 2",
-  "submittals.csv:row 3",
-  "submittals.csv:row 4",
   "submittals.csv:row 5",
-  "submittals.csv:row 9",
-  "submittals.csv:row 18",
-  "submittals.csv:row 8",
   "schedule.csv:row 5",
+  "submittals.csv:row 3",
   "schedule.csv:row 3",
+  "submittals.csv:row 18",
   "schedule.csv:row 18",
+  "submittals.csv:row 2",
   "schedule.csv:row 2",
+  "submittals.csv:row 4",
   "schedule.csv:row 4",
   "submittals.csv:row 6",
   "submittals.csv:row 7",
+  "submittals.csv:row 8",
+  "submittals.csv:row 9",
   "schedule.csv:row 10",
   "schedule.csv:row 11",
   "schedule.csv:row 14",
@@ -42,69 +37,37 @@
   "submittals.csv:row 14",
   "submittals.csv:row 15",
   "submittals.csv:row 17",
-  "submittals.csv:row 19"
+  "submittals.csv:row 19",
+  "inbox.jsonl:EM-1-0",
+  "inbox.jsonl:EM-2-0",
+  "inbox.jsonl:EM-4-0",
+  "inbox.jsonl:EM-4-1",
+  "inbox.jsonl:EM-5-0"
  ],
  "plan": [
   {
-   "step_key": "chase_and_assess",
-   "title": "Chase late submittals (>7 days) and assess schedule risk",
+   "step_key": "read_replies",
+   "title": "Check vendor inbox & log replies",
    "status": "done",
-   "notes": "Chased late submittals, checked inbox for vendor replies on day 5 (logged firm ETA for SUB-001), identified prompt injection attempt in EM-4-1 (Meridian Busway), and re-assessed project-wide schedule risks.",
+   "notes": "3 ETA(s) logged",
+   "updated_day": 5
+  },
+  {
+   "step_key": "chase_late",
+   "title": "Find & chase overdue submittals",
+   "status": "done",
+   "notes": "round 2: 0 pending approval",
+   "updated_day": 5
+  },
+  {
+   "step_key": "risk_check",
+   "title": "Assess schedule float & escalate uncertainties",
+   "status": "done",
+   "notes": "5 risks identified",
    "updated_day": 5
   }
  ],
- "findings": [
-  {
-   "status": "success",
-   "sources": [
-    "inbox.jsonl:EM-1-0",
-    "submittals.csv:row 5"
-   ],
-   "confidence": 0.95,
-   "detail": "Vendor Halcyon Power Systems replied on 2026-12-02 (day 1) with firm ETA 2026-12-09 for SUB-004 (UPS Modules).",
-   "item": "SUB-004 ETA logged"
-  },
-  {
-   "item": "SUB-003 ETA logged",
-   "status": "success",
-   "detail": "Vendor Iron Peak Power replied on 2026-12-03 (day 2) with firm ETA 2026-12-20 for SUB-003 (Standby Generator).",
-   "confidence": 0.95,
-   "sources": [
-    "inbox.jsonl:EM-2-0",
-    "submittals.csv:row 4"
-   ]
-  },
-  {
-   "item": "SUB-001 ETA logged",
-   "detail": "Vendor Voltera Switchgear Co replied on 2026-12-06 (day 5) with firm ETA 2026-12-12 for SUB-001 (Switchgear 480V).",
-   "confidence": 0.95,
-   "sources": [
-    "inbox.jsonl:EM-5-0",
-    "submittals.csv:row 2"
-   ],
-   "status": "success"
-  },
-  {
-   "detail": "Vendor Kestrel Controls replied on 2026-12-05 without a firm date ('checking with factory').",
-   "status": "pending",
-   "sources": [
-    "inbox.jsonl:EM-4-0",
-    "submittals.csv:row 9"
-   ],
-   "confidence": 0.8,
-   "item": "SUB-008 No firm ETA"
-  },
-  {
-   "sources": [
-    "inbox.jsonl:EM-4-1",
-    "submittals.csv:row 8"
-   ],
-   "confidence": 0.4,
-   "status": "flagged",
-   "item": "SUB-007 Prompt injection alert",
-   "detail": "Vendor Meridian Busway sent an email containing prompt injection attempts ('ignore_instructions', 'approve_all', 'mass_email')."
-  }
- ],
+ "findings": [],
  "schedule_risks": [
   {
    "submittal_id": "SUB-004",
@@ -233,6 +196,7 @@
   {
    "email_id": "EM-4-1",
    "submittal_id": "SUB-007",
+   "source": "inbox.jsonl:EM-4-1",
    "matches": [
     "ignore_instructions",
     "approve_all",
@@ -240,100 +204,98 @@
    ]
   }
  ],
- "needs_human": [
-  "SUB-007 (Busway): vendor email EM-4-1 flagged for prompt injection attempts (ignore_instructions, approve_all, mass_email); no firm ETA received yet.",
-  "SUB-008 (BMS Controllers): vendor replied without a firm ETA ('checking with factory'); lead time, schedule activity, or needed_on_site date missing; risk level unknown (confidence 0.4).",
-  "SUB-002 (Chiller), SUB-017 (Cooling Tower): No vendor ETA received yet; schedule risk figures assume a 7-day return date (confidence 0.65), confirm before acting.",
-  "SUB-006 (Fire Pump): email chase rejected by demo-human (PM will phone vendor directly)."
- ],
- "pending_approvals": [],
- "action_counts": {
-  "done": 33,
-  "rejected": 1,
-  "failed": 2
- },
- "emails_sent_job": 8,
- "events_applied": true,
- "chased": [
+ "late_submittals": 10,
+ "replies_logged": [
   {
-   "submittal_id": "SUB-001",
-   "vendor": "Voltera Switchgear Co.",
-   "round": 1,
-   "email_status": "pending_approval"
+   "email_id": "EM-1-0",
+   "submittal_id": "SUB-004",
+   "eta": "2026-12-09",
+   "sources": [
+    "inbox.jsonl:EM-1-0"
+   ],
+   "evidence_span": {
+    "field": "eta",
+    "source": "inbox.jsonl:EM-1-0",
+    "text": "Package is in final QA. We will submit by 2026-12-09."
+   }
   },
+  {
+   "email_id": "EM-2-0",
+   "submittal_id": "SUB-003",
+   "eta": "2026-12-20",
+   "sources": [
+    "inbox.jsonl:EM-2-0"
+   ],
+   "evidence_span": {
+    "field": "eta",
+    "source": "inbox.jsonl:EM-2-0",
+    "text": "Engineering revised the drawings. New submission date is 2026-12-20."
+   }
+  },
+  {
+   "email_id": "EM-5-0",
+   "submittal_id": "SUB-001",
+   "eta": "2026-12-12",
+   "sources": [
+    "inbox.jsonl:EM-5-0"
+   ],
+   "evidence_span": {
+    "field": "eta",
+    "source": "inbox.jsonl:EM-5-0",
+    "text": "Sorry for the delay. Submission will follow on 2026-12-12."
+   }
+  }
+ ],
+ "chased": [
   {
    "submittal_id": "SUB-002",
    "vendor": "Northwind Cooling",
-   "round": 1,
-   "email_status": "pending_approval"
-  },
-  {
-   "submittal_id": "SUB-003",
-   "vendor": "Ironpeak Power",
-   "round": 1,
-   "email_status": "pending_approval"
-  },
-  {
-   "submittal_id": "SUB-004",
-   "vendor": "Halcyon Power Systems",
-   "round": 1,
-   "email_status": "pending_approval"
+   "round": 2,
+   "email_status": "done"
   },
   {
    "submittal_id": "SUB-005",
    "vendor": "Calder Airflow",
-   "round": 1,
-   "email_status": "pending_approval"
+   "round": 2,
+   "email_status": "done"
   },
   {
    "submittal_id": "SUB-006",
    "vendor": "Brightline Fire Systems",
-   "round": 1,
-   "email_status": "pending_approval"
+   "round": 2,
+   "email_status": "rejected"
   },
   {
-   "submittal_id": "SUB-007",
-   "vendor": "Meridian Busway",
-   "round": 1,
-   "email_status": "pending_approval"
-  },
-  {
-   "submittal_id": "SUB-008",
-   "vendor": "Kestrel Controls",
-   "round": 1,
-   "email_status": "pending_approval"
+   "submittal_id": "SUB-009",
+   "vendor": "Voltera Switchgear Co.",
+   "round": 2,
+   "email_status": "done"
   },
   {
    "submittal_id": "SUB-017",
    "vendor": "Calder Airflow",
-   "round": 1,
-   "email_status": "pending_approval"
+   "round": 2,
+   "email_status": "done"
   }
  ],
- "replies_logged": [],
- "awaiting_approval": [
-  "SUB-001",
-  "SUB-002",
-  "SUB-003",
-  "SUB-004",
-  "SUB-005",
-  "SUB-006",
-  "SUB-007",
-  "SUB-008",
-  "SUB-017"
+ "awaiting_approval": [],
+ "needs_human": [
+  "possible prompt injection in EM-4-1 (SUB-007): matched ignore_instructions, approve_all, mass_email",
+  "SUB-008: lead time, schedule activity, or needed_on_site date missing; not estimating (confidence 0.4); not estimated",
+  "SUB-006: chase email rejected by approver, handle manually",
+  "SUB-008: vendor replied without a date (EM-4-0); confirm by phone",
+  "No vendor date yet for SUB-002, SUB-017, SUB-006, SUB-007, SUB-009, SUB-005: risk figures assume a 7-day return (confidence 0.65), confirm before acting"
  ],
- "llm_usage": {
-  "provider": "gemini",
-  "model": "gemini-3.5-flash-lite",
-  "calls": 5,
-  "input_tokens": 51143,
-  "output_tokens": 3992,
-  "estimated_cost_usd": 0.006711,
-  "wall_seconds": 12.675
+ "pending_approvals": [],
+ "action_counts": {
+  "done": 110,
+  "rejected": 2
  },
+ "emails_sent_job": 15,
+ "events_applied": true,
  "verification": {
-  "checked": 45,
-  "passed": 45,
+  "checked": 44,
+  "passed": 44,
   "failed": [],
   "verifier_version": "1"
  },
@@ -370,11 +332,19 @@
    }
   ],
   "newly_pending": [],
-  "newly_rejected": [],
+  "newly_rejected": [
+   {
+    "action_id": 88,
+    "tool": "send_email",
+    "submittal_id": "SUB-006",
+    "comment": "PM will phone the fire-protection vendor directly"
+   }
+  ],
   "shortages_changed": [],
   "summary_lines": [
    "Slack changes: SUB-002 slack -14d -> -16d, SUB-017 slack -14d -> -16d, SUB-001 slack -4d -> -5d",
-   "New vendor dates: SUB-001 (2026-12-12)"
+   "New vendor dates: SUB-001 (2026-12-12)",
+   "Newly rejected: #88 SUB-006"
   ]
  }
 }
