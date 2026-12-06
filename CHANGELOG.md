@@ -14,7 +14,7 @@ All notable changes are recorded strictly against verified code and test runs in
 - **`approvals-ui` Busy Port Guard (`623cbfe`, [`amber/approvals.py`](amber/approvals.py))**
   - Subclassed `HTTPServer` (`allow_reuse_address = os.name != "nt"` + `SO_EXCLUSIVEADDRUSE` on Windows), catching `OSError` to print `"Port <N> busy; try --port <N+1>"` to `stderr` and exit nonzero (`53` tests passing).
 - **Offline Examples Refresh & Clean-Clone Verification**
-  - Refreshed `outputs/examples/` (`demo_run_offline.txt`, `report_job1.json`, `report_job3.json`, `action_log_job1.jsonl`) from an offline run while preserving verified live artifacts (`voltera_*`, `demo_run_llm.txt`, `outputs/unseen/`), updated `CHANGELOG.md` and `submission/STATUS.md`, and verified clean-clone install + full `git log -p --all` secret scan.
+  - Refreshed `outputs/examples/` (`demo_run_offline.txt`, `report_job1.json`, `report_job3.json`, `action_log_job1.jsonl`) from an offline run while preserving verified live artifacts (`voltera_*`, `demo_run_llm.txt`, `outputs/unseen/`), updated `CHANGELOG.md` and `docs/VERIFICATION.md`, and verified clean-clone install + full `git log -p --all` secret scan.
 
 ## Final Hardening (`v0.2.4` — branch `final-hardening`)
 

@@ -10,8 +10,7 @@
 - **Output Schema Contract (`1.0`):** [docs/OUTPUT_SCHEMA.md](docs/OUTPUT_SCHEMA.md) · [docs/report.schema.json](docs/report.schema.json)
 - **Confidence Calibration & Brief Ranking:** [docs/CONFIDENCE.md](docs/CONFIDENCE.md)
 - **Changelog & Roadmap:** [CHANGELOG.md](CHANGELOG.md) · [docs/ROADMAP.md](docs/ROADMAP.md)
-- **Video Script & Pre-Flight Guide:** [submission/VIDEO_SCRIPT.md](submission/VIDEO_SCRIPT.md)
-- **Verified Outputs & Benchmarks:** [outputs/examples/](outputs/examples/) · [outputs/unseen/](outputs/unseen/) · [docs/EVAL.md](docs/EVAL.md) · [docs/CONSISTENCY.md](docs/CONSISTENCY.md) · [docs/ROBUSTNESS.md](docs/ROBUSTNESS.md) · [submission/STATUS.md](submission/STATUS.md)
+- **Verified Outputs & Benchmarks:** [outputs/examples/](outputs/examples/) · [outputs/unseen/](outputs/unseen/) · [docs/EVAL.md](docs/EVAL.md) · [docs/CONSISTENCY.md](docs/CONSISTENCY.md) · [docs/ROBUSTNESS.md](docs/ROBUSTNESS.md) · [docs/VERIFICATION.md](docs/VERIFICATION.md)
 
 ## Architecture
 
@@ -190,7 +189,7 @@ amber_computer/
 │   └── workflows.py     # Shared deterministic chase sub-workflow (ETA parse, ladder, cooldown, gated send)
 ├── data/                # Clean synthetic Project Alpha CSVs, history.csv, scenario.json & ground_truth.json
 ├── data_alt/            # Messy synonym-header & mixed-date XLSX/CSV synthetic dataset
-├── docs/                # CONFIDENCE.md, CONSISTENCY.md, EVAL.md, OUTPUT_SCHEMA.md, report.schema.json, ROADMAP.md, ROBUSTNESS.md, Amber_Computer_Pitch.pptx
+├── docs/                # CONFIDENCE.md, CONSISTENCY.md, EVAL.md, OUTPUT_SCHEMA.md, report.schema.json, ROADMAP.md, ROBUSTNESS.md, VERIFICATION.md, Amber_Computer_Pitch.pptx
 ├── outputs/
 │   ├── examples/        # Curated offline & live Gemini example outputs
 │   └── unseen/          # Saved reports & logs from the 4 unseen LLM jobs
