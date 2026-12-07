@@ -82,9 +82,10 @@ flowchart LR
 
 ## How to Run
 
-- **Full test suite (`99` tests, offline + mocked LLM + transactional outbox crash-recovery + partial/full PO & empty-result semantic checks + ground-truth isolation + deterministic security sweep + verbatim evidence spans + SHA-256 audit chain + `14` red-team attacks + foreign `.eml`/`.mbox` inbox import + 50-seed fuzzing + what-if simulator + PDF/MD brief export + gated ack drafts + `doctor`):**
+- **Test suite (`105` total — full `pytest -q tests` runs everything including CI; fast path skips `7` `@pytest.mark.slow` scale/fuzz/`xlarge`/Chromium tests via `-m "not slow"`):**
   ```bat
   .venv\Scripts\python.exe -m pytest -q tests
+  .venv\Scripts\python.exe -m pytest -q -m "not slow" tests
   ```
 - **Environment & audit health checks (`doctor`, `verify-log`, `whatif`, `brief`, `import-inbox`):**
   ```bat
@@ -233,13 +234,13 @@ amber_computer/
 │   ├── make_screenshots.py # Optional Playwright Cockpit screenshot generator
 │   └── mcp_client_demo.py # End-to-end live stdio MCP client -> mcp_server.py -> specialists_mcp.py walkthrough
 ├── .github/workflows/tests.yml  # CI running `ruff check` + offline pytest suite on Python 3.12 (no secrets)
-├── tests/               # 99 automated tests (core agent, verifier/semantics, ingest/scale, MCP/UI, redteam, security_sweep, foreign_inbox, acks, doctor, whatif, brief, fuzz)
+├── tests/               # 105 automated tests (98 fast + 7 @pytest.mark.slow fuzz/xlarge/scale/Chromium E2E)
 ├── CHANGELOG.md
 ├── Dockerfile
 ├── .dockerignore
 ├── mcp_server.py        # FastMCP stdio server exposing 8 orchestration & audit tools
 ├── specialists_mcp.py   # Standalone Track 1.2 specialist FastMCP stdio server (6 domain tools)
-├── pyproject.toml       # Package metadata, console script (`amber`), and `[tool.ruff.lint]` config
+├── pyproject.toml       # Package metadata, console script (`amber`), pytest markers, and `[tool.ruff.lint]` config
 ├── run_demo.py          # Wrapper delegating to amber.demo
 ├── requirements.txt
 ├── requirements-dev.txt

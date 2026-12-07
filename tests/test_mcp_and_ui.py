@@ -3,6 +3,7 @@ import asyncio
 import json
 import os
 import sys
+import pytest
 from amber.tools import TOOLS
 from helpers import GOAL
 
@@ -91,6 +92,7 @@ def test_approvals_ui_busy_port_exits_nonzero_with_helpful_error(ws):
     assert f"Port {busy_port} busy; try --port {busy_port + 1}" in combined
     assert "Traceback" not in combined
 
+@pytest.mark.slow
 def test_specialist_mcp_server_and_client_routing(ws, monkeypatch):
     import subprocess
     from mcp import ClientSession, StdioServerParameters

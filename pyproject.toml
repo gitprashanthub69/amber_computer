@@ -29,5 +29,14 @@ py-modules = ["mcp_server", "specialists_mcp"]
 [tool.setuptools.packages.find]
 include = ["amber*"]
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "slow: scale, fuzzing, xlarge, multi-subprocess, and Chromium E2E tests (included in default pytest; skip with pytest -m 'not slow')",
+]
+filterwarnings = [
+    "ignore:'_UnionGenericAlias' is deprecated:DeprecationWarning:google\\.genai\\.types",
+]
+
 [tool.ruff.lint]
 select = ["E711", "E712", "E713", "E714", "E721", "E722", "E9", "F"]

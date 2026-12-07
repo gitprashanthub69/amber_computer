@@ -9,6 +9,7 @@ from amber import config, state, ui
 pw_sync = pytest.importorskip("playwright.sync_api")
 
 
+@pytest.mark.slow
 def test_cockpit_e2e_workflow_citations_gate_whatif_export_and_reload(ws):
     with pw_sync.sync_playwright() as p:
         try:

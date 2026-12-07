@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import types
+import pytest
 from amber import dataset, state, events, diff, approvals, cli
 from amber.agent import Agent
 from amber.planner import OfflinePlanner, LLMPlanner
@@ -114,6 +115,7 @@ def test_parametric_dataset_slug_write_table_and_injections(ws, tmp_path, monkey
     anom_types = {a["type"] for a in df_out.get("anomalies") or []}
     assert {"over_delivery", "damaged_delivery", "duplicate_po_line", "early_before_po"} <= anom_types
 
+@pytest.mark.slow
 def test_messy_ingestion_xlsx_equivalence_and_llm_fallback(ws, tmp_path, monkeypatch):
     import zipfile
     from amber import ingest
@@ -193,6 +195,7 @@ def test_messy_ingestion_xlsx_equivalence_and_llm_fallback(ws, tmp_path, monkeyp
     assert (ws_alt / "ingestion_log.json").exists()
     assert any("cost_code" in h for h in rep_alt_a["needs_human"])
 
+@pytest.mark.slow
 def test_eval_harness_clean_and_messy(ws):
     import sys
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -793,6 +796,7 @@ def test_foreign_data_registers_end_to_end(tmp_path, monkeypatch):
     assert [(s["po_id"], s["line"], s["short_by"]) for s in rep_b["shortages"]] == [("PO-9001", "2", 4)]
     assert any("PO-9003" in h and ("box" in h.lower() or "unit" in h.lower()) for h in rep_b["needs_human"])
 
+@pytest.mark.slow
 def test_xlarge_1000_submittals_scale_and_capped_rendering(tmp_path, monkeypatch):
     from amber import render, specialists
 

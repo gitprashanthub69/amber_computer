@@ -2,6 +2,7 @@
 import datetime as dt
 import random
 import openpyxl
+import pytest
 from amber import dataset, ingest, specialists, state
 from amber.agent import Agent
 from amber.planner import OfflinePlanner
@@ -134,6 +135,7 @@ def _mutate_table(table: str, rows: list[dict], cols: list[str], rng: random.Ran
     return out_headers, out_rows
 
 
+@pytest.mark.slow
 def test_fuzz_50_randomized_messy_csv_and_xlsx_invariants(tmp_path, monkeypatch):
     import csv
     base_dir = tmp_path / "seed_base"

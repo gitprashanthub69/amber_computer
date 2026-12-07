@@ -184,6 +184,7 @@ def test_planner_rejects_bare_citation_once_then_moves_to_needs_human(ws):
     assert any("SUB-011" in h and "needs_human" in h for h in rep_b["needs_human"])
     assert rep_b["verification"]["failed"] == []
 
+@pytest.mark.slow
 def test_schema_contract_and_package_entrypoints(ws, tmp_path, monkeypatch):
     import jsonschema
     import subprocess
