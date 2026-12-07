@@ -11,7 +11,8 @@ Verified in an isolated virtual environment (`2026-12-07`):
 - **Diagnostics (`python -m amber doctor` & `python -m amber verify-log`):** exit `0`, `Status: PASS` (`INFO` for missing optional packages or missing API key), `Audit chain: intact (158 rows)`
 - **MCP servers (`mcp_server.py` & `specialists_mcp.py`):** **`8` orchestrator tools** + **`6` specialist tools** verified over live JSON-RPC stdio (`tests/test_mcp_and_ui.py`, `tests/test_whatif.py`, and `scripts/mcp_client_demo.py`)
 - **Amber Web Cockpit (`python -m amber ui --port 8765`):** Verified via automated HTTP API tests (`/api/state`, `/api/run` crash & resume, `/api/decide`, `/api/advance`, `/api/source` CSV/PDF/inbox provenance & traversal guard, `/api/outbox`), end-to-end headless Chromium automation (`tests/test_ui_e2e.py`: **`1 passed in 7.13s`** driving quick job run, CSV + PDF Page 2 citations, approve + reject with comments, Audit Trail, What-If simulator, Brief HTML export, and reload persistence with intact hash chain; **optional in CI**, skips cleanly when Playwright/Chromium is unavailable), and live visual review (`1440x900`).
-- **Git history secret & env scan (`git log -p --all`, `git ls-files .env`):** **`0` leaked secrets** across commit history; `.env` untracked and `.env.example` free of real keys
+- **Link & Consistency Audits (`scripts/check_links.py`, `scripts/check_consistency.py`):** `All 56 local links across 13 markdown file(s) resolved cleanly.` and `13/13 PASS, 0 MISMATCH` (`--repo-only`) comparing computed truth against `README.md`, `docs/JUDGE_GUIDE.md`, and `docs/VERIFICATION.md`.
+- **Git history secret & env scan (`git log -p --all`, `git ls-files .env`):** **`0` leaked secrets** across commit history; `.env` untracked and `.env.example` free of real keys; `0` tracked files `> 300 KB`.
 
 ---
 
@@ -30,8 +31,8 @@ Verified in an isolated virtual environment (`2026-12-07`):
 
 ### Verified via Mocked Adapters & Automated Tests Only
 - **Other LLM Providers:** Anthropic Claude, OpenAI, and local Ollama adapters in `amber/planner.py` share the `LLMPlanner` loop and are tested with scripted mock responses in `tests/test_core_agent.py`, not against live paid Anthropic/OpenAI keys or a local Ollama server.
-- **Single-Job Demo Artifacts Refresh on `v1.2.1`:** `outputs/examples/demo_run_llm.txt`, `outputs/examples/voltera_report.json`, and `outputs/unseen/` remain from live Gemini `v1.0`/`v1.1` runs (`demo_run_offline.txt`, `report_job1.json`, `report_job3.json`, `action_log_job1.jsonl` are refreshed on `v1.2.1`).
-- **Docker Container Packaging:** Added multi-layer `Dockerfile` and `.dockerignore`; **not built locally: Docker daemon unavailable** on the verification Windows host.
+- **Single-Job & Demo Artifacts:** `outputs/examples/demo_run_llm.txt`, `outputs/examples/voltera_report.json`, and `outputs/unseen/` remain from live Gemini runs (`demo_run_offline.txt`, `report_job1.json`, `report_job3.json`, `action_log_job1.jsonl` are refreshed on `v1.2.2`).
+- **Docker Container Packaging:** Multi-layer `Dockerfile` and `.dockerignore` are included; **not built locally: Docker CLI/daemon unavailable** on the verification Windows host.
 
 ---
 

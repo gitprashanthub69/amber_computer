@@ -2,6 +2,19 @@
 
 All notable changes are recorded against verified code and test runs in this repository.
 
+## v1.2.2 — 2026-12-07
+
+### Quality, Evidence & Consistency (Feature Freeze)
+- **Safety-Critical Failure Surfacing (`amber/agent.py`, `tools.py`, `state.py`, `verifier.py`, `security.py`, `approvals.py`, `inbox_import.py`, `documents.py`, `ingest.py`, `tests/test_failure_surfacing.py`)**: Audited every `except Exception` / bare `except`; eliminated silent swallowing across approval gate, outbox delivery, `security_sweep`, SQLite state writes, and verifier checks using narrowed exception types, stdlib `logging`, `status = "failed"`, verifier flags, and `needs_human` escalations (`5` injected failure tests).
+- **Playwright Cockpit End-to-End Test (`tests/test_ui_e2e.py`)**: Added headless Chromium test driving the Swiss Amber Cockpit on a free port through quick job run, CSV & PDF Page 2 citations, single-action approve + reject with comments, Audit Trail inspection, What-If simulator, HTML brief export popup, and reload persistence with intact audit hash chain (`1 passed in 7.13s`; skips cleanly when Playwright/Chromium is absent in minimal CI).
+- **Test Profiling & `@pytest.mark.slow` (`pyproject.toml`, `README.md`)**: Registered `@pytest.mark.slow` in `pyproject.toml`, marked the `7` slowest fuzz/scale/`xlarge`/Chromium/subprocess tests (`101` fast + `7` slow = `108` total; CI runs all `108` tests).
+- **Judge Guide, Synthetic Data Provenance & CLI Version (`docs/JUDGE_GUIDE.md`, `docs/DATA.md`, `amber/__init__.py`, `amber/cli.py`, `pyproject.toml`)**: Added 1-page criteria walkthrough + troubleshooting + honest limits, full synthetic data & `.amber_eval/` isolation spec, `python -m amber --version` (`amber 0.2.0`), and complete package metadata.
+- **Automated Consistency & Link Checkers (`scripts/check_consistency.py`, `scripts/check_links.py`, `tests/test_check_consistency.py`)**: Verified source-derived metrics against `README.md`, `docs/*.md`, and `docs/Amber_Computer_Pitch.pptx` (`13/13` repo checks `PASS`; `5` stale deck mismatches reported in `docs/VERIFICATION.md` without modifying the deck), verified all `56` local markdown links across `13` files resolve cleanly, extended `.gitignore`, and refreshed `outputs/examples/`.
+
+### Measured
+- **Live 5x Voltera PDF+CSV Consistency (`docs/CONSISTENCY.md`, `gemini-3.1-flash-lite` fallback under `$0.40` cap):** **`5/5`** completed for **`$0.039655`** total (`162.04s` total, `$0.0079` avg); identical across all `5/5` runs on `SUB-001` risk, `PO-1001:2` shortage, `Q-01` spec failure, `Q-01`/`Q-21` conflicts, and `EM-4-1` injection alert (`63/63` verifier checks on Runs 1–4; `67/68` on Run 5 after verifier caught a missing `evidence_span` on an LLM bullet).
+- **Automated suite (`python -m pytest -q tests` + `ruff check`):** **`108 passed`** (`0` failed, `0` skipped) and zero lint warnings.
+
 ## v1.2.1 — 2026-12-07
 
 ### Added & Fixed

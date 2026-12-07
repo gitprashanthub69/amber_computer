@@ -279,5 +279,5 @@ Actions: done=29 pending=0 rejected=0 | Audit chain: intact (158 rows)
 LLM: 0 calls (offline) | cost $0.0000 | 0.00s
 ====================================================================================================
 
-Wall time 34.20s. LLM usage: n/a (offline planner)
-Wrote outputs/report_job*.json, outputs/action_log_job*.jsonl, and outputs/brief_job_*.{md,html}
+Wall time 14.47s. LLM usage: n/a (offline planner)
+Wrote C:\Users\sagar\AppData\Local\Temp\amber_ex_fl6lgwri\out/report_job*.json, C:\Users\sagar\AppData\Local\Temp\amber_ex_fl6lgwri\out/action_log_job*.jsonl, and C:\Users\sagar\AppData\Local\Temp\amber_ex_fl6lgwri\out/brief_job_*.{md,html}

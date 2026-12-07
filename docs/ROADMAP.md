@@ -1,11 +1,11 @@
-# Amber Computer — Roadmap (Post-Submission Extensions)
+# Amber Computer — Roadmap (Unbuilt Extensions)
 
 > [!NOTE]
-> Everything listed under **Round 2 Plan** below is **planned future work** beyond the implemented Round 1 codebase (which already ships deterministic searchable-PDF extraction via `amber/documents.py`, RFC-2822 `.eml` outbox export, the Swiss Amber Cockpit UI `amber/ui.py`, and optional specialist MCP stdio routing via `specialists_mcp.py`). See [`README.md`](../README.md) and [`CHANGELOG.md`](../CHANGELOG.md) for verified current capabilities.
+> Everything listed under **Planned Future Work** below is **unbuilt** beyond the implemented codebase (which already ships deterministic searchable-PDF extraction via `amber/documents.py`, RFC-2822 `.eml` outbox export, the Swiss Amber Cockpit UI `amber/ui.py`, and optional specialist MCP stdio routing via `specialists_mcp.py`). See [`README.md`](../README.md) and [`CHANGELOG.md`](../CHANGELOG.md) for verified current capabilities.
 
-## Round 2 Plan
+## Planned Future Work
 
-1. **Scanned Drawing OCR & Vision Submittal Extraction (Track 3):**
+1. **Scanned Drawing OCR & Vision Submittal Extraction:**
    Add multimodal VLM / OCR pipelines for rasterized electrical one-line diagrams, scanned equipment schedules, and Rev 0 vs Rev 1 cloud-markup deltas with bounding-box page coordinates.
 2. **Jobsite Receiving-Photo & Delivery Reconciliation:**
    Match camera photos of damaged switchgear/crates and handwritten packing slips against open `(po_id, line)` rows and stage receiving mutations behind foreman approval.
