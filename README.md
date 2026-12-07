@@ -233,6 +233,7 @@ amber_computer/
 │   └── unseen/          # Saved reports & logs from the 4 unseen LLM jobs
 ├── scripts/
 │   ├── check_consistency.py  # Read-only source-derived check across README, docs/*.md & pitch deck
+│   ├── check_links.py   # Verify all local links across README.md and docs/*.md resolve on disk
 │   ├── eval.py          # Dev (0..19) & held-out (20..39) precision/recall & Brier calibration harness
 │   ├── make_screenshots.py # Optional Playwright Cockpit screenshot generator
 │   └── mcp_client_demo.py # End-to-end live stdio MCP client -> mcp_server.py -> specialists_mcp.py walkthrough
