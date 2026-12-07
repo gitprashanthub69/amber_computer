@@ -83,7 +83,7 @@ flowchart LR
 
 ## How to Run
 
-- **Test suite (`105` total — full `pytest -q tests` runs everything including CI; fast path skips `7` `@pytest.mark.slow` scale/fuzz/`xlarge`/Chromium tests via `-m "not slow"`):**
+- **Test suite (`108` total — full `pytest -q tests` runs everything including CI; fast path skips `7` `@pytest.mark.slow` scale/fuzz/`xlarge`/Chromium tests via `-m "not slow"`):**
   ```bat
   .venv\Scripts\python.exe -m pytest -q tests
   .venv\Scripts\python.exe -m pytest -q -m "not slow" tests
@@ -232,11 +232,12 @@ amber_computer/
 │   ├── examples/        # Curated offline & live Gemini example outputs
 │   └── unseen/          # Saved reports & logs from the 4 unseen LLM jobs
 ├── scripts/
+│   ├── check_consistency.py  # Read-only source-derived check across README, docs/*.md & pitch deck
 │   ├── eval.py          # Dev (0..19) & held-out (20..39) precision/recall & Brier calibration harness
 │   ├── make_screenshots.py # Optional Playwright Cockpit screenshot generator
 │   └── mcp_client_demo.py # End-to-end live stdio MCP client -> mcp_server.py -> specialists_mcp.py walkthrough
 ├── .github/workflows/tests.yml  # CI running `ruff check` + offline pytest suite on Python 3.12 (no secrets)
-├── tests/               # 105 automated tests (98 fast + 7 @pytest.mark.slow fuzz/xlarge/scale/Chromium E2E)
+├── tests/               # 108 automated tests (101 fast + 7 @pytest.mark.slow fuzz/xlarge/scale/Chromium E2E)
 ├── CHANGELOG.md
 ├── Dockerfile
 ├── .dockerignore
