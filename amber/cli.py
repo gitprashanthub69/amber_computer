@@ -1,7 +1,7 @@
 """CLI: python -m amber demo | reset | jobs | run "goal" [--day N] [--inbox-dir PATH] | import-inbox PATH | whatif [SUB/ACT] --slip N | brief --job N | doctor [--json] | status JOB | plan JOB | approvals | ui | approvals-ui | pending | approve ID | reject ID | advance N | log JOB | verify-log [--job N]"""
 import argparse, json
 from functools import partial
-from . import approvals, dataset, demo, doctor, events, inbox_import, render, specialists, state
+from . import __version__, approvals, dataset, demo, doctor, events, inbox_import, render, specialists, state
 from .agent import Agent, export_log, make_planner
 
 
@@ -9,6 +9,7 @@ def main():
     """CLI entrypoint for running demos, jobs, approvals, and inspecting audit logs."""
     render.ensure_utf8_stdio()
     ap = argparse.ArgumentParser(prog="amber")
+    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
     dm = sub.add_parser("demo")
     dm.add_argument("--planner", default="offline", choices=["offline", "auto", "llm"])

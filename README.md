@@ -18,6 +18,7 @@ Regenerate both hero screenshots locally (requires optional `playwright` + Chrom
 ## Submission
 
 - **Track & Division:** Kaya AI Grand Challenge · Track 01 (Amber General Intelligence) · Students Division
+- **Judge Walkthrough & Data Provenance:** [docs/JUDGE_GUIDE.md](docs/JUDGE_GUIDE.md) · [docs/DATA.md](docs/DATA.md)
 - **Demo video:** TBD *(add your recorded `<= 5:00` video link here)*
 - **Pitch Deck:** [docs/Amber_Computer_Pitch.pptx](docs/Amber_Computer_Pitch.pptx)
 - **Output Schema Contract (`1.1`):** [docs/OUTPUT_SCHEMA.md](docs/OUTPUT_SCHEMA.md) · [docs/report.schema.json](docs/report.schema.json)
@@ -87,8 +88,9 @@ flowchart LR
   .venv\Scripts\python.exe -m pytest -q tests
   .venv\Scripts\python.exe -m pytest -q -m "not slow" tests
   ```
-- **Environment & audit health checks (`doctor`, `verify-log`, `whatif`, `brief`, `import-inbox`):**
+- **Environment & audit health checks (`--version`, `doctor`, `verify-log`, `whatif`, `brief`, `import-inbox`):**
   ```bat
+  .venv\Scripts\python.exe -m amber --version
   .venv\Scripts\python.exe -m amber doctor
   .venv\Scripts\python.exe -m amber verify-log
   .venv\Scripts\python.exe -m amber whatif SUB-001 --slip 10
@@ -225,7 +227,7 @@ amber_computer/
 │   └── workflows.py     # Shared deterministic chase sub-workflow + gated reply acknowledgement drafts
 ├── data/                # Clean synthetic Project Alpha CSVs, scenario.json, and vendor PDFs (`data/documents/`)
 ├── data_alt/            # Messy synonym-header & mixed-date XLSX/CSV synthetic dataset
-├── docs/                # CALIBRATION.md, CONFIDENCE.md, CONSISTENCY.md, EVAL.md, OUTPUT_SCHEMA.md, REDTEAM.md, report.schema.json, ROADMAP.md, ROBUSTNESS.md, VERIFICATION.md, Amber_Computer_Pitch.pptx
+├── docs/                # JUDGE_GUIDE.md, DATA.md, CALIBRATION.md, CONFIDENCE.md, CONSISTENCY.md, EVAL.md, OUTPUT_SCHEMA.md, REDTEAM.md, report.schema.json, ROADMAP.md, ROBUSTNESS.md, VERIFICATION.md, Amber_Computer_Pitch.pptx
 ├── outputs/
 │   ├── examples/        # Curated offline & live Gemini example outputs
 │   └── unseen/          # Saved reports & logs from the 4 unseen LLM jobs

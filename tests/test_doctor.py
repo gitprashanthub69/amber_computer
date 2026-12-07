@@ -88,3 +88,11 @@ def test_doctor_detects_tampered_audit_chain_and_exits_nonzero(doc_ws, monkeypat
     assert exc.value.code == 1
     out = capsys.readouterr().out
     assert "[FAIL] audit_chain" in out
+
+
+def test_cli_version_flag(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["amber", "--version"])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 0
+    assert capsys.readouterr().out.strip() == "amber 0.2.0"
