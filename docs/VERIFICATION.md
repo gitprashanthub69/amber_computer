@@ -41,3 +41,13 @@ Verified in an isolated virtual environment (`2026-12-07`):
 - **Text-Searchable PDFs Only:** `amber/documents.py` uses `pypdf` for deterministic page-by-page extraction of searchable PDFs; scanned image-only drawing sheets and camera packing-slip photos require vision/OCR ([ROADMAP.md](ROADMAP.md)).
 - **Simulated Outbox:** `send_email` records approved messages to `workspace/sent.jsonl` and exports RFC-2822 `.eml` files in `workspace/outbox/` rather than live SMTP/IMAP or Microsoft Graph mailboxes.
 - **Offline Fallback:** `OfflinePlanner` covers 3 deterministic playbooks for keyless demos and CI; open-ended natural-language jobs require `--planner llm`.
+
+---
+
+## Error-Handling & Failure-Surfacing Policy
+
+Across safety-critical modules (`agent.py`, `tools.py`, `state.py`, `verifier.py`, `security.py`, `approvals.py`, `inbox_import.py`, `documents.py`, `ingest.py`):
+
+- **Never swallow critical failures:** Errors in the human approval gate, outbox delivery, `security_sweep`, verifier checks, or SQLite state transactions are either narrowed, logged with Python stdlib `logging`, escalated (`needs_human`, `action.status = "failed"`, verifier failure flags), or re-raised cleanly after rollback.
+- **Explicit failure surfacing:** Corrupt PDF pages preserve surrounding pages while surfacing `Document/security read error (...)` and invalid PDF citation checks; unreadable `inbox.jsonl` marks `security_sweep`/`read_inbox` as `failed` and adds a `needs_human` item; failed `send_email` outbox deliveries remain `queued` (no orphan `.eml`/`sent.jsonl`) and escalate in `needs_human`; corrupt `sent.jsonl` or `ingestion_log.json` emits ingestion warnings; invalid submittal `due_date` in `approval_context` surfaces `unknown (invalid due_date ...)` to the reviewer.
+- **Test coverage:** Verified in `tests/test_failure_surfacing.py`.

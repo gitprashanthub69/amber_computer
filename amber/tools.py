@@ -1,5 +1,5 @@
 """Tool registry. `irreversible` tools need human approval. `side_effects` tools are de-duplicated."""
-import csv, datetime as dt, json, os
+import csv, datetime as dt, json, logging, os
 from dataclasses import dataclass
 from email.message import EmailMessage
 from email.utils import format_datetime
@@ -7,6 +7,8 @@ from typing import Callable
 from . import config, documents, ingest, state, security, replies
 from .dataset import read_table, write_table
 from .specialists import SPECIALISTS
+
+logger = logging.getLogger(__name__)
 
 TABLES = ["submittals", "schedule", "purchase_orders", "deliveries", "specs", "quotes"]
 
@@ -223,8 +225,12 @@ def security_sweep_fingerprint(as_of_day: int, work_dir: str | None = None) -> s
     """Compute deterministic digest over visible inbox emails and attached/workspace documents."""
     import hashlib
     wd = work_dir or config.work()
-    emails = _visible_inbox_emails(int(as_of_day), wd)
     doc_sigs = []
+    try:
+        emails = _visible_inbox_emails(int(as_of_day), wd)
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
+        logger.warning("Security sweep fingerprint failed reading inbox in %s: %s", wd, exc)
+        return hashlib.sha256(f"inbox-err:{as_of_day}:{type(exc).__name__}:{exc}".encode("utf-8")).hexdigest()[:16]
     for rel in _sweep_doc_targets(emails, wd):
         full = documents.resolve_document_path(rel, wd)
         if full:
@@ -261,13 +267,18 @@ def security_sweep(as_of_day=None, digest=""):
             srcs.append(src)
 
     doc_targets = _sweep_doc_targets(emails, wd)
+    scan_errors: list[str] = []
     for rel in doc_targets:
         try:
             dres = documents.scan_document_for_injections(rel, work_dir=wd)
-        except Exception:
+        except (*documents.PDF_PARSE_ERRORS, json.JSONDecodeError) as exc:
+            logger.warning("Security sweep failed scanning document %s: %s", rel, exc)
+            scan_errors.append(f"{rel}: {type(exc).__name__}: {exc}")
             continue
         alerts.extend(dres.get("alerts") or [])
         srcs.extend(dres.get("sources") or [])
+        for err in dres.get("errors") or []:
+            scan_errors.append(err)
 
     return {
         "data": {
@@ -275,6 +286,7 @@ def security_sweep(as_of_day=None, digest=""):
             "emails_scanned": len(emails),
             "documents_scanned": len(doc_targets),
             "injection_alerts": alerts,
+            "scan_errors": scan_errors,
         },
         "sources": list(dict.fromkeys(srcs)),
     }
@@ -336,16 +348,19 @@ def _write_outbox_eml_atomic(
 
 
 def _sent_contains(action_id: int | None = None, idem: str | None = None, to: str = "", subject: str = "") -> bool:
-    path = os.path.join(config.work(), "sent.jsonl")
+    wd = config.work()
+    path = os.path.join(wd, "sent.jsonl")
     if not os.path.exists(path):
         return False
     with open(path, encoding="utf-8", errors="replace") as f:
-        for ln in f:
+        for lineno, ln in enumerate(f, 1):
             if not ln.strip():
                 continue
             try:
                 rec = json.loads(ln)
-            except Exception:
+            except json.JSONDecodeError as exc:
+                logger.warning("Corrupt JSON line %d in %s: %s", lineno, path, exc)
+                ingest.record_human_warning(wd, "outbox", f"Corrupt sent.jsonl line {lineno} ({exc}); inspect delivery log")
                 continue
             if action_id is not None and rec.get("action_id") == action_id:
                 return True

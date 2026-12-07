@@ -1,7 +1,9 @@
 """SQLite state: jobs, persistent multi-day plan steps, append-only action log, and simulated clock.
 Everything the agent needs to resume after a restart lives here."""
-import contextlib, sqlite3, json, hashlib, os, uuid, datetime as dt
+import contextlib, sqlite3, json, hashlib, logging, os, uuid, datetime as dt
 from . import config
+
+logger = logging.getLogger(__name__)
 
 PLAN_STATUSES = ("pending", "in_progress", "done", "waiting_approval", "blocked")
 GENESIS_HASH = "0" * 64
@@ -83,6 +85,7 @@ def conn():
         yield c
         c.commit()
     except Exception:
+        logger.exception("SQLite transaction failed; rolling back")
         c.rollback()
         raise
     finally:

@@ -1,6 +1,7 @@
 """Interactive CLI approval screen and lightweight stdlib local approval web UI.
 No bulk or auto-approval is ever permitted; every irreversible action requires an explicit human decision."""
 import getpass
+import logging
 import os
 import socket
 import sys
@@ -8,6 +9,8 @@ from http.server import HTTPServer
 from . import config, state, specialists
 from .agent import Agent
 from .dataset import _slug, read_table
+
+logger = logging.getLogger(__name__)
 
 
 def approval_context(action: dict) -> dict:
@@ -36,8 +39,9 @@ def approval_context(action: dict) -> dict:
                     try:
                         if config.day_of(due) < state.day():
                             lateness_status = "certain (date-based)"
-                    except Exception:
-                        pass
+                    except ValueError as exc:
+                        logger.warning("Invalid due_date %r for submittal %s in approval_context: %s", due, sid, exc)
+                        lateness_status = f"unknown (invalid due_date {due!r}: {exc})"
                 break
         sr = specialists.schedule_risk({"submittal_ids": [sid]})["items"]
         if sr:

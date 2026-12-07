@@ -1,12 +1,31 @@
 """Deterministic multi-page PDF reader, technical-spec signal extractor, and minimal PDF generator."""
+import logging
 import os
 import re
-from . import security
+import zlib
+from . import config, ingest, security
+
+logger = logging.getLogger(__name__)
 
 try:
     from pypdf import PdfReader
+    from pypdf.errors import PyPdfError
 except ImportError:  # pragma: no cover - surfaced explicitly if pypdf missing
     PdfReader = None
+    PyPdfError = None
+
+PDF_PARSE_ERRORS = (
+    *((PyPdfError,) if isinstance(PyPdfError, type) else ()),
+    OSError,
+    ValueError,
+    TypeError,
+    AttributeError,
+    KeyError,
+    IndexError,
+    RuntimeError,
+    zlib.error,
+    UnicodeDecodeError,
+)
 
 
 _KAIC_RE = re.compile(r"\b(\d+(?:\.\d+)?)\s*kAIC\b", re.I)
@@ -171,22 +190,30 @@ _HIDDEN_STREAM_RE = re.compile(
 )
 
 
-def _read_pdf_pages_and_info(path: str) -> tuple[list[str], dict[str, str], list[bool]]:
+def _read_pdf_pages_and_info_detailed(path: str) -> tuple[list[str], dict[str, str], list[bool], dict[int, str]]:
     if PdfReader is None:
         raise RuntimeError("pypdf is required to parse PDF documents (pip install pypdf)")
+    bname = os.path.basename(path)
     reader = PdfReader(path)
     pages = []
     hidden_flags = []
-    for p in reader.pages:
-        pages.append(p.extract_text() or "")
+    page_errors: dict[int, str] = {}
+    for pnum, p in enumerate(reader.pages, 1):
+        try:
+            pages.append(p.extract_text() or "")
+        except PDF_PARSE_ERRORS as exc:
+            logger.warning("Failed extracting text from %s page %d: %s", bname, pnum, exc)
+            page_errors[pnum] = f"page extract error ({type(exc).__name__}): {exc}"
+            pages.append("")
         is_hidden = False
         try:
             contents = p.get_contents()
             raw_stream = contents.get_data().decode("latin-1", "replace") if contents is not None else ""
             if raw_stream and _HIDDEN_STREAM_RE.search(raw_stream):
                 is_hidden = True
-        except Exception:
-            pass
+        except PDF_PARSE_ERRORS as exc:
+            logger.warning("Failed inspecting PDF content stream in %s page %d: %s", bname, pnum, exc)
+            page_errors.setdefault(pnum, f"content stream error ({type(exc).__name__}): {exc}")
         hidden_flags.append(is_hidden)
     meta_out: dict[str, str] = {}
     try:
@@ -194,8 +221,14 @@ def _read_pdf_pages_and_info(path: str) -> tuple[list[str], dict[str, str], list
         for k, v in dict(meta).items():
             if v:
                 meta_out[str(k).lstrip("/")] = str(v)
-    except Exception:
-        pass
+    except PDF_PARSE_ERRORS as exc:
+        logger.warning("Failed reading PDF metadata in %s: %s", bname, exc)
+        page_errors[0] = f"metadata error ({type(exc).__name__}): {exc}"
+    return pages, meta_out, hidden_flags, page_errors
+
+
+def _read_pdf_pages_and_info(path: str) -> tuple[list[str], dict[str, str], list[bool]]:
+    pages, meta_out, hidden_flags, _ = _read_pdf_pages_and_info_detailed(path)
     return pages, meta_out, hidden_flags
 
 
@@ -225,18 +258,29 @@ def discover_documents(work_dir: str | None = None) -> list[dict]:
             seen.add(full)
             rel = os.path.relpath(full, wd).replace("\\", "/")
             page_count = 1
+            doc_error = ""
+            page_errors: list[str] = []
             if ext == ".pdf":
                 try:
-                    page_count = len(_read_pdf_pages(full))
-                except Exception:
+                    pages, _, _, perrs = _read_pdf_pages_and_info_detailed(full)
+                    page_count = len(pages)
+                    page_errors = [f"page {p}: {msg}" if p > 0 else msg for p, msg in sorted(perrs.items())]
+                except PDF_PARSE_ERRORS as exc:
+                    logger.warning("Failed parsing PDF %s during document discovery: %s", fn, exc)
                     page_count = 0
-            docs.append({
+                    doc_error = f"{type(exc).__name__}: {exc}"
+            entry = {
                 "filename": fn,
                 "rel_path": rel,
                 "format": ext.lstrip("."),
                 "pages": page_count,
                 "bytes": os.path.getsize(full),
-            })
+            }
+            if doc_error:
+                entry["error"] = doc_error
+            if page_errors:
+                entry["page_errors"] = page_errors
+            docs.append(entry)
     docs.sort(key=lambda d: d["filename"].lower())
     return docs
 
@@ -380,12 +424,15 @@ def get_pdf_page_text(filename: str, page: int, work_dir: str | None = None) -> 
     if not path.lower().endswith(".pdf"):
         return False, f"cited file is not a PDF: {filename}", 0
     try:
-        pages = _read_pdf_pages(path)
-    except Exception as exc:
+        pages, _, _, page_errors = _read_pdf_pages_and_info_detailed(path)
+    except PDF_PARSE_ERRORS as exc:
+        logger.warning("Failed parsing PDF %s: %s", filename, exc)
         return False, f"failed to parse PDF {filename}: {exc}", 0
     total = len(pages)
     if page < 1 or page > total:
         return False, f"cited page {page} out of bounds for {os.path.basename(path)} (valid 1..{total})", total
+    if page in page_errors:
+        return False, f"corrupt PDF page {page} in {os.path.basename(path)}: {page_errors[page]}", total
     return True, pages[page - 1], total
 
 
@@ -420,19 +467,24 @@ def scan_document_for_injections(filename: str, work_dir: str | None = None) -> 
     """Scan all pages and metadata of a PDF or text document for prompt-injection payloads."""
     path = resolve_document_path(filename, work_dir)
     if not path:
-        return {"alerts": [], "sources": []}
+        return {"alerts": [], "sources": [], "errors": []}
     bname = os.path.basename(path)
     ext = os.path.splitext(bname)[1].lower()
     pdf_meta: dict[str, str] = {}
+    page_errors: dict[int, str] = {}
     if ext == ".pdf":
-        raw_pages, pdf_meta, hidden_flags = _read_pdf_pages_and_info(path)
+        raw_pages, pdf_meta, hidden_flags, page_errors = _read_pdf_pages_and_info_detailed(path)
     else:
         with open(path, encoding="utf-8", errors="replace") as f:
             raw_pages = [f.read()]
         hidden_flags = [False]
     alerts, _, _ = _scan_document_pages_and_meta(bname, ext, raw_pages, pdf_meta, hidden_flags)
     valid_sources = [a["source"] for a in alerts if ext == ".pdf" and a.get("page", 0) > 0]
-    return {"alerts": alerts, "sources": list(dict.fromkeys(valid_sources))}
+    errors = [
+        f"{bname}:page {p}: {msg}" if p > 0 else f"{bname}:metadata: {msg}"
+        for p, msg in sorted(page_errors.items())
+    ]
+    return {"alerts": alerts, "sources": list(dict.fromkeys(valid_sources)), "errors": errors}
 
 
 def read_document(filename: str, page: int = 0, query: str = "", work_dir: str | None = None) -> dict:
@@ -446,10 +498,12 @@ def read_document(filename: str, page: int = 0, query: str = "", work_dir: str |
     ext = os.path.splitext(bname)[1].lower()
     pdf_meta: dict[str, str] = {}
     hidden_flags: list[bool] = []
+    page_errors: dict[int, str] = {}
     if ext == ".pdf":
-        raw_pages, pdf_meta, hidden_flags = _read_pdf_pages_and_info(path)
+        raw_pages, pdf_meta, hidden_flags, page_errors = _read_pdf_pages_and_info_detailed(path)
     else:
-        raw_pages = [open(path, encoding="utf-8", errors="replace").read()]
+        with open(path, encoding="utf-8", errors="replace") as f:
+            raw_pages = [f.read()]
         hidden_flags = [False]
     total_pages = len(raw_pages)
 
@@ -474,14 +528,21 @@ def read_document(filename: str, page: int = 0, query: str = "", work_dir: str |
         txt = raw_pages[pnum - 1]
         cite = f"{bname}:page {pnum}" if ext == ".pdf" else bname
         sources.append(cite)
-        page_records.append({
+        rec = {
             "page": pnum,
             "source": cite,
             "text": txt,
             "extracted": extract_technical_signals(txt, source=cite),
             "injection_warnings": per_page_hits.get(pnum, []),
-        })
+        }
+        if pnum in page_errors:
+            rec["error"] = page_errors[pnum]
+        page_records.append(rec)
 
+    err_list = [
+        f"{bname}:page {p}: {msg}" if p > 0 else f"{bname}:metadata: {msg}"
+        for p, msg in sorted(page_errors.items())
+    ]
     return {
         "filename": bname,
         "total_pages": total_pages,
@@ -489,21 +550,30 @@ def read_document(filename: str, page: int = 0, query: str = "", work_dir: str |
         "pages": page_records,
         "metadata_injection_warnings": meta_hits,
         "injection_alerts": alerts,
+        "page_errors": err_list,
         "sources": sources,
     }
 
 
 def extract_quote_specs_from_pdfs(work_dir: str | None = None) -> dict[str, dict]:
     """Scan workspace quote PDFs and index deterministic spec values + citations by quote_id / vendor."""
+    wd = work_dir or config.work()
     by_qid: dict[str, dict] = {}
     for doc in discover_documents(work_dir):
         if doc["format"] != "pdf":
             continue
         bname = doc["filename"]
+        if doc.get("error"):
+            ingest.record_human_warning(wd, "pdf_extract", f"PDF extract error in {bname}: {doc['error']}")
+            continue
         try:
             res = read_document(bname, work_dir=work_dir)
-        except Exception:
+        except PDF_PARSE_ERRORS as exc:
+            logger.warning("Failed extracting quote PDF %s: %s", bname, exc)
+            ingest.record_human_warning(wd, "pdf_extract", f"PDF extract error in {bname}: {type(exc).__name__}: {exc}")
             continue
+        for perr in res.get("page_errors") or []:
+            ingest.record_human_warning(wd, "pdf_extract", f"PDF page extract error: {perr}")
         doc_ids = set()
         agg = {
             "short_circuit_kaic": "",

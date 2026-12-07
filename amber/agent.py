@@ -1,11 +1,18 @@
 """Agent loop: plan -> execute (guarded) -> observe -> verify -> repeat. State lives in SQLite, so any run can resume."""
+import csv
 import json
+import logging
 import os
 import re
+import sqlite3
+import xml.etree.ElementTree as ET
+import zipfile
 from . import config, state, verifier, diff, ingest, workflows, tools, scope as scope_mod
 from .dataset import read_table
 from .tools import TOOLS, TransientToolError
 from .planner import LLMPlanner, OfflinePlanner
+
+logger = logging.getLogger(__name__)
 
 
 _SOURCE_COVERAGE_RULES = (
@@ -69,7 +76,9 @@ def _has_nonempty_data(stem: str, work_dir: str) -> bool:
     if ingest.has_table(stem, work_dir):
         try:
             return len(read_table(stem)) > 0
-        except Exception:
+        except (OSError, ValueError, TypeError, csv.Error, zipfile.BadZipFile, ET.ParseError, json.JSONDecodeError) as exc:
+            logger.warning("Failed reading table %s in %s: %s", stem, work_dir, exc)
+            ingest.record_human_warning(work_dir, f"table:{stem}", f"Failed reading {stem}: {type(exc).__name__}: {exc}")
             return False
     return False
 
@@ -264,7 +273,9 @@ class Agent:
             if meta_scope:
                 try:
                     raw_scope = json.loads(meta_scope)
-                except Exception:
+                except json.JSONDecodeError as exc:
+                    logger.warning("Corrupt scope metadata for job %s: %s", job_id, exc)
+                    ingest.record_human_warning(config.work(), "scope", f"Corrupt saved scope metadata for job {job_id}: {exc}")
                     raw_scope = None
         job_scope = scope_mod.normalize_scope(raw_scope, idx)
         if not scope_mod.is_scoped(job_scope):
@@ -440,6 +451,21 @@ class Agent:
             if a["tool"] in ("read_inbox", "read_document", "read_table", "search_records", "security_sweep") and isinstance(a.get("result"), dict):
                 for al in a["result"].get("injection_alerts") or []:
                     _record_alert(al)
+                for err in (a["result"].get("scan_errors") or a["result"].get("page_errors") or []):
+                    err_s = str(err or "").strip()
+                    if err_s:
+                        msg = f"Document/security read error ({err_s}); review manually"
+                        if msg not in needs_human:
+                            needs_human.append(msg)
+            if a.get("status") == "failed":
+                res_obj = a.get("result") if isinstance(a.get("result"), dict) else {}
+                err_txt = str(res_obj.get("error") or a.get("notes") or "execution failed").strip()
+                sid_arg = str((a.get("args") or {}).get("submittal_id") or "").strip()
+                if sid_arg and any(sid_arg in h and "failed" in h.lower() for h in needs_human):
+                    continue
+                msg = f"Action #{a['id']} ({a['tool']}) failed: {err_txt}; review manually"
+                if not any(f"Action #{a['id']} (" in h for h in needs_human):
+                    needs_human.append(msg)
 
         for al in security_alerts:
             matches_str = ", ".join(al.get("matches") or [])
@@ -952,14 +978,20 @@ class Agent:
                     state.update_action(act["id"], status="done", result=out["data"], sources=out["sources"])
                 return self._pack(state.get_action(act["id"]))
             except TransientToolError as e:
+                logger.warning("Action #%s (%s) transient error on attempt %d: %s", act["id"], act["tool"], attempt, e)
                 err = str(e)
             except SimulatedCrash:
                 raise
             except Exception as e:
+                logger.error("Action #%s (%s) failed with %s: %s", act["id"], act["tool"], type(e).__name__, e)
                 err = f"{type(e).__name__}: {e}"
                 break
-        state.add_note(act["id"], f"final failure: {err}; will retry on next run")
-        state.update_action(act["id"], status="failed", result={"error": err})
+        try:
+            state.add_note(act["id"], f"final failure: {err}; will retry on next run")
+            state.update_action(act["id"], status="failed", result={"error": err})
+        except (sqlite3.Error, OSError):
+            logger.exception("Failed persisting failure status for action #%s (%s)", act["id"], act["tool"])
+            raise
         return self._pack(state.get_action(act["id"]))
 
     @staticmethod

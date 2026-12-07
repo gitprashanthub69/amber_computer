@@ -2,10 +2,14 @@
 import csv
 import datetime as dt
 import json
+import logging
 import os
 import re
+import sqlite3
 from . import config, documents, ingest, replies, security, state, specialists
 from .dataset import read_table
+
+logger = logging.getLogger(__name__)
 
 VERIFIER_VERSION = "1"
 ROW_RE = re.compile(r"^([A-Za-z0-9_.-]+\.(?:csv|xlsx)):rows?\s+(\d+(?:\s*,\s*(?:row\s+)?\d+)*)$")
@@ -349,7 +353,7 @@ def _extract_next_days(goal: str) -> int | None:
     return val * 7 if unit.startswith("week") else val
 
 
-def _semantic_check_approval(goal: str, summary: str, report: dict) -> tuple[list[dict], bool]:
+def _semantic_check_approval(goal: str, summary: str, report: dict, work_dir: str | None = None) -> tuple[list[dict], bool]:
     if not (_APPROVAL_REQ_RE.search(goal) or _APPROVAL_REQ_RE.search(summary)):
         return [], False
     errs = []
@@ -358,7 +362,8 @@ def _semantic_check_approval(goal: str, summary: str, report: dict) -> tuple[lis
     send_pending, send_done, send_rejected, send_failed, send_unfinished = [], [], [], [], []
     has_draft_act = False
     jid = report.get("job_id")
-    if jid is not None:
+    dbp = os.path.join(work_dir, "amber_state.db") if work_dir else config.db_path()
+    if jid is not None and os.path.exists(dbp):
         try:
             acts = state.list_actions(int(jid))
             for a in acts:
@@ -377,8 +382,14 @@ def _semantic_check_approval(goal: str, summary: str, report: dict) -> tuple[lis
                         send_unfinished.append(a)
                 elif tl == "draft_email":
                     has_draft_act = True
-        except Exception:
-            pass
+        except (sqlite3.Error, json.JSONDecodeError, TypeError, ValueError, OSError) as exc:
+            logger.error("Verifier failed reading SQLite actions for job %s in approval check: %s", jid, exc)
+            errs.append({
+                "scope": "goal_semantics",
+                "item": "pending_approvals",
+                "reason": f"verifier failed reading SQLite actions for job {jid}: {type(exc).__name__}: {exc}",
+            })
+            return errs, True
 
     empty_ok = bool(_EMPTY_APPROVAL_OK_RE.search(summary))
     claims_drafted = bool(re.search(r"\b(drafted|prepared|queued)\b", summary, re.I)) and bool(_APPROVAL_REQ_RE.search(summary)) and not empty_ok
@@ -419,15 +430,21 @@ def _semantic_check_approval(goal: str, summary: str, report: dict) -> tuple[lis
     return errs, True
 
 
-def _semantic_check_action_truthfulness(goal: str, summary: str, report: dict) -> tuple[list[dict], bool]:
+def _semantic_check_action_truthfulness(goal: str, summary: str, report: dict, work_dir: str | None = None) -> tuple[list[dict], bool]:
     """Ensure rejected or failed SQLite actions are never reported as sent/successful."""
     jid = report.get("job_id")
-    if jid is None:
+    dbp = os.path.join(work_dir, "amber_state.db") if work_dir else config.db_path()
+    if jid is None or not os.path.exists(dbp):
         return [], False
     try:
         acts = state.list_actions(int(jid))
-    except Exception:
-        return [], False
+    except (sqlite3.Error, json.JSONDecodeError, TypeError, ValueError, OSError) as exc:
+        logger.error("Verifier failed reading SQLite actions for job %s in truthfulness check: %s", jid, exc)
+        return [{
+            "scope": "goal_semantics",
+            "item": "actions",
+            "reason": f"verifier failed reading SQLite actions for job {jid}: {type(exc).__name__}: {exc}",
+        }], True
     if not acts:
         return [], False
 
@@ -803,8 +820,8 @@ def _check_goal_semantics(report: dict, work_dir: str) -> tuple[list[dict], bool
     all_errs: list[dict] = []
     ran_any = False
     for errs, ran in (
-        _semantic_check_action_truthfulness(goal, summary, report),
-        _semantic_check_approval(goal, summary, report),
+        _semantic_check_action_truthfulness(goal, summary, report, work_dir),
+        _semantic_check_approval(goal, summary, report, work_dir),
         _semantic_check_po_window(goal, summary, report, work_dir),
         _semantic_check_unreplied(goal, summary, report, work_dir),
         _semantic_check_approved_submittals(goal, summary, report, work_dir),

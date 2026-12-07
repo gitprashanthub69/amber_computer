@@ -4,11 +4,14 @@ import csv
 import datetime as dt
 import difflib
 import json
+import logging
 import os
 import re
 import xml.etree.ElementTree as ET
 import zipfile
 from . import config
+
+logger = logging.getLogger(__name__)
 
 try:
     import openpyxl
@@ -343,7 +346,8 @@ def map_headers(raw_headers: list[str], table_name: str, llm_mapper=None) -> tup
         if missing:
             try:
                 suggestions = llm_mapper(unmapped, missing, table_name) or {}
-            except Exception:
+            except Exception as exc:
+                logger.warning("Optional LLM header mapper failed for table %s: %s", table_name, exc)
                 suggestions = {}
             still = []
             for raw in unmapped:
@@ -368,8 +372,8 @@ def _list_xlsx_sheets(path: str) -> list[str]:
             names = list(wb.sheetnames)
             wb.close()
             return names
-        except Exception:
-            pass
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile) as exc:
+            logger.warning("openpyxl failed listing sheets in %s (%s); trying stdlib XML fallback", path, exc)
     try:
         with zipfile.ZipFile(path) as zf:
             if "xl/workbook.xml" in zf.namelist():
@@ -378,8 +382,15 @@ def _list_xlsx_sheets(path: str) -> list[str]:
                          if (el.tag.endswith("}sheet") or el.tag == "sheet") and el.attrib.get("name")]
                 if names:
                     return names
-    except Exception:
-        pass
+    except (OSError, zipfile.BadZipFile, ET.ParseError, KeyError, ValueError) as exc:
+        logger.error("Failed listing XLSX sheets from %s: %s", path, exc)
+        wd = os.path.dirname(os.path.abspath(path))
+        if os.path.isdir(wd):
+            record_human_warning(
+                wd,
+                f"xlsx:{os.path.basename(path)}",
+                f"Ingestion: failed reading workbook sheets from {os.path.basename(path)} ({type(exc).__name__}: {exc})",
+            )
     return []
 
 
@@ -407,8 +418,8 @@ def _resolve_xlsx_sheet_xml(zf: zipfile.ZipFile, sheet_name: str | None) -> str 
                 rid = next((v for k, v in el.attrib.items() if k == "r:id" or k.endswith("}id")), "")
                 if rid in rel_map and rel_map[rid] in zf.namelist():
                     return rel_map[rid]
-    except Exception:
-        pass
+    except (zipfile.BadZipFile, ET.ParseError, KeyError, OSError) as exc:
+        logger.warning("Failed resolving worksheet XML for %r (%s); using first sheet", sheet_name, exc)
     return sheet_paths[0]
 
 
@@ -430,8 +441,8 @@ def _read_xlsx_rows(path: str, sheet_name: str | None = None) -> tuple[list[str]
             all_rows = [[_cell_str(v) for v in row] for row in ws.iter_rows(values_only=True)]
             wb.close()
             return (all_rows[0], all_rows[1:]) if all_rows else ([], [])
-        except Exception:
-            pass
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile) as exc:
+            logger.warning("openpyxl failed reading %s (%s); trying stdlib XML fallback", path, exc)
 
     # Pure-stdlib XLSX XML reader fallback (zero extra package dependencies)
     with zipfile.ZipFile(path) as zf:
@@ -686,14 +697,42 @@ def load_table(name: str, work_dir: str | None = None, llm_mapper=None) -> list[
     return out
 
 
-def _record_ingest_event(work_dir: str, table: str, h_logs: list, unmapped: list, vendor_logs: list, dup_count: int, extra: dict | None = None):
+def record_human_warning(work_dir: str, section: str, message: str) -> None:
+    """Persist a human-attention ingestion/document/runtime warning into ingestion_log.json."""
+    if not work_dir or not message or not os.path.isdir(work_dir):
+        return
     path = os.path.join(work_dir, "ingestion_log.json")
     data = {}
+    extra_warn = None
     if os.path.exists(path):
         try:
             with open(path, encoding="utf-8") as f:
                 data = json.load(f)
-        except Exception:
+        except (OSError, json.JSONDecodeError) as exc:
+            logger.warning("Failed reading %s while recording warning: %s", path, exc)
+            extra_warn = f"Previous ingestion_log.json unreadable ({exc}); inspect workspace files"
+            data = {}
+    sec = data.setdefault(section, {})
+    hw = sec.setdefault("human_warnings", [])
+    if extra_warn and extra_warn not in hw:
+        hw.append(extra_warn)
+    if message not in hw:
+        hw.append(message)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
+
+
+def _record_ingest_event(work_dir: str, table: str, h_logs: list, unmapped: list, vendor_logs: list, dup_count: int, extra: dict | None = None):
+    path = os.path.join(work_dir, "ingestion_log.json")
+    data = {}
+    corrupt_warn = None
+    if os.path.exists(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, json.JSONDecodeError) as exc:
+            logger.warning("Failed reading %s during ingest log update: %s", path, exc)
+            corrupt_warn = f"Previous ingestion_log.json unreadable ({exc}); rebuilt entry for {table}"
             data = {}
     entry = {
         "header_mappings": h_logs,
@@ -701,6 +740,8 @@ def _record_ingest_event(work_dir: str, table: str, h_logs: list, unmapped: list
         "vendor_matches": vendor_logs[:30],
         "duplicates_removed": dup_count,
     }
+    if corrupt_warn:
+        entry["human_warnings"] = [corrupt_warn]
     if extra:
         entry.update({k: v for k, v in extra.items() if v})
     data[table] = entry
@@ -717,8 +758,9 @@ def get_human_warnings(work_dir: str | None = None) -> list[str]:
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
-    except Exception:
-        return []
+    except (OSError, json.JSONDecodeError) as exc:
+        logger.warning("Failed reading %s in get_human_warnings: %s", path, exc)
+        return [f"Ingestion log unreadable ({type(exc).__name__}: {exc}); verify workspace files manually"]
     alerts = []
     for table, info in sorted(data.items()):
         for hmsg in info.get("human_warnings") or []:

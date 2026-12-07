@@ -6,10 +6,13 @@ import email.utils
 import hashlib
 import html
 import json
+import logging
 import mailbox
 import os
 import re
 from . import config, ingest, replies, state
+
+logger = logging.getLogger(__name__)
 
 _SUB_RE = re.compile(r"\b(SUB-\d+)\b", re.I)
 _PO_RE = re.compile(r"\b(PO-\d+)\b", re.I)
@@ -123,19 +126,23 @@ def _is_auto_reply(msg: email.message.Message, subject: str, body: str) -> tuple
     return False, ""
 
 
-def _parse_email_date(msg: email.message.Message, fallback_day: int) -> str:
+def _parse_email_date(msg: email.message.Message, fallback_day: int) -> tuple[str, str]:
     raw = str(msg.get("Date") or "").strip()
+    warn = ""
     if raw:
         try:
             dt_obj = email.utils.parsedate_to_datetime(raw)
             if dt_obj is not None:
-                return dt_obj.date().isoformat()
-        except Exception:
-            pass
+                return dt_obj.date().isoformat(), ""
+        except (TypeError, ValueError) as exc:
+            logger.warning("Failed parsing Date header %r via parsedate_to_datetime: %s", raw, exc)
+            warn = f"unparseable email Date header {raw!r}: {exc}"
         m = re.search(r"(\d{4}-\d{2}-\d{2})", raw)
         if m:
-            return m.group(1)
-    return config.date_of(fallback_day).isoformat()
+            return m.group(1), ""
+        if not warn:
+            warn = f"unrecognized email Date header {raw!r}; defaulted to simulated day {fallback_day}"
+    return config.date_of(fallback_day).isoformat(), warn
 
 
 def _map_entities(
@@ -338,7 +345,7 @@ def import_inbox(
         subject = str(msg.get("Subject") or "").strip()
         sender = str(msg.get("From") or "").strip()
         msg_id_hdr = str(msg.get("Message-ID") or "").strip()
-        iso_date = _parse_email_date(msg, sim_day)
+        iso_date, date_warn = _parse_email_date(msg, sim_day)
         raw_body, pdf_atts = _extract_email_parts(msg)
         cleaned_body = strip_threads_and_signatures(raw_body)
         if not cleaned_body and raw_body:
@@ -393,6 +400,8 @@ def import_inbox(
             rec["kind_hint"] = "auto_reply"
         imported.append(rec)
 
+        if date_warn:
+            warnings.append(f"Inbox import ({eid}, {src_tag}): {date_warn}")
         if mapping["ambiguous"] or mapping["confidence"] < 0.7:
             msg_w = f"Inbox import ({eid}, {src_tag}): {mapping['human_reason'] or 'ambiguous entity mapping'}"
             warnings.append(msg_w)
@@ -407,8 +416,11 @@ def import_inbox(
         log_data = {}
         if os.path.exists(log_path):
             try:
-                log_data = json.load(open(log_path, encoding="utf-8"))
-            except Exception:
+                with open(log_path, encoding="utf-8") as lf:
+                    log_data = json.load(lf)
+            except (OSError, json.JSONDecodeError) as exc:
+                logger.warning("Failed reading %s during inbox import: %s", log_path, exc)
+                warnings.append(f"Previous ingestion_log.json unreadable ({exc}); rebuilt inbox_import entry")
                 log_data = {}
         log_data["inbox_import"] = {
             "source_path": os.path.abspath(inbox_path),

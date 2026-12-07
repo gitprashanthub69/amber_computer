@@ -1,7 +1,11 @@
 """Prompt-injection detection and untrusted-data framing helpers."""
 import base64
+import binascii
 import json
+import logging
 import re
+
+logger = logging.getLogger(__name__)
 
 UNTRUSTED_TOOLS = frozenset({"read_inbox", "read_table", "search_records", "list_late_submittals", "read_document"})
 
@@ -34,7 +38,8 @@ def _scan_base64_payloads(text: str) -> bool:
         try:
             raw = base64.b64decode(padded, validate=True)
             decoded = raw.decode("utf-8", errors="strict")
-        except Exception:
+        except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
+            logger.debug("Skipping non-UTF8/non-base64 candidate token in injection scan: %s", exc)
             continue
         if len(decoded) < 8:
             continue
@@ -86,7 +91,8 @@ def format_gemini_observation(tool_name: str, payload_json: str) -> dict:
     """Format a structured dict observation for Gemini function responses."""
     try:
         data = json.loads(payload_json)
-    except Exception:
+    except (json.JSONDecodeError, TypeError) as exc:
+        logger.debug("Non-JSON tool observation for %s wrapped as raw_text: %s", tool_name, exc)
         data = {"raw_text": str(payload_json)}
     if tool_name in UNTRUSTED_TOOLS:
         return {
