@@ -6,11 +6,10 @@ import pytest
 
 from amber import config, state, ui
 
-pw_sync = pytest.importorskip("playwright.sync_api")
-
 
 @pytest.mark.slow
 def test_cockpit_e2e_workflow_citations_gate_whatif_export_and_reload(ws):
+    pw_sync = pytest.importorskip("playwright.sync_api")
     with pw_sync.sync_playwright() as p:
         try:
             browser = p.chromium.launch(headless=True)
@@ -33,7 +32,8 @@ def test_cockpit_e2e_workflow_citations_gate_whatif_export_and_reload(ws):
             page.select_option("#planner-sel", "offline")
             page.locator("button.preset-btn", has_text="Chase late submittals").click()
             assert "Chase every submittal" in page.input_value("#goal-input")
-            page.click("#run-btn")
+            with page.expect_response(lambda r: "/api/job" in r.url and r.status == 200):
+                page.click("#run-btn")
             page.wait_for_selector("#jobs-list .job-item")
             page.wait_for_function("() => document.getElementById('pend-cnt').textContent.trim() === '9'")
             page.wait_for_function("() => document.getElementById('main-stage').innerText.includes('VERIFIED')")
@@ -58,25 +58,28 @@ def test_cockpit_e2e_workflow_citations_gate_whatif_export_and_reload(ws):
             # 4) Approve first draft with comment -> exported .eml appears, pending 9 -> 8
             first_card = page.locator("#pending-list .card").first
             first_card.locator("input[id^='cmt-']").fill("PM approved E2E test")
-            first_card.locator("button.approve").click()
+            with page.expect_response(lambda r: "/api/job" in r.url and r.status == 200):
+                first_card.locator("button.approve").click()
             page.wait_for_function(
                 "() => document.getElementById('hud-sent').innerText.includes('Emails sent: 1 | duplicates: 0')"
             )
             page.wait_for_function("() => document.getElementById('pend-cnt').textContent.trim() === '8'")
-            page.wait_for_function("() => document.getElementById('run-btn').disabled === false")
             assert ".eml" in page.inner_text("#outbox-list")
 
             # 5) Reject next draft with comment -> sent stays 1, pending 8 -> 7
             next_card = page.locator("#pending-list .card").first
             next_card.locator("input[id^='cmt-']").fill("PM rejected E2E phone follow-up")
-            next_card.locator("button.reject").click()
+            with page.expect_response(lambda r: "/api/job" in r.url and r.status == 200):
+                next_card.locator("button.reject").click()
             page.wait_for_function("() => document.getElementById('pend-cnt').textContent.trim() === '7'")
-            page.wait_for_function("() => document.getElementById('main-stage').innerText.includes('VERIFIED')")
             assert "Emails sent: 1 | duplicates: 0" in page.inner_text("#hud-sent")
 
             # 6) Check Audit Trail tab reflects both human decisions
             page.locator("button.tab[data-tab='log']").click()
-            page.wait_for_function("() => document.getElementById('main-stage').innerText.includes('PM approved E2E test')")
+            page.wait_for_function(
+                "() => { const t = document.getElementById('main-stage').innerText; "
+                "return t.includes('PM approved E2E test') && t.includes('PM rejected E2E phone follow-up'); }"
+            )
             audit_text = page.inner_text("#main-stage")
             assert "PM approved E2E test" in audit_text
             assert "PM rejected E2E phone follow-up" in audit_text
@@ -101,7 +104,8 @@ def test_cockpit_e2e_workflow_citations_gate_whatif_export_and_reload(ws):
             popup.close()
 
             # 9) Reload browser page and verify SQLite state, outbox, decisions, and intact audit chain persisted
-            page.reload(wait_until="networkidle")
+            with page.expect_response(lambda r: "/api/job" in r.url and r.status == 200):
+                page.reload(wait_until="networkidle")
             page.wait_for_selector("#jobs-list .job-item")
             page.wait_for_function("() => document.getElementById('main-stage').innerText.includes('VERIFIED')")
             assert "Emails sent: 1 | duplicates: 0" in page.inner_text("#hud-sent")
@@ -109,7 +113,10 @@ def test_cockpit_e2e_workflow_citations_gate_whatif_export_and_reload(ws):
             assert "Audit chain: intact" in page.inner_text("#hud-chain")
             assert ".eml" in page.inner_text("#outbox-list")
             page.locator("button.tab[data-tab='log']").click()
-            page.wait_for_function("() => document.getElementById('main-stage').innerText.includes('PM approved E2E test')")
+            page.wait_for_function(
+                "() => { const t = document.getElementById('main-stage').innerText; "
+                "return t.includes('PM approved E2E test') && t.includes('PM rejected E2E phone follow-up'); }"
+            )
             reloaded_log = page.inner_text("#main-stage")
             assert "PM approved E2E test" in reloaded_log
             assert "PM rejected E2E phone follow-up" in reloaded_log
