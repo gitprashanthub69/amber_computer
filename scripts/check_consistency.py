@@ -404,6 +404,7 @@ def run_check(root: str = ROOT, include_deck: bool = True) -> tuple[dict, list[d
         "demo": measure_offline_demo(root),
         "eval": parse_eval_md(open(os.path.join(root, "docs", "EVAL.md"), encoding="utf-8").read()),
         "calibration": parse_calibration_md(open(os.path.join(root, "docs", "CALIBRATION.md"), encoding="utf-8").read()),
+        "deck_skip_reason": None,
     }
     readme_text = open(os.path.join(root, "README.md"), encoding="utf-8").read()
     judge_text = open(os.path.join(root, "docs", "JUDGE_GUIDE.md"), encoding="utf-8").read()
@@ -413,7 +414,11 @@ def run_check(root: str = ROOT, include_deck: bool = True) -> tuple[dict, list[d
     if include_deck and os.path.exists(pptx_path):
         try:
             deck_text = extract_pptx_text(pptx_path)
-        except ImportError:
+        except ImportError as exc:
+            truth["deck_skip_reason"] = f"python-pptx not installed ({exc})"
+            deck_text = None
+        except Exception as exc:
+            truth["deck_skip_reason"] = f"could not parse {os.path.basename(pptx_path)} ({type(exc).__name__}: {exc})"
             deck_text = None
 
     rows = compare_claims(truth, readme_text, judge_text, verif_text, deck_text=deck_text)
@@ -423,17 +428,32 @@ def run_check(root: str = ROOT, include_deck: bool = True) -> tuple[dict, list[d
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Verify docs & pitch deck metric consistency against computed sources.")
     ap.add_argument("--repo-only", action="store_true", help="Check README.md and docs/*.md only (skip user-maintained .pptx deck)")
+    ap.add_argument(
+        "--require-deck",
+        action="store_true",
+        help="Exit nonzero if docs/Amber_Computer_Pitch.pptx exists but cannot be imported or parsed",
+    )
     ap.add_argument("--json", action="store_true", help="Output structured JSON")
     args = ap.parse_args(argv)
+    if args.repo_only and args.require_deck:
+        ap.error("--repo-only and --require-deck cannot be used together")
 
     truth, rows = run_check(ROOT, include_deck=not args.repo_only)
     mismatches = [r for r in rows if r["status"] != "PASS"]
+    deck_skip = truth.get("deck_skip_reason")
     if args.json:
-        print(json.dumps({"truth": truth, "checks": rows, "mismatches": len(mismatches)}, indent=2))
+        payload = {"truth": truth, "checks": rows, "mismatches": len(mismatches)}
+        if deck_skip:
+            payload["deck_warning"] = f"DECK CHECK SKIPPED: {deck_skip}"
+        print(json.dumps(payload, indent=2))
     else:
+        if deck_skip:
+            print(f"DECK CHECK SKIPPED: {deck_skip}")
         print(format_table(rows))
         print(f"\nSummary: {len(rows) - len(mismatches)}/{len(rows)} PASS, {len(mismatches)} MISMATCH")
-    return 1 if mismatches else 0
+    if mismatches or (args.require_deck and deck_skip):
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
