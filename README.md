@@ -83,7 +83,7 @@ flowchart LR
 
 ## How to Run
 
-- **Test suite (`108` total — full `pytest -q tests` runs everything including CI; fast path skips `7` `@pytest.mark.slow` scale/fuzz/`xlarge`/Chromium tests via `-m "not slow"`):**
+- **Test suite (`111` total — full `pytest -q tests` runs everything including CI; fast path skips `7` `@pytest.mark.slow` scale/fuzz/`xlarge`/Chromium tests via `-m "not slow"`):**
   ```bat
   .venv\Scripts\python.exe -m pytest -q tests
   .venv\Scripts\python.exe -m pytest -q -m "not slow" tests
@@ -238,7 +238,7 @@ amber_computer/
 │   ├── make_screenshots.py # Optional Playwright Cockpit screenshot generator
 │   └── mcp_client_demo.py # End-to-end live stdio MCP client -> mcp_server.py -> specialists_mcp.py walkthrough
 ├── .github/workflows/tests.yml  # CI running `ruff check` + offline pytest suite on Python 3.12 (no secrets)
-├── tests/               # 108 automated tests (101 fast + 7 @pytest.mark.slow fuzz/xlarge/scale/Chromium E2E)
+├── tests/               # 111 automated tests (104 fast + 7 @pytest.mark.slow fuzz/xlarge/scale/Chromium E2E)
 ├── CHANGELOG.md
 ├── Dockerfile
 ├── .dockerignore

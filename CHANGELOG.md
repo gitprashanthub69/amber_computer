@@ -2,6 +2,16 @@
 
 All notable changes are recorded against verified code and test runs in this repository.
 
+## v1.2.3 — 2026-12-08
+
+### Hardened Consistency Checks & CI
+- **Explicit Deck Skip Handling (`scripts/check_consistency.py`):** Never silently skips `docs/Amber_Computer_Pitch.pptx`; prints `DECK CHECK SKIPPED: <reason>` when `python-pptx` is missing or the deck cannot be parsed, exits `0` by default when repo checks pass, and exits `1` when `--require-deck` is set.
+- **Dev Dependencies & CI Verification (`requirements-dev.txt`, `.github/workflows/tests.yml`):** Added `python-pptx>=1.0` to `requirements-dev.txt` and added `python scripts/check_consistency.py --repo-only` to CI.
+- **Deck Consistency Unit Tests (`tests/test_check_consistency.py`):** Added `3` tests covering missing `python-pptx` skip output + `--require-deck` exit codes, fixture `.pptx` matching claims (`20/20 PASS`), and fixture `.pptx` wrong test count (`MISMATCH`).
+
+### Measured
+- **Automated suite (`python -m pytest -q tests` + `ruff check`):** **`111 passed`** (`104` fast + `7` `@pytest.mark.slow`, `0` failed, `0` skipped locally; `110 passed, 1 skipped` in minimal CI without Playwright) and zero lint warnings.
+
 ## v1.2.2 — 2026-12-07
 
 ### Quality, Evidence & Consistency (Feature Freeze)

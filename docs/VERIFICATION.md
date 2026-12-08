@@ -2,11 +2,11 @@
 
 ## Latest Clean-Clone Verification
 
-Verified in an isolated virtual environment (`2026-12-07`):
+Verified in an isolated virtual environment (`2026-12-08`):
 
-- **Environment setup:** `pip install -r requirements.txt` and `pip install -e .`
+- **Environment setup:** `pip install -r requirements.txt` and `pip install -e .` (plus `ruff` and `python-pptx` from `requirements-dev.txt`)
 - **Static lint (`ruff check amber tests scripts mcp_server.py specialists_mcp.py run_demo.py`):** **`All checks passed!`** (`0` errors across `[tool.ruff.lint]` bug/import rules)
-- **Automated test suite (`python -m pytest -q tests`):** **`108 passed`** (`0` failed, `0` skipped in the full run; fast path `pytest -q -m "not slow" tests` runs **`101 passed, 7 deselected`** [measured `98 passed, 7 deselected in 377.57s` vs full `105 passed in 500.59s` prior to adding `tests/test_check_consistency.py` & `test_cli_version_flag`]; skips `@pytest.mark.slow` fuzzing/`xlarge`/multi-seed-eval/multi-subprocess-MCP/Chromium-E2E tests registered in `pyproject.toml`; CI runs all `108` tests)
+- **Automated test suite (`python -m pytest -q tests`):** **`111 passed`** (`0` failed, `0` skipped in the full run; fast path `pytest -q -m "not slow" tests` runs **`104 passed, 7 deselected`**; skips `@pytest.mark.slow` fuzzing/`xlarge`/multi-seed-eval/multi-subprocess-MCP/Chromium-E2E tests registered in `pyproject.toml`; CI runs all `111` tests)
 - **Offline multi-day demo (`python run_demo.py --planner offline` and `python -m amber demo`):** exit `0`, `Emails actually sent: 15; duplicates: 0` (`18` workspace emails across Jobs A–C including gated reply acknowledgements, `0` duplicates, `EM-4-1` injection flagged by `security_sweep` across Day-5 jobs, `Audit chain: intact (158 rows)`)
 - **Diagnostics (`python -m amber doctor` & `python -m amber verify-log`):** exit `0`, `Status: PASS` (`INFO` for missing optional packages or missing API key), `Audit chain: intact (158 rows)`
 - **MCP servers (`mcp_server.py` & `specialists_mcp.py`):** **`8` orchestrator tools** + **`6` specialist tools** verified over live JSON-RPC stdio (`tests/test_mcp_and_ui.py`, `tests/test_whatif.py`, and `scripts/mcp_client_demo.py`)
@@ -66,20 +66,20 @@ Summary: 13/13 PASS, 0 MISMATCH (exit 0)
 $ python scripts/check_consistency.py
 Claim                                        | Source                         | Computed Truth                  | Value Found                                          | Status
 ---------------------------------------------+--------------------------------+---------------------------------+------------------------------------------------------+---------
-Total test count                             | README.md (How to Run)         | 108                             | 108                                                  | PASS
-Fast/slow test breakdown                     | README.md (Layout)             | 108 (101+7)                     | 108 (101+7)                                          | PASS
+Total test count                             | README.md (How to Run)         | 111                             | 111                                                  | PASS
+Fast/slow test breakdown                     | README.md (Layout)             | 111 (104+7)                     | 111 (104+7)                                          | PASS
 MCP tool counts                              | README.md (How to Run)         | 8 + 6                           | 8 + 6                                                | PASS
 Offline demo summary                         | README.md (Models table)       | 18 emails, 0 dupes, 158 rows    | 18 emails, 0 dupes, 158 rows                         | PASS
 Zero fabricated cites across evals           | README.md (Hero)               | 0 / 80                          | 0 / 80                                               | PASS
 Held-out live scenarios & cost               | README.md (Models table)       | 20 / $0.2569                    | 20 / $0.2569                                         | PASS
 Calibration Brier (live/offline)             | README.md (Models table)       | 0.0653 / 0.0688                 | 0.0653 / 0.0688                                      | PASS
-Total test count                             | docs/JUDGE_GUIDE.md            | 108                             | 108                                                  | PASS
+Total test count                             | docs/JUDGE_GUIDE.md            | 111                             | 111                                                  | PASS
 Eval run total                               | docs/JUDGE_GUIDE.md            | 80                              | 80                                                   | PASS
 Calibration Brier (offline/live)             | docs/JUDGE_GUIDE.md            | 0.0688 / 0.0653                 | 0.0688 / 0.0653                                      | PASS
-Full/fast/slow test counts                   | docs/VERIFICATION.md           | 108 (101/7)                     | 108 (101/7)                                          | PASS
+Full/fast/slow test counts                   | docs/VERIFICATION.md           | 111 (104/7)                     | 111 (104/7)                                          | PASS
 Offline demo & audit chain                   | docs/VERIFICATION.md           | 15/18 emails, 0 dupes, 158 rows | 15/18 emails, 0 dupes, 158 rows                      | PASS
 MCP tool counts                              | docs/VERIFICATION.md           | 8 + 6                           | 8 + 6                                                | PASS
-Tests passing (Deck Slide 9)                 | docs/Amber_Computer_Pitch.pptx | 108                             | 55                                                   | MISMATCH
+Tests passing (Deck Slide 9)                 | docs/Amber_Computer_Pitch.pptx | 111                             | 55                                                   | MISMATCH
 Held-out scenario count (Deck Slide 9)       | docs/Amber_Computer_Pitch.pptx | 20                              | 20                                                   | PASS
 Held-out live cost (Deck Slide 9)            | docs/Amber_Computer_Pitch.pptx | $0.2569                         | $0.35                                                | MISMATCH
 Fabricated citations (Deck Slide 9)          | docs/Amber_Computer_Pitch.pptx | 0                               | 0                                                    | PASS
@@ -91,7 +91,7 @@ Summary: 15/20 PASS, 5 MISMATCH (exit 1 due to user-maintained deck)
 ```
 
 ### Deck Mismatches Found in `docs/Amber_Computer_Pitch.pptx` (For Manual Deck Update)
-1. **Slide 9 — Tests Passing:** Shows `55 | tests passing` -> should be updated to **`108`** (`101` fast + `7` slow).
+1. **Slide 9 — Tests Passing:** Shows `55 | tests passing` -> should be updated to **`111`** (`104` fast + `7` slow).
 2. **Slide 9 — Held-Out Live Cost & Scores:** Shows `Held-out live run: 20 scenarios, $0.35 total` (and old non-1.00 Injection Recall context) -> `v1.2.1` held-out live run is **`$0.2569` total** (`$0.0128` avg) with **`1.00 / 1.00`** across Late, Risk, Shortage, Abstain, and Injection Recall (`0` fabricated cites).
 3. **Slides 7 & 9 — Offline Demo Emails Sent:** Shows `12 emails sent, 0 duplicates` -> current demo sends **`15` emails (`18` total across workspace including Job C acks), `0` duplicates** (`Audit chain: intact (158 rows)`).
 4. **Slides 4, 9 & 10 — MCP Tool Counts & Capabilities:** Shows `8 MCP tools` (`mcp_server.py` = `8` PASS), while Slide 10 still says *"No PDF parsing or live mailbox yet"* and *"Specialists run in-process, not as separate servers"* -> repo now has **`6` standalone specialist MCP tools** (`specialists_mcp.py`, `14` total MCP tools across both servers), PDF parsing (`amber/documents.py`), and `.eml`/`.mbox` import (`amber/inbox_import.py`).
