@@ -20,5 +20,7 @@ jobs:
           pip install -e .
       - name: Lint
         run: ruff check amber tests scripts mcp_server.py specialists_mcp.py run_demo.py
+      - name: Consistency check
+        run: python scripts/check_consistency.py --repo-only
       - name: Run tests
         run: python -m pytest -q tests
